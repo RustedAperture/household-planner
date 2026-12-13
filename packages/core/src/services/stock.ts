@@ -116,8 +116,17 @@ export const sauceFoods = (planned: Row<'plannedDinner'>): string[] =>
 
 export const batchMovement = (batchId: string, itemId: string) => `batch:${batchId}:${itemId}`
 
-/** Marks a batch of something that was tracked as in or low before it, so taking the batch back restores that. */
-export const FROM_LEVEL = ':from-level'
+const fromLevel = (itemId: string) => `from-level:${itemId}`
+
+/** Something tracked as in or low before a batch goes back to that once nothing is left to count. */
+export function restoreLevel(change: Change, itemId: string) {
+  const { db, householdId } = change
+  const movements = db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, itemId))).all()
+  const start = movements.find((m) => m.id === fromLevel(itemId))
+  if (!start || movements.some((m) => m.at > start.at && (m.kind === 'bought' || m.kind === 'counted'))) return
+  setMovement(change, start.id, null)
+  change.update('pantryItem', itemId, { trackBy: 'level' })
+}
 
 /** Puts a batch of sauce in the pantry, counted in dinners. */
 export function addBatch(change: Change, movementId: string, name: string, makes: number, at: number): PantryRow {
@@ -125,7 +134,7 @@ export function addBatch(change: Change, movementId: string, name: string, makes
   if (item.trackBy === 'level') {
     // Earlier purchases were never used up one by one, so the count starts at the batch.
     change.update('pantryItem', item.id, { trackBy: 'dinners' })
-    setMovement(change, movementId + FROM_LEVEL, { pantryItemId: item.id, kind: 'counted', amount: 0, at: at - 1 })
+    setMovement(change, fromLevel(item.id), { pantryItemId: item.id, kind: 'counted', amount: 0, at: at - 1 })
   }
   setMovement(change, movementId, { pantryItemId: item.id, kind: 'bought', amount: makes, at })
   return item

@@ -99,7 +99,10 @@ describe('lists after a correction', () => {
 })
 
 describe('undoing "Used up" on a batch', () => {
-  it('puts an ingredient that left the list back once', () => {
+  it.each([
+    ['', false],
+    [' when the other person already added it again', true],
+  ])('puts an ingredient that left the list back once%s', (_, isAddedAgain) => {
     const home = testHousehold()
     const wingsId = home.addDinner('Wings', [])
     setSauces(home, wingsId, [addSauce(home, 'Peanut sauce', 2, [{ food: 'Peanuts', amount: 100, unit: 'g' }])])
@@ -109,6 +112,7 @@ describe('undoing "Used up" on a batch', () => {
     home.setNow(NOON + DAY)
     const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
     expect(amounts(home, tripId)).toEqual({})
+    if (isAddedAgain) home.addItem(tripId, 'Peanuts', { amount: 100, unit: 'g' }, home.sam)
     home.run(home.alex, 'undo', { mutationId: id })
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Peanuts', 100]])
   })
@@ -210,9 +214,35 @@ describe('sauces in the pantry', () => {
     home.setNow(NOON + DAY)
     const first = makeBatch(home, sauceId)
     home.setNow(NOON + 2 * DAY)
-    makeBatch(home, sauceId)
+    const second = makeBatch(home, sauceId)
     home.run(home.alex, 'undoBatch', { batchId: first })
     expect(home.pantry()).toEqual({ 'Garlic butter': 2 })
+    home.run(home.alex, 'undoBatch', { batchId: second })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 'low' })
+  })
+
+  it('keeps what the other person counted when a batch of something that was low is taken back', () => {
+    const home = testHousehold()
+    const sauceId = addSauce(home, 'Garlic butter', 2, [])
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Garlic butter', level: 'low' }).value
+    home.setNow(NOON + DAY)
+    const batchId = makeBatch(home, sauceId)
+    home.setNow(NOON + 2 * DAY)
+    home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 5 })
+    home.run(home.alex, 'undoBatch', { batchId })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 5 })
+  })
+
+  it('makes both sauces low again when the dinner they were made for is not cooked after all', () => {
+    const home = testHousehold()
+    const dinnerId = home.addDinner('Steak', [])
+    setSauces(home, dinnerId, ['Garlic butter', 'Chili oil'].map((name) => addSauce(home, name, 3, [])))
+    const [plannedId] = plan(home, dinnerId, '2026-12-02')
+    for (const name of ['Garlic butter', 'Chili oil']) home.run(home.alex, 'addPantryItem', { name, level: 'low' })
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'markCooked', { plannedId: plannedId! })
+    home.run(home.alex, 'undoCooked', { plannedId: plannedId! })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 'low', 'Chili oil': 'low' })
   })
 
   it('still finds the batch after the sauce gets a new name, and counts one that sounds like a staple', () => {

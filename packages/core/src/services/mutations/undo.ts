@@ -50,6 +50,13 @@ export const undoMutations = {
       if (target.undoneBy) return { changedBy: null }
       if (!CAN_UNDO.has(target.name)) throw new RuleError('cannot-undo', 'This change cannot be undone here.')
 
+      if (target.name === 'setPantryStock') {
+        // Its list items are worked out again instead of put back, or one that is on the list by now would be there twice.
+        followBatch(change, undoStock(change, mutationId))
+        db.update(mutationLog).set({ undoneBy: change.mutationId }).where(and(eq(mutationLog.householdId, householdId), eq(mutationLog.id, mutationId))).run()
+        return { changedBy: null }
+      }
+
       const marks = undoMarks(change, target)
       let changedBy = marks?.changedBy ?? null
 
@@ -79,8 +86,6 @@ export const undoMutations = {
       }
       db.update(mutationLog).set({ undoneBy: change.mutationId }).where(and(eq(mutationLog.householdId, householdId), eq(mutationLog.id, mutationId))).run()
       refresh(change, touched)
-      // Last, or a list item that came back above would be added a second time.
-      if (target.name === 'setPantryStock') followBatch(change, undoStock(change, mutationId))
       return { changedBy: changedBy ? nameOf(change, changedBy) : null }
     },
   }),
