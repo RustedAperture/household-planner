@@ -51,9 +51,9 @@ export function guessDepartment(name: string): Department {
   return DEPARTMENT_WORDS.find(([, phrases]) => phrases.some((p) => hasPhrase(words, p)))?.[0] ?? 'Other'
 }
 
-/** "Chicken broth" has the word chicken in it but is not chicken. "Frozen" only says how a food is kept. */
+/** "Chicken broth" has the word chicken in it but is not chicken. "Frozen" and "with broth" only describe a food. */
 export function isSameShelf(a: string, b: string): boolean {
-  const [first, second] = [a, b].map((name) => guessDepartment(name.replace(/\bfrozen\b/gi, '')))
+  const [first, second] = [a, b].map((name) => guessDepartment(name.replace(/\bfrozen\b|\b(with|in)\b.*/gi, '')))
   return first === second || first === 'Other' || second === 'Other'
 }
 

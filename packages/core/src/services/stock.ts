@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
-import { countOf, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
+import { countOf, dayIn, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
 import { itemsOnList } from './items'
 import { liveMarks } from './marks'
@@ -154,10 +154,10 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
  */
 function boughtAt(db: Reader, householdId: string, ticks: readonly number[], receipts: readonly Row<'receipt'>[]): number {
   if (receipts.length === 0) return Math.min(...ticks)
+  const { timeZone } = householdOf(db, householdId)
   const guesses = receipts.map((r) => {
     const midday = noon(db, householdId, r.boughtOn)
-    const isThatDay = (at: number) => at >= midday - 12 * 3_600_000 && at < midday + 12 * 3_600_000
-    const thatDay = ticks.filter((at) => isThatDay(at) && at <= r.confirmedAt!)
+    const thatDay = ticks.filter((at) => dayIn(timeZone, at) === r.boughtOn && at <= r.confirmedAt!)
     return thatDay.length > 0 ? Math.min(...thatDay) : Math.min(midday, r.confirmedAt!)
   })
   return Math.min(...guesses)

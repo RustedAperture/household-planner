@@ -124,6 +124,7 @@ describe('matching lines to the list', () => {
     ['35% whipping cream', null],
     ['Navel oranges', null],
     ['Ground turkey', 'turkey'],
+    ['Turkey breast with broth', 'turkey'],
     ['Turkey gravy sauce', null],
     ['Frozen peas', 'peas'],
   ])('%s', (name, id) => {

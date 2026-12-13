@@ -146,6 +146,7 @@ describe('what a receipt adds to the pantry', () => {
     ['a cut of the same food', 'Chicken', 'Chicken thighs', { Chicken: 1 }],
     ['another food', 'Chicken thighs', 'Chicken broth', { 'Chicken thighs': 1, 'Chicken broth': 1 }],
     ['another food that starts the same', 'Chicken', 'Chicken broth', { Chicken: 1, 'Chicken broth': 1 }],
+    ['another food that ends the same', 'Chicken', 'Canned chicken', { Chicken: 1, 'Canned chicken': 1 }],
   ])('after a matched line is renamed to %s, counts what was bought', (_, listed, name, pantry) => {
     const home = testHousehold()
     const tripId = home.addTrip()

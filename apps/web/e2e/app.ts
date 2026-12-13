@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -15,12 +15,13 @@ const web = path.resolve(import.meta.dirname, '..')
 const migrations = path.resolve(web, '../../packages/database/migrations')
 const server = path.join(web, '.next/standalone/apps/web/server.js')
 
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const probe = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as { port: number }
-      probe.close(() => resolve(port))
-    })
+/** Linux hands out ports from 32768 up again within seconds, so two tests could end up on one server. These are picked below that. */
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const port = randomInt(10_000, 32_000)
+    const probe = createServer()
+    probe.once('error', () => resolve(freePort()))
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(port)))
   })
 
 /** The real production server with its own folder, database and fake mail server. */
@@ -70,10 +71,14 @@ export class App {
       stdio: process.env.DEBUG_SERVER ? 'inherit' : 'ignore',
     })
     await expect.poll(() => fetch(`${this.url}/api/read/session`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(401)
+    if (!this.isRunning()) throw new Error('This test\'s server stopped, and another one answered.')
   }
+
+  private isRunning = () => this.process !== null && this.process.exitCode === null && this.process.signalCode === null
 
   /** As if the power went out. */
   async halt() {
+    if (!this.isRunning()) return
     const exited = new Promise((resolve) => this.process?.once('exit', resolve))
     this.process?.kill('SIGKILL')
     await exited
