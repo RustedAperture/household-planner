@@ -136,7 +136,7 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     const tripId = randomUUID()
     const lastDinner = days.sort().at(-1) ?? (next && next < addDays(shopOn, 14) ? next : addDays(shopOn, 14))
     run(null, 'createTrip', { tripId, shopOn, firstDinner: addDays(shopOn, 1), lastDinner }, timeOn(shopOn, 8))
-    // Shopping counts as done until the end, or planning a dinner's sauce would add items to Notion's list.
+    // Shopping counts as done until the end, or a dinner's sauce and the pantry would add items to Notion's list.
     run(null, 'finishTrip', { tripId, isDone: true }, timeOn(shopOn, 8))
     tripIds.set(shopOn, tripId)
     lastDinners.set(shopOn, lastDinner)
@@ -312,7 +312,6 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
   }
 
   const past = shopDays.filter((day) => day < today)
-  for (const day of shopDays) if (day >= today) run(null, 'finishTrip', { tripId: tripIds.get(day)!, isDone: false })
   if (past.length > 0) tell('Old shopping lists', `${past.length} came over. Notion kept only what was bought, so “planned” on these is not what you first planned.`)
 
   // Prices paid that are on no confirmed receipt
@@ -370,6 +369,8 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     if (note) run(item, 'updatePantryItem', { pantryItemId, note })
     imported['Food Inventory']++
   }
+
+  for (const day of shopDays) if (day >= today) run(null, 'finishTrip', { tripId: tripIds.get(day)!, isDone: false })
   if (uncounted > 0) tell('Pantry', `${uncounted} items have no number in Notion, so they count as enough for one dinner.`)
 
   for (const name of DATABASE_NAMES) {

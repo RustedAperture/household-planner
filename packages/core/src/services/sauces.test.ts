@@ -98,6 +98,22 @@ describe('lists after a correction', () => {
   })
 })
 
+describe('undoing "Used up" on a batch', () => {
+  it('puts an ingredient that left the list back once', () => {
+    const home = testHousehold()
+    const wingsId = home.addDinner('Wings', [])
+    setSauces(home, wingsId, [addSauce(home, 'Peanut sauce', 2, [{ food: 'Peanuts', amount: 100, unit: 'g' }])])
+    plan(home, wingsId, '2026-12-05', '2026-12-13')
+    const { pantryItemId } = stock(home, 'Peanut sauce', 1).value
+    const tripId = home.addTrip()
+    home.setNow(NOON + DAY)
+    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    expect(amounts(home, tripId)).toEqual({})
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Peanuts', 100]])
+  })
+})
+
 describe('sauces in the pantry', () => {
   it('takes a batch from its ingredients, then one dinner from the batch each time', () => {
     const { home, sauceId, days } = wings(4)

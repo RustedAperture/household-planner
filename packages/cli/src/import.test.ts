@@ -119,6 +119,7 @@ async function writeExport() {
   addPage('Groceries', 'Cheddar', { ...bought, Quantity: '2 packages', 'Actual price CAD': '10' })
   addPage('Groceries', 'Navel oranges', { ...bought, Quantity: '0.5 kg', 'Actual price CAD': '3.3', 'Weight (kg)': '0.5', 'Unit price (CAD/kg)': '6.6' })
   addPage('Groceries', 'Bagels', { ...bought, Quantity: '1 bag' })
+  addPage('Groceries', 'Sticky sauce', { ...bought, Store: 'Green Grocer', Quantity: '1 jar' })
   addPage('Groceries', 'Black beans', { ...bought, Store: 'Green Grocer', Quantity: '2 cans', 'Actual price CAD': '3' })
   addPage('Groceries', 'Chicken wings', { Store: 'Green Grocer', 'Shopping date': 'December 19, 2026', Quantity: '1 bag, 1 kg', 'Listed price CAD': '12.5', 'Price source': 'Flyer', Purchased: 'No', Skip: 'No', Recipes: linkTo('Recipes', 'Air fryer wings') })
 
@@ -162,7 +163,7 @@ describe('importing from Notion', () => {
     const trips = db.select().from(schema.trip).orderBy(schema.trip.shopOn).all()
     expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
     const old = read(db, actor, 'shopping', { tripId: trips[0]!.id }, NOW)
-    expect(old.items.map((i) => [i.name, i.amount, statusOf(i.marks)]).sort()).toEqual([['Bagels', 1, 'purchased'], ['Black beans', 2, 'purchased'], ['Cheddar', 2, 'purchased'], ['Navel oranges', 0.5, 'purchased']])
+    expect(old.items.map((i) => [i.name, i.amount, statusOf(i.marks)]).sort()).toEqual([['Bagels', 1, 'purchased'], ['Black beans', 2, 'purchased'], ['Cheddar', 2, 'purchased'], ['Navel oranges', 0.5, 'purchased'], ['Sticky sauce', 1, 'purchased']])
     const list = read(db, actor, 'shopping', { tripId: trips[1]!.id }, NOW)
     expect(list.items.map((i) => [i.name, i.amount, i.unit, i.quotedCents, i.dinners.map((d) => d.name)])).toEqual([['Chicken wings', 1, 'bag', 1250, ['Air fryer wings']]])
 
