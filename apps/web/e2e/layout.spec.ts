@@ -106,6 +106,19 @@ test('nothing sits under the clock a folding iPhone draws beside the page', asyn
   expect(await rightOf(page.getByRole('dialog').getByRole('button', { name: 'Next', exact: true }))).toBeLessThanOrEqual(391)
 })
 
+test('the bottom bar stays put from one page to another on an open folding phone', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex', { viewport: { width: 952, height: 670 } })
+  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
+  const places = async () => Promise.all((await links.all()).map(async (link) => Math.round((await link.boundingBox())!.x)))
+  await expect(links).toHaveCount(4)
+  const atHome = await places()
+  for (const name of ['Trip', 'Budget', 'Settings']) {
+    await links.filter({ hasText: name }).click()
+    await expect(links.filter({ hasText: name })).toHaveAttribute('aria-current', 'page')
+    expect(await places()).toEqual(atHome)
+  }
+})
+
 test('everything a finger can do on a list, a mouse can do on a desktop', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex', DESKTOP)
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(1)

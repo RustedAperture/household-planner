@@ -60,7 +60,7 @@ export function SignIn() {
 
   if (token) {
     return (
-      <Screen>
+      <Screen isNarrow>
         <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
           <Title>Welcome back</Title>
           <Button onClick={useLink} disabled={isBusy}>Sign in on this phone</Button>
@@ -69,7 +69,7 @@ export function SignIn() {
     )
   }
   return (
-    <Screen>
+    <Screen isNarrow>
       <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <Title>Welcome back</Title>
         {get('removed') && <p role="status" className="text-muted-foreground">You are not in this household any more. What this phone saved has been cleared.</p>}
@@ -134,7 +134,7 @@ export function Join() {
   }
 
   return (
-    <Screen>
+    <Screen isNarrow>
       <form className="flex flex-1 flex-col" onSubmit={(event) => {
         event.preventDefault()
         void (invite ? join() : check())
@@ -167,7 +167,7 @@ export function Welcome() {
   const [isBusy, setIsBusy] = useState(false)
   if (!session.data) return null
   return (
-    <Screen>
+    <Screen isNarrow>
       <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <Title>You’re signed in</Title>
         <p className="text-muted-foreground">Set up your face, fingerprint or PIN so you can sign in without an email next time.</p>

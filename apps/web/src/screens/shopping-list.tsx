@@ -77,7 +77,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const closeItem = () => (history.state?.plannerDepth ? history.back() : go(`/trip?id=${view.trip.id}`, { isReplacing: true }))
 
   return (
-    <Screen isWide>
+    <Screen>
       <ConnectionBanner connection={connection} count={state.waiting.length} tripId={view.trip.id} />
       <Top title={longDate(view.trip.shopOn)} parent="/trips" right={<People view={view} isOnline={isOnline} />} />
       {/* On a phone the two columns melt into one, with what needs an answer above the departments. */}

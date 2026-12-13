@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { fetchRead, useChange, useRead } from '@/client/api'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, Confirm, Forward, IconButton, Row, Rows, Section, Sheet } from '@/components/ui'
 import type { QueryResult } from '@planner/core'
 import { useQueries } from '@tanstack/react-query'
@@ -25,39 +25,45 @@ export function Trips() {
       <Head group="Trip" at="Shopping" />
       {!data ? <Waiting error={error} onRetry={refetch} /> : (
         <Body>
-          {data.open.map((trip, i) => {
-            const list = lists[i]?.data
-            const toCheck = list ? checksFor(list).length + (listChangesOf(list) ? 1 : 0) : 0
-            return (
-              <Card key={trip.id} className="gap-4 p-[18px]">
-                <div className="-my-1.5 flex items-center gap-1">
-                  <h2 className="text-xl font-semibold tracking-[-0.01em]">{shortDate(trip.shopOn)}</h2>
-                  <IconButton icon={Pencil} label={`Change dates of ${longDate(trip.shopOn)}`} className="text-muted-foreground" onClick={() => setOpen({ what: 'dates', trip })} />
-                  <span className="flex-1" />
-                  {toCheck > 0 && <Badge look="warning">{toCheck} to check</Badge>}
-                  <IconButton icon={X} label={`Remove ${longDate(trip.shopOn)}`} className="-mr-2.5 text-muted-foreground" onClick={() => setOpen({ what: 'remove', trip })} />
-                </div>
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="money text-[17px] font-semibold">{formatMoney(trip.listCents)}</span>
-                    <span className="flex-1 text-[15px] text-muted-foreground">{trip.budgetCents !== null && `of ${formatMoney(trip.budgetCents).replace('.00', '')}`}</span>
-                    <span className="text-[15px] text-muted-foreground">{trip.itemCount} items</span>
-                  </div>
-                  {trip.budgetCents !== null && <Bar parts={[{ share: trip.listCents / (trip.budgetCents || 1), tone: trip.listCents > trip.budgetCents ? 'over' : 'fill' }]} />}
-                </div>
-                <div className="flex gap-2.5">
-                  <Button href={`/trip?id=${trip.id}`} className="flex-1">Open list</Button>
-                  <Button look="outline" icon={Check} className="flex-1" disabled={finish.isBusy} onClick={() => void shoppingIsDone(trip)}>Shopping is done</Button>
-                </div>
-              </Card>
-            )
-          })}
-          {data.earlier.length > 0 && (
-            <Section title="Earlier trips">
-              <Rows>{data.earlier.map((t) => <Row key={t.id} href={`/trip?id=${t.id}`}><span className="flex-1 font-medium">{monthDay(t.shopOn)}</span><Forward /></Row>)}</Rows>
-            </Section>
-          )}
-          <Button look="outline" icon={Plus} href="/trips/new">Start a new trip</Button>
+          <Columns className="wide:grid-cols-[11fr_9fr]">
+            <Column>
+              {data.open.map((trip, i) => {
+                const list = lists[i]?.data
+                const toCheck = list ? checksFor(list).length + (listChangesOf(list) ? 1 : 0) : 0
+                return (
+                  <Card key={trip.id} className="gap-4 p-[18px]">
+                    <div className="-my-1.5 flex items-center gap-1">
+                      <h2 className="text-xl font-semibold tracking-[-0.01em]">{shortDate(trip.shopOn)}</h2>
+                      <IconButton icon={Pencil} label={`Change dates of ${longDate(trip.shopOn)}`} className="text-muted-foreground" onClick={() => setOpen({ what: 'dates', trip })} />
+                      <span className="flex-1" />
+                      {toCheck > 0 && <Badge look="warning">{toCheck} to check</Badge>}
+                      <IconButton icon={X} label={`Remove ${longDate(trip.shopOn)}`} className="-mr-2.5 text-muted-foreground" onClick={() => setOpen({ what: 'remove', trip })} />
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="money text-[17px] font-semibold">{formatMoney(trip.listCents)}</span>
+                        <span className="flex-1 text-[15px] text-muted-foreground">{trip.budgetCents !== null && `of ${formatMoney(trip.budgetCents).replace('.00', '')}`}</span>
+                        <span className="text-[15px] text-muted-foreground">{trip.itemCount} items</span>
+                      </div>
+                      {trip.budgetCents !== null && <Bar parts={[{ share: trip.listCents / (trip.budgetCents || 1), tone: trip.listCents > trip.budgetCents ? 'over' : 'fill' }]} />}
+                    </div>
+                    <div className="flex gap-2.5">
+                      <Button href={`/trip?id=${trip.id}`} className="flex-1">Open list</Button>
+                      <Button look="outline" icon={Check} className="flex-1" disabled={finish.isBusy} onClick={() => void shoppingIsDone(trip)}>Shopping is done</Button>
+                    </div>
+                  </Card>
+                )
+              })}
+            </Column>
+            <Column>
+              {data.earlier.length > 0 && (
+                <Section title="Earlier trips">
+                  <Rows>{data.earlier.map((t) => <Row key={t.id} href={`/trip?id=${t.id}`}><span className="flex-1 font-medium">{monthDay(t.shopOn)}</span><Forward /></Row>)}</Rows>
+                </Section>
+              )}
+              <Button look="outline" icon={Plus} href="/trips/new">Start a new trip</Button>
+            </Column>
+          </Columns>
         </Body>
       )}
       <Nav at="Trip" />
@@ -143,28 +149,34 @@ function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
   return (
     <>
       <Body>
-        <DateRows dates={dates} onChange={setDates} />
-        {data && !isOrderWrong && (
-          <Section title="Dinners" side={<span className="text-sm text-muted-foreground">{data.dinners.length} of {data.dayCount} days planned</span>}>
-            {data.dinners.length > 0 && (
-              <Rows>
-                {data.dinners.map((d) => (
-                  <Row key={d.plannedId} href={d.isEatingOut ? `/pick?day=${d.day}` : `/dinner?planned=${d.plannedId}`} className="min-h-[50px] gap-2">
-                    <span className="w-14 shrink-0 text-sm font-medium text-muted-foreground">{weekdayNumber(d.day)}</span>
-                    <span className="flex-1 font-medium">{d.name}</span>
-                    <Forward />
-                  </Row>
-                ))}
-              </Rows>
+        <Columns className="wide:grid-cols-[2fr_3fr]">
+          <Column>
+            <DateRows dates={dates} onChange={setDates} />
+          </Column>
+          <Column>
+            {data && !isOrderWrong && (
+              <Section title="Dinners" side={<span className="text-sm text-muted-foreground">{data.dinners.length} of {data.dayCount} days planned</span>}>
+                {data.dinners.length > 0 && (
+                  <Rows>
+                    {data.dinners.map((d) => (
+                      <Row key={d.plannedId} href={d.isEatingOut ? `/pick?day=${d.day}` : `/dinner?planned=${d.plannedId}`} className="min-h-[50px] gap-2">
+                        <span className="w-14 shrink-0 text-sm font-medium text-muted-foreground">{weekdayNumber(d.day)}</span>
+                        <span className="flex-1 font-medium">{d.name}</span>
+                        <Forward />
+                      </Row>
+                    ))}
+                  </Rows>
+                )}
+                <Button look="outline" icon={CalendarPlus} onClick={() => {
+                  const kept = new URLSearchParams({ shopOn: dates.shopOn, first: dates.firstDinner, last: dates.lastDinner, ...(foods.length > 0 && { foods: JSON.stringify(foods) }) })
+                  go(`/trips/new?${kept}`, { isReplacing: true })
+                  go(`/trips/plan?first=${dates.firstDinner}&last=${dates.lastDinner}`)
+                }}>Plan more dinners</Button>
+              </Section>
             )}
-            <Button look="outline" icon={CalendarPlus} onClick={() => {
-              const kept = new URLSearchParams({ shopOn: dates.shopOn, first: dates.firstDinner, last: dates.lastDinner, ...(foods.length > 0 && { foods: JSON.stringify(foods) }) })
-              go(`/trips/new?${kept}`, { isReplacing: true })
-              go(`/trips/plan?first=${dates.firstDinner}&last=${dates.lastDinner}`)
-            }}>Plan more dinners</Button>
-          </Section>
-        )}
-        {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}
+            {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}
+          </Column>
+        </Columns>
       </Body>
       <Footer>
         <Button disabled={create.isBusy || isOrderWrong} onClick={async () => {

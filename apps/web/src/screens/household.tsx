@@ -10,7 +10,7 @@ import { queryClient, useChange, useRead } from '@/client/api'
 import { authClient } from '@/client/auth'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Avatar, Body, Screen, Top, Waiting } from '@/components/parts'
+import { Avatar, Body, Column, Columns, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, Words } from '@/components/ui'
 
 type Person = QueryResult<'householdPeople'>['people'][number]
@@ -24,13 +24,19 @@ export function Household() {
     <Screen>
       <Top title="Household" parent="/settings" />
       <Body>
-        <NameField key={data.name} change="setHouseholdName" label="Name" name={data.name} />
-        <Section title="People">
-          <Rows>
-            {data.people.map((p) => <Row key={p.memberId} onClick={() => setOpenId(p.memberId)} className="min-h-15"><Avatar name={p.name} position={p.position} /><span className="flex-1 font-medium">{p.isMe ? `${p.name} (you)` : p.name}</span><Forward /></Row>)}
-          </Rows>
-          <Button look="outline" icon={Plus} href="/settings/invite">Invite someone</Button>
-        </Section>
+        <Columns className="wide:grid-cols-[2fr_3fr]">
+          <Column>
+            <NameField key={data.name} change="setHouseholdName" label="Name" name={data.name} />
+          </Column>
+          <Column>
+            <Section title="People">
+              <Rows>
+                {data.people.map((p) => <Row key={p.memberId} onClick={() => setOpenId(p.memberId)} className="min-h-15"><Avatar name={p.name} position={p.position} /><span className="flex-1 font-medium">{p.isMe ? `${p.name} (you)` : p.name}</span><Forward /></Row>)}
+              </Rows>
+              <Button look="outline" icon={Plus} href="/settings/invite">Invite someone</Button>
+            </Section>
+          </Column>
+        </Columns>
       </Body>
       {open && <PersonSheet person={open} onClose={() => setOpenId(undefined)} />}
     </Screen>
@@ -133,7 +139,7 @@ function CodeScreen({ title, change, memberId, canShare }: { title: string; chan
   return (
     <Screen>
       <Top title={title} parent="/settings/household" />
-      <Body className="gap-4">
+      <Body className="gap-4 wide:[--page:32rem]">
         {code ? (
           <>
             <div className="flex flex-col items-center gap-4 rounded-[14px] border px-4 pt-4 pb-6">

@@ -7,7 +7,7 @@ import { useChange, useRead } from '@/client/api'
 import { authClient } from '@/client/auth'
 import { back, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { Button, cn, Confirm, Field, Input, Row, Rows, Section, SwitchRow, TextArea, Words } from '@/components/ui'
 
 type Access = QueryResult<'settings'>['agentAccess']
@@ -42,22 +42,28 @@ function AgentForm({ data }: { data: QueryResult<'settings'> }) {
   return (
     <>
       <Body>
-        <Section title="MCP address">
-          <Input readOnly aria-label="MCP address" value={address} onFocus={(e) => e.currentTarget.select()} />
-          <Button look="outline" icon={Copy} onClick={() => void navigator.clipboard.writeText(address).then(() => toast('Address copied'), () => toast('This browser would not copy. Select the address instead.'))}>Copy address</Button>
-          <p className="text-sm text-muted-foreground">Add this to your agent, then approve it here.</p>
-        </Section>
-        {agents.data && agents.data.length > 0 && (
-          <Section title="Connected">
-            <Rows>
-              {agents.data.map((a) => <Row key={`${a.userId}:${a.clientId}`} className="min-h-15"><Words title={a.name} sub={`Approved by ${a.person}`} /><Button look="outline" size="small" onClick={() => setLeaving(a)}>Disconnect</Button></Row>)}
-            </Rows>
-          </Section>
-        )}
-        <Section title="It can change">
-          <Rows>{AREAS.map(([area, label]) => <SwitchRow key={area} label={label} isOn={access[area]} onChange={(isOn) => setAccess({ ...access, [area]: isOn })} />)}</Rows>
-        </Section>
-        <Field label="What else should it know?"><TextArea value={note} maxLength={4000} onChange={(e) => setNote(e.target.value)} className="min-h-31" /></Field>
+        <Columns>
+          <Column>
+            <Section title="MCP address">
+              <Input readOnly aria-label="MCP address" value={address} onFocus={(e) => e.currentTarget.select()} />
+              <Button look="outline" icon={Copy} onClick={() => void navigator.clipboard.writeText(address).then(() => toast('Address copied'), () => toast('This browser would not copy. Select the address instead.'))}>Copy address</Button>
+              <p className="text-sm text-muted-foreground">Add this to your agent, then approve it here.</p>
+            </Section>
+            {agents.data && agents.data.length > 0 && (
+              <Section title="Connected">
+                <Rows>
+                  {agents.data.map((a) => <Row key={`${a.userId}:${a.clientId}`} className="min-h-15"><Words title={a.name} sub={`Approved by ${a.person}`} /><Button look="outline" size="small" onClick={() => setLeaving(a)}>Disconnect</Button></Row>)}
+                </Rows>
+              </Section>
+            )}
+          </Column>
+          <Column>
+            <Section title="It can change">
+              <Rows>{AREAS.map(([area, label]) => <SwitchRow key={area} label={label} isOn={access[area]} onChange={(isOn) => setAccess({ ...access, [area]: isOn })} />)}</Rows>
+            </Section>
+            <Field label="What else should it know?"><TextArea value={note} maxLength={4000} onChange={(e) => setNote(e.target.value)} className="min-h-31" /></Field>
+          </Column>
+        </Columns>
       </Body>
       <Footer>
         <Button disabled={saveAccess.isBusy || saveNote.isBusy} onClick={async () => {
@@ -85,7 +91,7 @@ export function Consent() {
       setClient({ name: data.client_name || 'An agent', host: redirect ? new URL(redirect).host : null })
     })
   }, [clientId])
-  if (!client || !settings.data) return <Screen><Top title="Connect an agent" /><Waiting error={problem ?? settings.error} /></Screen>
+  if (!client || !settings.data) return <Screen isNarrow><Top title="Connect an agent" /><Waiting error={problem ?? settings.error} /></Screen>
 
   const answer = async (accept: boolean) => {
     setIsBusy(true)
@@ -96,7 +102,7 @@ export function Consent() {
   }
   const can = AREAS.filter(([area]) => settings.data.agentAccess[area])
   return (
-    <Screen>
+    <Screen isNarrow>
       <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">Let {client.name} help?</h1>
         {client.host && <p className="text-muted-foreground">You go back to {client.host} after this.</p>}

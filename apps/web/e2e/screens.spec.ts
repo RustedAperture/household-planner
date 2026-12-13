@@ -98,13 +98,15 @@ for (const mode of ['Light', 'Dark'] as const) {
   })
 }
 
-const SIZES = { 'wide phone': [523, 900], 'open folding phone': [952, 590], desktop: [1440, 900] } as const
+/** Width, height, and what the phone itself covers on the right. */
+const SIZES = { 'wide phone': [523, 900, 0], 'narrowest two columns': [800, 900, 75], 'open folding phone': [952, 670, 75], desktop: [1440, 900, 0] } as const
 
-for (const [size, [width, height]] of Object.entries(SIZES)) {
+for (const [size, [width, height, right]] of Object.entries(SIZES)) {
   test(`every screen fits: ${size}`, async ({ demo, browser }) => {
     test.setTimeout(120_000)
     const { page } = await demo.phone(browser, 'alex')
     await page.setViewportSize({ width, height })
+    await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { right } })
     const problems: string[] = []
     for (const [name, path] of Object.entries(screensOf(demo))) {
       await open(page, path)

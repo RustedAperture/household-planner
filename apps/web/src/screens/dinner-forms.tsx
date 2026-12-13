@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea } from '@/components/ui'
 
 interface IngredientRow {
@@ -135,12 +135,18 @@ function EasyForm({ day }: { day?: string }) {
       if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, photoId, day })) leave(day, name, '/dinners')
     }}>
       <Body className="gap-[22px]">
-        <Field label="Name"><Input required maxLength={120} placeholder="Frozen pizza" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Brands"><Input value={brands} onChange={(e) => setBrands(e.target.value)} /></Field>
-        <StepperRow label="Keep on hand" value={keepOnHand} max={20} onChange={setKeepOnHand} />
-        <StepperRow label="At home now" value={atHome} max={50} onChange={setAtHome} />
-        {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-        <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+        <Columns>
+          <Column>
+            <Field label="Name"><Input required maxLength={120} placeholder="Frozen pizza" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Brands"><Input value={brands} onChange={(e) => setBrands(e.target.value)} /></Field>
+          </Column>
+          <Column>
+            <StepperRow label="Keep on hand" value={keepOnHand} max={20} onChange={setKeepOnHand} />
+            <StepperRow label="At home now" value={atHome} max={50} onChange={setAtHome} />
+            {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+            <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+          </Column>
+        </Columns>
       </Body>
       <Footer><Button type="submit" disabled={add.isBusy}>Save dinner</Button></Footer>
     </form>
@@ -169,21 +175,27 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
       if (done) leave(day, name, `/dinner?id=${dinnerId}`)
     }}>
       <Body className="gap-[22px]">
-        <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        {isSauce ? <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} /> : (
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
-            <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
-          </div>
-        )}
-        <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
-        <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
-        <div className="grid grid-cols-2 gap-2.5">
-          <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
-          <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>
-        </div>
-        {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-        <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+        <Columns>
+          <Column>
+            <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            {isSauce ? <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} /> : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
+                <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
+              </div>
+            )}
+            <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
+          </Column>
+          <Column>
+            <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
+              <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>
+            </div>
+            {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+            <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+          </Column>
+        </Columns>
       </Body>
       <Footer><Button type="submit" disabled={addDinner.isBusy || addSauce.isBusy}>Save {kind}</Button></Footer>
     </form>
@@ -237,28 +249,32 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
     <Screen>
       <Top title={isSauce ? 'Edit sauce' : 'Edit dinner'} parent={parent} />
       <Body>
-        {isSauce && <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} />}
-        {!isEasy && (
-          <>
-            <Section title="Ingredients" side={!isSauce && <span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>
-            <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
-          </>
-        )}
-        <Section title="About" className="gap-4">
-          <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
-          {!isEasy && !isSauce && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
-            <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>
-          </div>
-          <Field label="Note"><TextArea value={about.note} onChange={(e) => setAbout({ ...about, note: e.target.value })} /></Field>
-          {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-          <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
-        </Section>
+        <Columns>
+          <Column>
+            {isSauce && <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} />}
+            {!isEasy && <Section title="Ingredients" side={!isSauce && <span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>}
+          </Column>
+          <Column>
+            {!isEasy && <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>}
+            <Section title="About" className="gap-4">
+              <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
+              {!isEasy && !isSauce && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
+                <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>
+              </div>
+              <Field label="Note"><TextArea value={about.note} onChange={(e) => setAbout({ ...about, note: e.target.value })} /></Field>
+              {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+              <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+            </Section>
+          </Column>
+        </Columns>
       </Body>
       <Footer>
-        <Button disabled={isBusy} onClick={() => void save('all')}>{planned ? 'Save for all dates' : 'Save'}</Button>
-        {planned && !planned.isCooked && !isEasy && <Button look="outline" disabled={isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
+        <div className="flex flex-col gap-2.5 wide:flex-row wide:*:flex-1">
+          <Button disabled={isBusy} onClick={() => void save('all')}>{planned ? 'Save for all dates' : 'Save'}</Button>
+          {planned && !planned.isCooked && !isEasy && <Button look="outline" disabled={isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
+        </div>
       </Footer>
       {conflict && <Confirm title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void save(conflict.scope, true)} />}
     </Screen>

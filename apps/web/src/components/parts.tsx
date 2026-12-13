@@ -15,9 +15,10 @@ export const PAGE = 'mx-auto w-full max-w-(--page)'
 
 /**
  * A frame that always matches what can be seen. Only its inside scrolls, so the bars stay put whatever
- * the browser's own bars and the keyboard do. A wide page has room for two columns.
+ * the browser's own bars and the keyboard do. Every page with a menu is as wide as the next, so nothing
+ * moves from one to another. A question on its own stays narrow.
  */
-export function Screen({ children, isWide }: { children: ReactNode; isWide?: boolean }) {
+export function Screen({ children, isNarrow }: { children: ReactNode; isNarrow?: boolean }) {
   const frame = useRef<HTMLDivElement>(null)
   const [place] = useState(pagePlace)
   const { search } = useRoute()
@@ -37,7 +38,7 @@ export function Screen({ children, isWide }: { children: ReactNode; isWide?: boo
     }
   }, [place])
   return (
-    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', isWide ? '[--page:68rem]' : '[--page:42rem]')}>
+    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', '[--page:42rem]', !isNarrow && 'wide:[--page:68rem]')}>
       <div className="clear-sides flex min-h-full flex-col pt-[env(safe-area-inset-top)]">{children}</div>
     </div>
   )
@@ -58,6 +59,17 @@ export function Top({ title, parent, right, sub }: { title: string; parent?: str
 }
 
 export const Body = ({ className, children }: { className?: string; children: ReactNode }) => <main className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-1 pb-6', className)}>{children}</main>
+
+/**
+ * Two parts of a page next to each other where there is room, and one after the other on a phone.
+ * An empty `Column` leaves the full width to the other one.
+ */
+export const Columns = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cn('contents wide:grid wide:grid-cols-2 wide:items-start wide:gap-x-6 wide:gap-y-[inherit] wide:has-[>:empty]:grid-cols-1', className)}>{children}</div>
+)
+export const Column = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cn('contents wide:flex wide:min-w-0 wide:flex-col wide:gap-y-[inherit] wide:empty:hidden', className)}>{children}</div>
+)
 
 /** The main action, kept at the bottom where a thumb reaches it. */
 export const Footer = ({ children }: { children: ReactNode }) => (

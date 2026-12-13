@@ -6,7 +6,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChange } from '@/client/api'
 import { back } from '@/client/router'
-import { Body, DinnerTag, Empty, Footer } from '@/components/parts'
+import { Body, Column, Columns, DinnerTag, Empty, Footer } from '@/components/parts'
 import { Badge, Button, Chips, cn, Field, Forward, IconButton, Input, Row, Rows, SearchField, Section, Sheet, Stepper, StepperRow, SwitchRow, WordList, Words } from '@/components/ui'
 import { SettingsScreen } from './settings'
 
@@ -25,7 +25,7 @@ function ItemList({ items }: { items: SettingsData['items'] }) {
       <SearchField label="Search items" value={search} onChange={setSearch} />
       <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} />
       {shown.length > 0 ? (
-        <Rows>
+        <Rows className="two-up">
           {shown.map((i) => (
             <Row key={i.id} onClick={() => setOpenId(i.id)}>
               <Words title={i.name} sub={[i.prefer.join(', '), i.avoid.length > 0 && `not ${i.avoid.join(', ')}`].filter(Boolean).join(', ')} />
@@ -69,7 +69,7 @@ export function PreferredStores() {
       {({ stores }) => (
         <Body className="gap-3.5">
           {stores.length > 0 && (
-            <Rows>
+            <Rows className="two-up">
               {stores.map((s) => <Row key={s.id} onClick={() => setOpenId(s.id)}><Words title={s.name} sub={s.bestFor} />{s.loyalty && <Badge>{s.loyalty}</Badge>}<Forward /></Row>)}
             </Rows>
           )}
@@ -116,28 +116,34 @@ function WeeklyForm({ data }: { data: SettingsData }) {
   return (
     <>
       <Body>
-        <Section title="Dinners each week" side={<span className="text-sm text-muted-foreground">{total} of 7 days</span>}>
-          <Rows>
-            {(Object.keys(counts) as (keyof typeof counts)[]).map((type) => (
-              <Row key={type} className="min-h-[58px]"><DinnerTag type={type} /><span className="flex-1 font-medium">{type}</span><Stepper isSmall label={type} value={counts[type]} max={counts[type] + 7 - total} onChange={(count) => setCounts({ ...counts, [type]: count })} /></Row>
-            ))}
-          </Rows>
-        </Section>
-        <Section title="Gym days">
-          <div role="group" aria-label="Gym days" className="grid grid-cols-7 gap-[5px]">
-            {WEEK.map((day) => {
-              const isOn = gymDays.includes(day)
-              return <button key={day} type="button" aria-label={day} aria-pressed={isOn} onClick={() => setGymDays(isOn ? gymDays.filter((d) => d !== day) : [...gymDays, day])} className={cn('h-[46px] rounded-[10px] text-[15px] font-medium', isOn ? 'border-[1.5px] border-link bg-primary-soft text-link' : 'border bg-card')}>{day.slice(0, 3)}</button>
-            })}
-          </div>
-        </Section>
-        <Section title="Favourite sources">
-          {sources.length > 0 && <Rows>{sources.map((s) => <Row key={s} className="min-h-[54px]"><span className="flex-1 font-medium">{s}</span><IconButton icon={X} label={`Remove ${s}`} className="-mr-2.5 text-muted-foreground" onClick={() => setSources(sources.filter((o) => o !== s))} /></Row>)}</Rows>}
-          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); setSources(withTyped()); setSource('') }}>
-            <Input aria-label="Add a source" placeholder="Add a source" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} className="min-w-0 flex-1" />
-            <Button type="submit" look="outline" size="icon" icon={Plus} aria-label="Add source" />
-          </form>
-        </Section>
+        <Columns>
+          <Column>
+            <Section title="Dinners each week" side={<span className="text-sm text-muted-foreground">{total} of 7 days</span>}>
+              <Rows>
+                {(Object.keys(counts) as (keyof typeof counts)[]).map((type) => (
+                  <Row key={type} className="min-h-[58px]"><DinnerTag type={type} /><span className="flex-1 font-medium">{type}</span><Stepper isSmall label={type} value={counts[type]} max={counts[type] + 7 - total} onChange={(count) => setCounts({ ...counts, [type]: count })} /></Row>
+                ))}
+              </Rows>
+            </Section>
+          </Column>
+          <Column>
+            <Section title="Gym days">
+              <div role="group" aria-label="Gym days" className="grid grid-cols-7 gap-[5px]">
+                {WEEK.map((day) => {
+                  const isOn = gymDays.includes(day)
+                  return <button key={day} type="button" aria-label={day} aria-pressed={isOn} onClick={() => setGymDays(isOn ? gymDays.filter((d) => d !== day) : [...gymDays, day])} className={cn('h-[46px] rounded-[10px] text-[15px] font-medium', isOn ? 'border-[1.5px] border-link bg-primary-soft text-link' : 'border bg-card')}>{day.slice(0, 3)}</button>
+                })}
+              </div>
+            </Section>
+            <Section title="Favourite sources">
+              {sources.length > 0 && <Rows>{sources.map((s) => <Row key={s} className="min-h-[54px]"><span className="flex-1 font-medium">{s}</span><IconButton icon={X} label={`Remove ${s}`} className="-mr-2.5 text-muted-foreground" onClick={() => setSources(sources.filter((o) => o !== s))} /></Row>)}</Rows>}
+              <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); setSources(withTyped()); setSource('') }}>
+                <Input aria-label="Add a source" placeholder="Add a source" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} className="min-w-0 flex-1" />
+                <Button type="submit" look="outline" size="icon" icon={Plus} aria-label="Add source" />
+              </form>
+            </Section>
+          </Column>
+        </Columns>
       </Body>
       <Footer><Button disabled={save.isBusy} onClick={async () => {
         if (await save.run({ dinnersPerWeek: counts, gymDays: WEEK.filter((d) => gymDays.includes(d)) as MutationInputs['setWeeklyPlan']['gymDays'], favouriteSources: withTyped() })) back('/settings')

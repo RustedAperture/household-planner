@@ -122,6 +122,23 @@
   padding-left: calc(1.25rem + max(0px, env(safe-area-inset-left) - var(--beside)));
 }
 
+/* Two rows of a list next to each other where there is room. One on its own keeps the full width. */
+@utility two-up {
+  @variant wide {
+    &:has(> :nth-child(2)) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 1.5rem;
+      > * {
+        border-block-width: 0;
+      }
+      > :nth-child(n + 3) {
+        border-top-width: 1px;
+      }
+    }
+  }
+}
+
 /* A bar along the bottom, out to both edges of the screen. The shadow covers the hairline that rounding can leave under it. */
 @utility bottom-bar {
   position: sticky;

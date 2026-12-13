@@ -19,7 +19,7 @@ export function Home() {
   // A link from elsewhere names only the day, and the server finds the 14 days that hold it.
   const { data, error, refetch } = useRead('home', page === undefined && day ? { day } : { page: Number(page ?? 0) || 0 })
   return (
-    <Screen isWide>
+    <Screen>
       <Head group="Home" at="Plan" />
       {data ? <Plan data={data} page={data.page} pickedDay={day} /> : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />

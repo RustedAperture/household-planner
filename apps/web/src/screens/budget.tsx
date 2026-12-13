@@ -40,7 +40,9 @@ export function Budget() {
               <ChevronRight aria-hidden size={18} />
             </Link>
           )}
-          {data.categories.map((c) => <Category key={c.id} category={c} />)}
+          <div className="contents wide:-mb-4 wide:block wide:gap-6 wide:has-[>:nth-child(2)]:columns-2">
+            {data.categories.map((c) => <div key={c.id} className="contents wide:block wide:break-inside-avoid wide:pb-4"><Category category={c} /></div>)}
+          </div>
           {data.categories.length === 0 && <Empty>No budgets yet. <Link href="/settings/budgets" className="font-medium text-link">Add one</Link></Empty>}
           {data.categories.length > 0 && <Button icon={Copy} onClick={() => void copyTotals(data)}>Copy for Google Sheets</Button>}
         </Body>

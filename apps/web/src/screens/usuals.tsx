@@ -29,7 +29,7 @@ export function UsualList({ area }: { area: UsualArea }) {
   const close = () => setOpen(undefined)
   return (
     <>
-      <ul className="divide-y rounded-[14px] border bg-card px-3.5">
+      <ul className="two-up divide-y rounded-[14px] border bg-card px-3.5">
         {items.map((u) => (
           <li key={u.id} className="flex min-h-19 items-center gap-3 py-2">
             <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setOpen({ id: u.id, show: 'item' })}>

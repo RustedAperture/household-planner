@@ -9,7 +9,7 @@ import { parseHex } from '@/client/colour'
 import { back } from '@/client/router'
 import { showLook, THEMES, type ModeName, type ThemeName } from '@/client/themes'
 import { toast } from '@/client/toast'
-import { Body, Footer, Nav, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, ChooseRow, cn, Confirm, Field, Forward, IconButton, Input, Row, Rows, Section, Segments, Sheet, SwitchRow } from '@/components/ui'
 import { useMovingReceipts } from './budget'
 
@@ -35,15 +35,21 @@ export function Settings() {
     <Screen>
       <Top title="Settings" />
       <Body className="gap-[22px]">
-        {groups.map(([title, links]) => (
-          <Section key={title} title={title}>
-            <Rows>
-              {links.map(({ icon: Icon, name, path, right }) => (
-                <Row key={path} href={`/settings/${path}`} className="min-h-[54px]"><Icon aria-hidden size={20} /><span className="flex-1 font-medium">{name}</span>{right}<Forward /></Row>
+        <Columns>
+          {[groups.slice(0, 2), groups.slice(2)].map((side, i) => (
+            <Column key={i}>
+              {side.map(([title, links]) => (
+                <Section key={title} title={title}>
+                  <Rows>
+                    {links.map(({ icon: Icon, name, path, right }) => (
+                      <Row key={path} href={`/settings/${path}`} className="min-h-[54px]"><Icon aria-hidden size={20} /><span className="flex-1 font-medium">{name}</span>{right}<Forward /></Row>
+                    ))}
+                  </Rows>
+                </Section>
               ))}
-            </Rows>
-          </Section>
-        ))}
+            </Column>
+          ))}
+        </Columns>
       </Body>
       <Nav at="Settings" />
     </Screen>
@@ -82,26 +88,32 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   return (
     <>
       <Body>
-        <Section title="Each pay period">
-          <Rows>
-            {data.budgets.map((b) => (
-              <Row key={b.id} className="min-h-[58px] gap-2">
-                <span className="flex-1 font-medium">{b.name}</span>
-                <Input inputMode="decimal" aria-label={`${b.name} per pay period`} placeholder="No limit" value={shown(b)} isMissing={!isReadable(shown(b))} onChange={(e) => setTyped({ ...typed, [b.id]: e.target.value })} className="money h-11 w-28 text-right" />
-                {b.isFood ? <span className="w-8.5" /> : <IconButton icon={X} label={`Remove ${b.name}`} className="-mr-2.5 text-muted-foreground" onClick={() => setRemoving(b)} />}
-              </Row>
-            ))}
-          </Rows>
-          <Button look="outline" icon={Plus} onClick={() => setIsAdding(true)}>Add a budget</Button>
-        </Section>
-        <Rows><ChooseRow label="Use from" value={from} options={data.periods.map((p) => ({ value: p.key, label: p.label }))} onChange={(next) => { setFrom(next); setTyped({}) }} /></Rows>
-        <Section title="Pay periods usually start">
-          <Rows>
-            <ChooseRow label="First half" value={firstDay} options={dayOptions(1, 14)} onChange={setFirstDay} />
-            <ChooseRow label="Second half" value={secondDay} options={dayOptions(2, 28)} onChange={setSecondDay} />
-            <SwitchRow label="Start on a nearby shopping day" isOn={isMovedByTrip} onChange={setIsMovedByTrip} />
-          </Rows>
-        </Section>
+        <Columns>
+          <Column>
+            <Section title="Each pay period">
+              <Rows>
+                {data.budgets.map((b) => (
+                  <Row key={b.id} className="min-h-[58px] gap-2">
+                    <span className="flex-1 font-medium">{b.name}</span>
+                    <Input inputMode="decimal" aria-label={`${b.name} per pay period`} placeholder="No limit" value={shown(b)} isMissing={!isReadable(shown(b))} onChange={(e) => setTyped({ ...typed, [b.id]: e.target.value })} className="money h-11 w-28 text-right" />
+                    {b.isFood ? <span className="w-8.5" /> : <IconButton icon={X} label={`Remove ${b.name}`} className="-mr-2.5 text-muted-foreground" onClick={() => setRemoving(b)} />}
+                  </Row>
+                ))}
+              </Rows>
+              <Button look="outline" icon={Plus} onClick={() => setIsAdding(true)}>Add a budget</Button>
+            </Section>
+          </Column>
+          <Column>
+            <Rows><ChooseRow label="Use from" value={from} options={data.periods.map((p) => ({ value: p.key, label: p.label }))} onChange={(next) => { setFrom(next); setTyped({}) }} /></Rows>
+            <Section title="Pay periods usually start">
+              <Rows>
+                <ChooseRow label="First half" value={firstDay} options={dayOptions(1, 14)} onChange={setFirstDay} />
+                <ChooseRow label="Second half" value={secondDay} options={dayOptions(2, 28)} onChange={setSecondDay} />
+                <SwitchRow label="Start on a nearby shopping day" isOn={isMovedByTrip} onChange={setIsMovedByTrip} />
+              </Rows>
+            </Section>
+          </Column>
+        </Columns>
       </Body>
       <Footer><Button disabled={setBudgets.isBusy || setPeriods.isBusy || data.budgets.some((b) => !isReadable(shown(b)))} onClick={() => void save()}>Save</Button></Footer>
       {isAdding && <AddBudget fromPeriod={from} onClose={() => setIsAdding(false)} />}
@@ -141,7 +153,7 @@ export function Cards() {
         return (
           <Body className="gap-3.5">
             {data.cards.length > 0 && (
-              <Rows>
+              <Rows className="two-up">
                 {data.cards.map((c) => <Row key={c.id} onClick={() => setOpen(c.id)} className="min-h-[54px]"><CreditCard aria-hidden size={20} /><span className="flex-1 font-medium">{c.name}</span>{c.isUsual && <Badge>Usual</Badge>}<Forward /></Row>)}
               </Rows>
             )}
@@ -212,25 +224,31 @@ export function Appearance() {
     <Screen>
       <Top title="Appearance" parent="/settings" />
       <Body>
-        <Segments label="Mode" options={MODES} value={look.mode} onChange={(mode) => void pick({ mode })} />
-        <Section title="Colour">
-          <div role="radiogroup" aria-label="Colour" className="grid grid-cols-3 gap-x-2 gap-y-4">
-            {(Object.keys(THEMES) as ThemeName[]).map((theme) => (
-              <button key={theme} type="button" role="radio" aria-checked={theme === look.theme} onClick={() => void pick({ theme })} className={cn('flex flex-col items-center gap-2.5 py-2 text-[15px] font-medium', theme === look.theme && 'font-semibold')}>
-                <span style={{ background: THEMES[theme].light.fill }} className={cn('flex size-14 items-center justify-center rounded-full text-white', theme === look.theme && 'ring-2 ring-foreground ring-offset-3 ring-offset-background')}>{theme === look.theme && <Check aria-hidden size={24} />}</span>
-                {theme}
-              </button>
-            ))}
-          </div>
-          <OwnColour key={own} value={own} isBusy={save.isBusy} onPick={(theme) => void pick({ theme })} />
-        </Section>
-        <Section title="Preview">
-          <Card className="gap-3 p-4">
-            <span className="font-medium">Groceries</span>
-            <Bar parts={[{ share: 0.7, tone: 'fill' }]} />
-            <Button href="/trips">Open list</Button>
-          </Card>
-        </Section>
+        <Columns>
+          <Column>
+            <Segments label="Mode" options={MODES} value={look.mode} onChange={(mode) => void pick({ mode })} />
+            <Section title="Colour">
+              <div role="radiogroup" aria-label="Colour" className="grid grid-cols-3 gap-x-2 gap-y-4">
+                {(Object.keys(THEMES) as ThemeName[]).map((theme) => (
+                  <button key={theme} type="button" role="radio" aria-checked={theme === look.theme} onClick={() => void pick({ theme })} className={cn('flex flex-col items-center gap-2.5 py-2 text-[15px] font-medium', theme === look.theme && 'font-semibold')}>
+                    <span style={{ background: THEMES[theme].light.fill }} className={cn('flex size-14 items-center justify-center rounded-full text-white', theme === look.theme && 'ring-2 ring-foreground ring-offset-3 ring-offset-background')}>{theme === look.theme && <Check aria-hidden size={24} />}</span>
+                    {theme}
+                  </button>
+                ))}
+              </div>
+              <OwnColour key={own} value={own} isBusy={save.isBusy} onPick={(theme) => void pick({ theme })} />
+            </Section>
+          </Column>
+          <Column className="wide:sticky wide:top-4">
+            <Section title="Preview">
+              <Card className="gap-3 p-4">
+                <span className="font-medium">Groceries</span>
+                <Bar parts={[{ share: 0.7, tone: 'fill' }]} />
+                <Button href="/trips">Open list</Button>
+              </Card>
+            </Section>
+          </Column>
+        </Columns>
       </Body>
     </Screen>
   )

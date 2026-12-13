@@ -5,7 +5,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, useRoute } from '@/client/router'
-import { Body, Footer, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, CheckBox, cn, Field, IconButton, Input, Section } from '@/components/ui'
 import { openReceipt, type ReceiptData } from './receipts'
 import { DatePick } from './trips'
@@ -90,36 +90,42 @@ function ReceiptForm({ before, today, stores }: { before?: ReceiptData; today: s
       else openReceipt(receiptId)
     }}>
       <Body>
-        <div className="flex gap-2.5">
-          <div className="min-w-0 flex-1"><Field label="Store"><Input required maxLength={120} list="stores" autoComplete="off" value={store} onChange={(e) => setStore(e.target.value)} /></Field></div>
-          <datalist id="stores">{[...new Set([...(settings.data?.stores.map((s) => s.name) ?? []), ...stores])].map((s) => <option key={s} value={s} />)}</datalist>
-          <div className="flex flex-col gap-1.5"><span className="text-[15px] font-medium">Date</span><DatePick label="Date" className="h-12 w-34" value={boughtOn} onChange={setBoughtOn} /></div>
-        </div>
-        <div className="grid grid-cols-3 gap-2.5">
-          {([['Total', total, setTotal, true], ['Tax', tax, setTax, false], ['Discount', discount, setDiscount, false]] as const).map(([label, value, setValue, isNeeded]) => (
-            <Field key={label} label={label}><Input inputMode="decimal" required={isNeeded} placeholder="0.00" value={value} isMissing={value.trim() !== '' && (parseMoney(value) ?? -1) < 0} onChange={(e) => setValue(e.target.value)} className="money" /></Field>
-          ))}
-        </div>
-        <Section title="Items">
-          <div className="flex flex-col gap-4">
-            {lines.map((l, i) => (
-              <div key={l.key} role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <Input aria-label="Item" placeholder="Item" maxLength={120} value={l.name} isMissing={l.price.trim() !== '' && !l.name.trim()} onChange={(e) => edit(l.key, { name: e.target.value })} className="min-w-0 flex-1" />
-                  <Input aria-label="Price" placeholder="0.00" inputMode="decimal" value={l.price} isMissing={isFilled(l) && parseMoney(l.price) === null} onChange={(e) => edit(l.key, { price: e.target.value })} className="money w-24 shrink-0 text-right" />
-                  <IconButton icon={X} label={`Remove ${l.name || 'item'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => setLines(lines.filter((o) => o.key !== l.key))} />
-                </div>
-                <div className="flex items-center gap-2 pr-9.5 text-[15px]">
-                  <Input aria-label="How many" type="number" inputMode="decimal" min={0.01} step="any" value={l.count} onChange={(e) => edit(l.key, { count: e.target.value })} className="h-11 w-16 shrink-0" />
-                  <Input aria-label="Size" placeholder="Size, like 3 L" value={l.size} onChange={(e) => edit(l.key, { size: e.target.value })} className="h-11 min-w-0 flex-1" />
-                  <span className="flex items-center pl-2"><CheckBox label="Taxed" isOn={l.isTaxed} onChange={() => edit(l.key, { isTaxed: !l.isTaxed })} /><span aria-hidden>Taxed</span></span>
-                </div>
+        <Columns className="wide:grid-cols-[9fr_11fr]">
+          <Column>
+            <div className="flex gap-2.5">
+              <div className="min-w-0 flex-1"><Field label="Store"><Input required maxLength={120} list="stores" autoComplete="off" value={store} onChange={(e) => setStore(e.target.value)} /></Field></div>
+              <datalist id="stores">{[...new Set([...(settings.data?.stores.map((s) => s.name) ?? []), ...stores])].map((s) => <option key={s} value={s} />)}</datalist>
+              <div className="flex flex-col gap-1.5"><span className="text-[15px] font-medium">Date</span><DatePick label="Date" className="h-12 w-34" value={boughtOn} onChange={setBoughtOn} /></div>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {([['Total', total, setTotal, true], ['Tax', tax, setTax, false], ['Discount', discount, setDiscount, false]] as const).map(([label, value, setValue, isNeeded]) => (
+                <Field key={label} label={label}><Input inputMode="decimal" required={isNeeded} placeholder="0.00" value={value} isMissing={value.trim() !== '' && (parseMoney(value) ?? -1) < 0} onChange={(e) => setValue(e.target.value)} className="money" /></Field>
+              ))}
+            </div>
+          </Column>
+          <Column>
+            <Section title="Items">
+              <div className="flex flex-col gap-4">
+                {lines.map((l, i) => (
+                  <div key={l.key} role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2">
+                      <Input aria-label="Item" placeholder="Item" maxLength={120} value={l.name} isMissing={l.price.trim() !== '' && !l.name.trim()} onChange={(e) => edit(l.key, { name: e.target.value })} className="min-w-0 flex-1" />
+                      <Input aria-label="Price" placeholder="0.00" inputMode="decimal" value={l.price} isMissing={isFilled(l) && parseMoney(l.price) === null} onChange={(e) => edit(l.key, { price: e.target.value })} className="money w-24 shrink-0 text-right" />
+                      <IconButton icon={X} label={`Remove ${l.name || 'item'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => setLines(lines.filter((o) => o.key !== l.key))} />
+                    </div>
+                    <div className="flex items-center gap-2 pr-9.5 text-[15px]">
+                      <Input aria-label="How many" type="number" inputMode="decimal" min={0.01} step="any" value={l.count} onChange={(e) => edit(l.key, { count: e.target.value })} className="h-11 w-16 shrink-0" />
+                      <Input aria-label="Size" placeholder="Size, like 3 L" value={l.size} onChange={(e) => edit(l.key, { size: e.target.value })} className="h-11 min-w-0 flex-1" />
+                      <span className="flex items-center pl-2"><CheckBox label="Taxed" isOn={l.isTaxed} onChange={() => edit(l.key, { isTaxed: !l.isTaxed })} /><span aria-hidden>Taxed</span></span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <Button look="outline" icon={Plus} onClick={() => setLines([...lines, emptyLine()])}>Add an item</Button>
-        </Section>
-        <PhotoButton kind="receipt" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+              <Button look="outline" icon={Plus} onClick={() => setLines([...lines, emptyLine()])}>Add an item</Button>
+            </Section>
+            <PhotoButton kind="receipt" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+          </Column>
+        </Columns>
       </Body>
       <Footer>
         <p aria-live="polite" className={cn('text-center text-[15px]', difference ? 'font-medium text-warning-foreground' : 'text-muted-foreground')}>

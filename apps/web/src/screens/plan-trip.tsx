@@ -24,7 +24,7 @@ export function PlanTrip() {
   const eatOut = useChange('planEatingOut')
   const clear = useChange('clearDay')
   if (!first) return <Waiting error={new Error('Choose the dates first.')} />
-  if (!planned.data || !dinners.data) return <Screen isWide><Top title="Plan this trip" parent="/trips/new" /><Waiting error={planned.error ?? dinners.error} onRetry={() => void planned.refetch()} /></Screen>
+  if (!planned.data || !dinners.data) return <Screen><Top title="Plan this trip" parent="/trips/new" /><Waiting error={planned.error ?? dinners.error} onRetry={() => void planned.refetch()} /></Screen>
 
   const days = Array.from({ length: planned.data.dayCount }, (_, i) => addDays(first, i))
   const on = new Map(planned.data.dinners.map((d) => [d.day, d]))
@@ -40,7 +40,7 @@ export function PlanTrip() {
     toast(text, { label: 'Undo', run: () => void undo(done.id) })
   }
   return (
-    <Screen isWide>
+    <Screen>
       <Top title="Plan this trip" parent="/trips/new" sub={`${days.length - empty.length} of ${days.length} days planned`} />
       <main className={cn(PAGE, 'flex flex-col gap-4 px-5 pt-1 pb-6 wide:grid wide:grid-cols-[2fr_3fr] wide:items-start wide:gap-x-6')}>
         <div className="flex flex-col gap-4 wide:sticky wide:top-4">

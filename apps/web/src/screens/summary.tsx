@@ -5,7 +5,7 @@ import { formatMoney, formatSigned, monthDay } from '@planner/core/domain'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { Link, useRoute } from '@/client/router'
-import { Body, Nav, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Button, CheckBox, cn, Row, Rows, Section, Stepper, Words } from '@/components/ui'
 import { SplitSheet } from './receipts'
 
@@ -40,27 +40,33 @@ export function Summary() {
     <Screen>
       <Top title={`${monthDay(data.trip.shopOn)} trip`} parent="/receipts" />
       <Body>
-        <div className="flex flex-col gap-1">
-          <span className="text-[15px] text-muted-foreground">Groceries</span>
-          <p className="flex items-baseline gap-2">
-            <span className="money text-[40px] leading-tight font-semibold tracking-[-0.03em]">{formatMoney(data.spentCents)}</span>
-            {data.budgetCents !== null && <span className="text-muted-foreground">of {formatMoney(data.budgetCents).replace('.00', '')}</span>}
-          </p>
-          {data.waiting > 0 && <Link href="/receipts" className="flex min-h-11 items-center font-medium text-link no-underline">{data.waiting} receipt{data.waiting === 1 ? '' : 's'} still to review</Link>}
-        </div>
-        <Section title={`Planned ${formatMoney(data.plannedCents)}`} side={<span className="money font-semibold">{formatSigned(data.spentCents - data.plannedCents)}</span>}>
-          {data.groups.length > 0 && <Rows>{data.groups.map((g) => <GroupRow key={g.kind} group={g} onSplit={setSplitting} />)}</Rows>}
-        </Section>
-        {data.choices.map((c) => <Extras key={`${c.itemId}:${c.lines.map((l) => l.extraCount)}`} choice={c} />)}
-        {substitutions.length > 0 && (
-          <Section title="Substitutions">
-            <Rows>
-              {substitutions.map((s) => (
-                <Row key={s.lineId}><Words title={s.name} sub={`Instead of ${s.insteadOf?.toLowerCase()}`} /><span className="money font-medium">{formatMoney(s.split?.totalCents ?? s.cents)}</span></Row>
-              ))}
-            </Rows>
-          </Section>
-        )}
+        <Columns className="wide:grid-cols-[2fr_3fr]">
+          <Column>
+            <div className="flex flex-col gap-1">
+              <span className="text-[15px] text-muted-foreground">Groceries</span>
+              <p className="flex items-baseline gap-2">
+                <span className="money text-[40px] leading-tight font-semibold tracking-[-0.03em]">{formatMoney(data.spentCents)}</span>
+                {data.budgetCents !== null && <span className="text-muted-foreground">of {formatMoney(data.budgetCents).replace('.00', '')}</span>}
+              </p>
+              {data.waiting > 0 && <Link href="/receipts" className="flex min-h-11 items-center font-medium text-link no-underline">{data.waiting} receipt{data.waiting === 1 ? '' : 's'} still to review</Link>}
+            </div>
+          </Column>
+          <Column>
+            <Section title={`Planned ${formatMoney(data.plannedCents)}`} side={<span className="money font-semibold">{formatSigned(data.spentCents - data.plannedCents)}</span>}>
+              {data.groups.length > 0 && <Rows>{data.groups.map((g) => <GroupRow key={g.kind} group={g} onSplit={setSplitting} />)}</Rows>}
+            </Section>
+            {data.choices.map((c) => <Extras key={`${c.itemId}:${c.lines.map((l) => l.extraCount)}`} choice={c} />)}
+            {substitutions.length > 0 && (
+              <Section title="Substitutions">
+                <Rows>
+                  {substitutions.map((s) => (
+                    <Row key={s.lineId}><Words title={s.name} sub={`Instead of ${s.insteadOf?.toLowerCase()}`} /><span className="money font-medium">{formatMoney(s.split?.totalCents ?? s.cents)}</span></Row>
+                  ))}
+                </Rows>
+              </Section>
+            )}
+          </Column>
+        </Columns>
       </Body>
       <Nav at="Trip" />
       {splitting?.split && <SplitSheet line={{ lineId: splitting.lineId!, name: splitting.name, totalCents: splitting.split.totalCents, periods: splitting.split.periods }} firstPeriod={splitting.split.firstPeriod} onClose={() => setSplitting(undefined)} />}

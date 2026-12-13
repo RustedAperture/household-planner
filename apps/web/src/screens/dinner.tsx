@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Footer, PAGE, Photo, PhotoButton, Screen, Stars, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Stars, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
 import { BatchSheet, batchText, SauceSheet } from './sauces'
@@ -57,7 +57,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
   const canCook = planned && !planned.isCooked && planned.day <= today
 
   return (
-    <Screen isWide>
+    <Screen>
       <Top title={planned ? longDate(planned.day) : isSauce ? 'Sauce' : 'Dinner'} parent={planned ? `/?day=${planned.day}` : isSauce ? '/dinners?show=sauces' : '/dinners'} right={
         <span className="-mr-2.5 flex">
           {planned && !planned.isCooked && <IconButton icon={ArrowLeftRight} label="Change dinner" href={`/pick?day=${planned.day}`} />}
@@ -316,28 +316,34 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
     <Screen>
       <Top title={data.name} parent="/" />
       <Body className="gap-[22px]">
-        <div role="radiogroup" aria-label="Rating" className="flex justify-center gap-1.5 pt-4 pb-2">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" role="radio" aria-label={`${n} out of 5`} aria-checked={rating === n} onClick={() => setRating(rating === n ? null : n)} className="flex size-14 items-center justify-center">
-              <Star aria-hidden size={42} strokeWidth={1.5} className={rating && n <= rating ? 'fill-star text-star-line' : 'text-control'} />
-            </button>
-          ))}
-        </div>
-        {data.left.length > 0 && (
-          <Section title="Dinners left in the pantry">
-            <Rows>
-              {data.left.map((l) => (
-                <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+        <Columns>
+          <Column>
+            <div role="radiogroup" aria-label="Rating" className="flex justify-center gap-1.5 pt-4 pb-2">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} type="button" role="radio" aria-label={`${n} out of 5`} aria-checked={rating === n} onClick={() => setRating(rating === n ? null : n)} className="flex size-14 items-center justify-center">
+                  <Star aria-hidden size={42} strokeWidth={1.5} className={rating && n <= rating ? 'fill-star text-star-line' : 'text-control'} />
+                </button>
               ))}
-            </Rows>
-          </Section>
-        )}
-        <Field label="Notes"><TextArea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        {photoId && <Photo id={photoId} alt={`Your photo of ${data.name}`} className="h-48 w-full" />}
-        <div className="grid grid-cols-2 gap-2.5">
-          <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} className="px-2" onPhoto={setPhotoId} />
-          <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>
-        </div>
+            </div>
+            {data.left.length > 0 && (
+              <Section title="Dinners left in the pantry">
+                <Rows>
+                  {data.left.map((l) => (
+                    <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+                  ))}
+                </Rows>
+              </Section>
+            )}
+          </Column>
+          <Column>
+            <Field label="Notes"><TextArea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+            {photoId && <Photo id={photoId} alt={`Your photo of ${data.name}`} className="h-48 w-full" />}
+            <div className="grid grid-cols-2 gap-2.5">
+              <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} className="px-2" onPhoto={setPhotoId} />
+              <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>
+            </div>
+          </Column>
+        </Columns>
       </Body>
       <Footer>
         <Button disabled={rate.isBusy} onClick={async () => {

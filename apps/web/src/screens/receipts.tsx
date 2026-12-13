@@ -7,8 +7,8 @@ import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Empty, Footer, Head, Nav, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, Card, Choose, ChooseRow, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
+import { Body, Column, Columns, Empty, Footer, Head, Nav, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Button, Card, Choose, ChooseRow, cn, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
 
 type ReceiptCard = QueryResult<'receipts'>['drafts'][number]
 export type ReceiptData = QueryResult<'receipt'>
@@ -25,26 +25,32 @@ export function Receipts() {
     <Screen>
       <Head group="Trip" at="Receipts" />
       <Body>
-        {data.drafts.length > 0 && <Section title="To review"><ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} /></Section>}
-        {data.confirmed.length > 0 && (
-          <Section title="Confirmed" side={latest && <Link href={`/summary?trip=${latest.tripId}`} className="-my-3 flex h-11 items-center gap-0.5 text-[15px] font-medium text-link no-underline">Trip summary<ChevronRight aria-hidden size={16} /></Link>}>
-            <ReceiptRows receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
-            {!isAllShown && data.confirmed.length > RECENT && <Button look="outline" onClick={() => setIsAllShown(true)}>Show all {data.confirmed.length}</Button>}
-          </Section>
-        )}
-        {data.drafts.length + data.confirmed.length === 0 && <Empty>No receipts yet. Send photos to your agent, or type one in.</Empty>}
-        <Button look="outline" icon={Plus} href="/receipt/edit">Type in a receipt</Button>
-        {older.length > 0 && <Section title="Earlier summaries"><Rows>{older.map((s) => <Row key={s.tripId} href={`/summary?trip=${s.tripId}`}><span className="flex-1 font-medium">{monthDay(s.shopOn)} trip</span><Forward /></Row>)}</Rows></Section>}
+        <Columns>
+          <Column>
+            {data.drafts.length > 0 && <Section title="To review"><ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} /></Section>}
+          </Column>
+          <Column>
+            {data.confirmed.length > 0 && (
+              <Section title="Confirmed" side={latest && <Link href={`/summary?trip=${latest.tripId}`} className="-my-3 flex h-11 items-center gap-0.5 text-[15px] font-medium text-link no-underline">Trip summary<ChevronRight aria-hidden size={16} /></Link>}>
+                <ReceiptRows isAlone={data.drafts.length === 0} receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
+                {!isAllShown && data.confirmed.length > RECENT && <Button look="outline" onClick={() => setIsAllShown(true)}>Show all {data.confirmed.length}</Button>}
+              </Section>
+            )}
+            {data.drafts.length + data.confirmed.length === 0 && <Empty>No receipts yet. Send photos to your agent, or type one in.</Empty>}
+            <Button look="outline" icon={Plus} href="/receipt/edit">Type in a receipt</Button>
+            {older.length > 0 && <Section title="Earlier summaries"><Rows>{older.map((s) => <Row key={s.tripId} href={`/summary?trip=${s.tripId}`}><span className="flex-1 font-medium">{monthDay(s.shopOn)} trip</span><Forward /></Row>)}</Rows></Section>}
+          </Column>
+        </Columns>
       </Body>
       <Nav at="Trip" />
     </Screen>
   )
 }
 
-function ReceiptRows({ receipts, sub, isDraft }: { receipts: ReceiptCard[]; isDraft?: boolean; sub: (receipt: ReceiptCard) => string }) {
+function ReceiptRows({ receipts, sub, isDraft, isAlone }: { receipts: ReceiptCard[]; isDraft?: boolean; isAlone?: boolean; sub: (receipt: ReceiptCard) => string }) {
   const update = useChange('updateReceipt')
   return (
-    <Rows>
+    <Rows className={cn(isAlone && 'two-up')}>
       {receipts.map((r) => (
         <div key={r.id} className="py-1">
           <Row href={`/receipt?id=${r.id}`} className="min-h-15">
@@ -85,43 +91,49 @@ function Review({ data }: { data: ReceiptData }) {
     <Screen>
       <Top title={`${data.store}, ${monthDay(data.boughtOn)}`} parent="/receipts" />
       <Body>
-        <div className="flex items-center gap-4">
-          {data.photoId ? (
-            <button type="button" aria-label="View receipt photo" onClick={() => setIsPhotoOpen(true)}><Photo id={data.photoId} alt="" className="h-29 w-22" /></button>
-          ) : (
-            <span aria-hidden className="flex h-29 w-22 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-control text-muted-foreground"><ReceiptText size={24} /></span>
-          )}
-          <div className="flex flex-1 flex-col items-start gap-1">
-            <p className="money text-[32px] leading-tight font-semibold tracking-[-0.02em]">{formatMoney(data.totalCents)}</p>
-            <p className="text-[15px] text-muted-foreground">{formatMoney(data.taxCents)} tax{data.discountCents > 0 && `, ${formatMoney(data.discountCents)} off`}{isConfirmed && ', confirmed'}</p>
-            {!data.photoId && <PhotoButton kind="receipt" size="small" label="Add missing photo" onPhoto={(photoId) => set({ photoId })} />}
-          </div>
-        </div>
-        {!data.photoId && data.photoProblem && <p className="rounded-xl bg-warning px-4 py-3 text-[15px] text-warning-foreground">{data.photoProblem}</p>}
-        {data.note && <p className="text-muted-foreground">{data.note}</p>}
+        <Columns className="wide:grid-cols-[9fr_11fr]">
+          <Column>
+            <div className="flex items-center gap-4">
+              {data.photoId ? (
+                <button type="button" aria-label="View receipt photo" onClick={() => setIsPhotoOpen(true)}><Photo id={data.photoId} alt="" className="h-29 w-22" /></button>
+              ) : (
+                <span aria-hidden className="flex h-29 w-22 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-control text-muted-foreground"><ReceiptText size={24} /></span>
+              )}
+              <div className="flex flex-1 flex-col items-start gap-1">
+                <p className="money text-[32px] leading-tight font-semibold tracking-[-0.02em]">{formatMoney(data.totalCents)}</p>
+                <p className="text-[15px] text-muted-foreground">{formatMoney(data.taxCents)} tax{data.discountCents > 0 && `, ${formatMoney(data.discountCents)} off`}{isConfirmed && ', confirmed'}</p>
+                {!data.photoId && <PhotoButton kind="receipt" size="small" label="Add missing photo" onPhoto={(photoId) => set({ photoId })} />}
+              </div>
+            </div>
+            {!data.photoId && data.photoProblem && <p className="rounded-xl bg-warning px-4 py-3 text-[15px] text-warning-foreground">{data.photoProblem}</p>}
+            {data.note && <p className="text-muted-foreground">{data.note}</p>}
 
-        {data.differenceCents !== 0 && (
-          <div role="status" className="flex items-center gap-3 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
-            <span className="flex-1 font-medium">The items are {formatMoney(Math.abs(data.differenceCents))} {data.differenceCents > 0 ? 'less' : 'more'} than the total.</span>
-            <Button look="outline" size="small" href={`/receipt/edit?id=${data.id}`}>Fix</Button>
-          </div>
-        )}
-        {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
+            {data.differenceCents !== 0 && (
+              <div role="status" className="flex items-center gap-3 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
+                <span className="flex-1 font-medium">The items are {formatMoney(Math.abs(data.differenceCents))} {data.differenceCents > 0 ? 'less' : 'more'} than the total.</span>
+                <Button look="outline" size="small" href={`/receipt/edit?id=${data.id}`}>Fix</Button>
+              </div>
+            )}
+            {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
 
-        {data.lines.some((l) => l.isNameUnsure) && (
-          <Section title="Is this correct?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>
-        )}
-        {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
-        {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
+            {data.lines.some((l) => l.isNameUnsure) && (
+              <Section title="Is this correct?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>
+            )}
+          </Column>
+          <Column>
+            {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
+            {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
 
-        <Section title="Where it counts">
-          <Rows>
-            <ChooseRow label="Category for all items" value={data.categoryId} options={data.categories.map((c) => ({ value: c.id, label: c.name }))} onChange={(categoryId) => set({ categoryId })} />
-            <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
-            {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
-          </Rows>
-        </Section>
-        <Button look="danger" onClick={() => setIsRemoving(true)}>Remove receipt</Button>
+            <Section title="Where it counts">
+              <Rows>
+                <ChooseRow label="Category for all items" value={data.categoryId} options={data.categories.map((c) => ({ value: c.id, label: c.name }))} onChange={(categoryId) => set({ categoryId })} />
+                <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
+                {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
+              </Rows>
+            </Section>
+            <Button look="danger" onClick={() => setIsRemoving(true)}>Remove receipt</Button>
+          </Column>
+        </Columns>
       </Body>
       <Footer>
         <div className="flex gap-2.5">

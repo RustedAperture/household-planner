@@ -56,7 +56,7 @@ function PantryGroup({ title, items, isWarning, onOpen }: { title: string; items
         <span className={cn('text-[15px] font-medium', !isWarning && 'text-muted-foreground')}>{items.length}</span>
         <ChevronDown aria-hidden size={18} className={cn(isOpen && 'rotate-180')} />
       </button>
-      {isOpen && <div className="divide-y px-4">{items.map((i) => <PantryRow key={i.id} item={i} onOpen={() => onOpen(i.id)} />)}</div>}
+      {isOpen && <div className="two-up divide-y px-4">{items.map((i) => <PantryRow key={i.id} item={i} onOpen={() => onOpen(i.id)} />)}</div>}
     </section>
   )
 }

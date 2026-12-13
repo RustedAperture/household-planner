@@ -40,9 +40,9 @@ export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinne
         {beside}
       </div>
       <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
-      {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'wide:columns-2 wide:gap-8')}>
+      {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'two-up')}>
         {shown.map((d) => (
-          <li key={d.id} className="break-inside-avoid">
+          <li key={d.id} className="grid">
             {onPick ? (
               <button type="button" onClick={() => onPick(d)} className="flex min-h-19 w-full items-center gap-3 py-2 text-left"><DinnerLine dinner={d} />{action && <span aria-hidden className="rounded-[10px] border border-input px-3 py-2 text-[15px] font-medium">{action}</span>}</button>
             ) : (
@@ -77,7 +77,7 @@ export function Food() {
   const show = useRoute().get('show')
   const at = AREAS.find((a) => a.toLowerCase() === show) ?? 'Dinners'
   return (
-    <Screen isWide>
+    <Screen>
       <Head group="Home" at="Food" />
       <div className={cn(PAGE, 'flex px-5 pb-3.5')}><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
       {at === 'Sauces' ? <Body className="gap-3.5"><SauceList /></Body> : at !== 'Dinners' ? <Body className="gap-3.5"><UsualList key={at} area={at} /></Body> : data ? (
@@ -111,7 +111,7 @@ export function PickDinner() {
     toast(text, canUndo ? { label: 'Undo', run: () => void undo(done.id) } : undefined)
   }
   return (
-    <Screen isWide>
+    <Screen>
       <Top title={home.data?.today === day ? 'Tonight' : longDate(day)} parent={`/?day=${day}`} />
       {dinners.data && days.data ? (
         <Body className="gap-3.5">
