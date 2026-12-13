@@ -35,6 +35,12 @@ export function tripItems(db: Reader, householdId: string, tripId: string): Trip
     .all()
 }
 
+/** What is on the list. A ticked item stays on it even if the other person removed it, so the purchase is not lost. */
+export function itemsOnList(db: Reader, householdId: string, tripId: string): TripItemRow[] {
+  const marks = liveMarks(db, householdId, tripId)
+  return tripItems(db, householdId, tripId).filter((i) => i.removedAt === null || statusOf(marks.get(i.id) ?? []) === 'purchased')
+}
+
 export function needsOf(db: Reader, householdId: string, itemIds: readonly string[]) {
   if (itemIds.length === 0) return []
   return db.select().from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), inArray(tripItemNeed.tripItemId, [...itemIds]))).all()
@@ -247,8 +253,7 @@ export function peopleOf(db: Reader, householdId: string) {
 
 export function listItems(db: Reader, householdId: string, tripId: string): ListItem[] {
   const marks = liveMarks(db, householdId, tripId)
-  // A ticked item stays on the list even if the other person removed it, so the purchase is not lost.
-  const rows = tripItems(db, householdId, tripId).filter((i) => i.removedAt === null || statusOf(marks.get(i.id) ?? []) === 'purchased')
+  const rows = itemsOnList(db, householdId, tripId)
   const needs = needsOf(db, householdId, rows.map((i) => i.id))
   const planned = new Map(
     db

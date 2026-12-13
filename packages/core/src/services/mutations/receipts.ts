@@ -10,7 +10,7 @@ import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, ty
 import { originalPlan } from '../marks'
 import { mutation } from '../runner'
 import { refreshReceiptStock } from '../stock'
-import { tripItems, type TripItemRow } from '../trips'
+import { itemsOnList, type TripItemRow } from '../trips'
 
 const { trip, payPeriodStart, paymentCard, productAlias } = schema
 
@@ -52,7 +52,7 @@ function keepPeriod(change: Change, period: string) {
 /** Works out what a line is and which list item it bought, unless a person already chose. */
 function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   if (line.isMatchChosen) return
-  const items = row.tripId ? tripItems(change.db, change.householdId, row.tripId).filter((i) => i.removedAt === null) : []
+  const items = row.tripId ? itemsOnList(change.db, change.householdId, row.tripId) : []
   const match = suggestMatch(line, row.storeId, items)
   const item = items.find((i) => i.id === match?.id) ?? null
   change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(change, line, item) })

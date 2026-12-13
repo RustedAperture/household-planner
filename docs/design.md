@@ -74,13 +74,14 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 - It is computed when read, never stored, so it cannot go stale and later edits cannot change it.
 - Shopping starts at the earliest tick or skip that was not undone, unticked or put back. The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
-- An item added to an older list during the 10 minutes before that, and anything added after it, is also an extra. A list that was all written in those 10 minutes is the plan.
+- An item added to an older list during the 10 minutes before that, and anything added after it, is also an extra. A swap made in those 10 minutes is a substitution, so the plan keeps the item it replaced. A list that was all written in those 10 minutes is the plan.
 - It depends only on the set of changes, so two phones that started offline agree.
 
 ## Pantry
 
 - An item is counted in dinners left, or is only in stock, low or out.
 - `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it. Cooking is written down even when the pantry shows none left, and a purchase that arrives late checks for dinners already cooked since.
+- A receipt only knows the day. So a purchase is dated by its tick, or by noon if nobody ticked it that day.
 - Each list item owns one "bought" movement. Its amount is the confirmed receipt's lines if there are any, else the dinners it covers if purchased, else zero. Receipt lines that match no list item own their own movement. Changing a match recomputes both.
 - Once a receipt from that store is confirmed, a ticked item that is not on it adds nothing until someone answers a Check entry.
 - Cooking adds one movement per counted ingredient, keyed by the planned dinner, so two taps count once and Undo removes exactly those.

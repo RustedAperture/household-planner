@@ -27,7 +27,7 @@ import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { findByFood, foodCategories, pantryItems } from './stock'
-import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot, tripItems } from './trips'
+import { compareList, itemsOnList, listItems, peopleOf, planTrip, shoppingSnapshot, tripItems } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
@@ -338,7 +338,7 @@ export const queries = {
       const r = db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.id, receiptId), isNull(receipt.removedAt))).get()
       if (!r) throw new RuleError('not-found', 'That receipt is no longer here.')
       const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
-      const items = r.tripId ? tripItems(db, householdId, r.tripId).filter((i) => i.removedAt === null) : []
+      const items = r.tripId ? itemsOnList(db, householdId, r.tripId) : []
       const byId = new Map(items.map((i) => [i.id, i]))
       const periods = loadPeriods(db, householdId)
       return {

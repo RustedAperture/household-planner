@@ -148,6 +148,19 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
 }
 
 /**
+ * A receipt only knows the day, so a tick on that day says better when the food came home. A tick made
+ * on a later day, or after the receipt was confirmed, is someone catching up.
+ */
+function boughtAt(db: Reader, householdId: string, tickedAt: number, receipts: readonly Row<'receipt'>[]): number {
+  if (receipts.length === 0) return tickedAt
+  const guesses = receipts.map((r) => {
+    const midday = noon(db, householdId, r.boughtOn)
+    return tickedAt <= Math.min(midday + 12 * 3_600_000, r.confirmedAt!) ? tickedAt : Math.min(midday, r.confirmedAt!)
+  })
+  return Math.min(...guesses)
+}
+
+/**
  * Works out what one list item put into the pantry: the confirmed receipt if it is on one, else the
  * tick. Run after anything that touches the item, in any order, and the answer is the same.
  */
@@ -168,10 +181,9 @@ export function refreshItemStock(change: Change, itemId: string) {
   if (!isBought || item.department === 'Household') return setMovement(change, `item:${itemId}`, null)
 
   const ticks = marks.filter((m) => m.kind === 'purchased').map((m) => m.at)
-  const receipts = lines.map((l) => Math.min(noon(db, householdId, l.receipt.boughtOn), l.receipt.confirmedAt!))
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
   const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
-  const at = Math.min(...ticks, ...receipts)
+  const at = boughtAt(db, householdId, Math.min(...ticks), lines.map((l) => l.receipt))
   setMovement(change, `item:${itemId}`, {
     pantryItemId: target.id,
     kind: 'bought',
@@ -211,7 +223,7 @@ export function refreshLineStock(change: Change, lineId: string) {
   const department = found ? guessDepartment(found.line.name) : 'Other'
   if (!found || found.line.tripItemId || !category?.isFood || department === 'Household') return setMovement(change, `line:${lineId}`, null)
   const target = targetOf(change, `line:${lineId}`, found.line.name, department)
-  const at = Math.min(noon(db, householdId, found.receipt.boughtOn), found.receipt.confirmedAt!)
+  const at = boughtAt(db, householdId, Infinity, [found.receipt])
   setMovement(change, `line:${lineId}`, {
     pantryItemId: target.id,
     kind: 'bought',

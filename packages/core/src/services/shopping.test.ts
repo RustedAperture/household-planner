@@ -260,6 +260,15 @@ describe('making the list from the dinners', () => {
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount, i.covers])).toEqual([['Spaghetti', 900, 2]])
   })
 
+  it('adds an item for a new dinner that someone typed and took off before any dinner needed it', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.run(home.alex, 'removeItem', { itemId: home.addItem(tripId, 'Beef') })
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
+    home.run(home.alex, 'remakeList', { tripId })
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Beef'])
+  })
+
   it('brings an item back when the plan changes back', () => {
     const home = testHousehold()
     const tacos = home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }])

@@ -231,8 +231,8 @@ export const shoppingMutations = {
       const marks = liveMarks(change.db, change.householdId, item.tripId).get(itemId) ?? []
       if (statusOf(marks) === 'purchased') throw new RuleError('is-purchased', 'This is already in the cart. Untick it first.')
       // Taking off something no dinner needs is not a "no" to it, so it can come back with a later dinner.
-      const isUnneeded = compareList(change.db, change.householdId, change.need('trip', item.tripId), change.now).remove.some((i) => i.itemId === itemId)
-      change.update('tripItem', itemId, { removedAt: change.now, isTurnedDown: !isUnneeded })
+      const { needed } = compareList(change.db, change.householdId, change.need('trip', item.tripId), change.now)
+      change.update('tripItem', itemId, { removedAt: change.now, isTurnedDown: needed.some((n) => n.foodKey === item.foodKey) })
     },
   }),
 

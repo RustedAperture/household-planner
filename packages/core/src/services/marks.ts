@@ -5,7 +5,7 @@ import type { Change, Reader } from './change'
 
 const { itemMark, markRemoval, tripItem, changeLog } = schema
 
-/** Someone can type an item in just before they tick the first one. That item was already part of shopping. */
+/** Someone can type an item in, or swap one, just before they tick the first one. That was already part of shopping. */
 const TYPED_JUST_BEFORE = 10 * 60_000
 
 type StoredMark = typeof itemMark.$inferSelect & { tripId: string; mergedInto: string | null }
@@ -125,9 +125,10 @@ function itemsBefore(db: Reader, householdId: string, tripId: string, moment: nu
     .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), inArray(changeLog.entityId, ids)))
     .orderBy(changeLog.seq)
     .all()
+  const swaps = new Set(changes.filter((c) => c.field === 'swappedFrom' && c.at >= moment - TYPED_JUST_BEFORE).map((c) => c.mutationId))
   const rows = new Map<string, Record<string, unknown>>()
   for (const c of changes) {
-    if (c.at >= moment) continue
+    if (c.at >= moment || swaps.has(c.mutationId)) continue
     if (c.field === '*') rows.set(c.entityId, { ...(c.after as object) })
     else if (rows.has(c.entityId)) rows.get(c.entityId)![c.field] = c.after
   }

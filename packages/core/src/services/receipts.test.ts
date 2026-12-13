@@ -72,6 +72,37 @@ describe('what a receipt adds to the pantry', () => {
     expect(pantryItemId).toBeTruthy()
   })
 
+  it.each([
+    ['the tick', 1],
+    ['nothing better than the day', 0],
+  ])('dates an afternoon purchase by %s', (_, left) => {
+    const home = testHousehold()
+    const HOUR = DAY / 24
+    const tripId = home.addTrip('2026-12-01')
+    const itemId = home.addItem(tripId, 'Chicken thighs')
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Chicken thighs', dinnersLeft: 1 }).value
+    home.setNow(NOON + 2 * HOUR)
+    home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    // A tick from the next day is someone catching up, so it says nothing about when it was bought.
+    home.setNow(NOON + (left ? 3 : 24) * HOUR)
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.setNow(NOON + 25 * HOUR)
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Chicken thighs', cents: 1000 }] }))
+    expect(home.pantry()).toEqual(left ? { 'Chicken thighs': left } : {})
+  })
+
+  it('matches a purchase that the other person had taken off the list', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Chicken thighs')
+    home.setNow(NOON + DAY)
+    home.run(home.sam, 'removeItem', { itemId })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] }, { at: NOON + DAY / 2 })
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Chicken thighs', cents: 1000 }] }))
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
+    expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)).toEqual(['no-quote'])
+  })
+
   it('keeps the food when the item on a confirmed receipt is merged into another', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -141,6 +172,18 @@ describe('confirming a receipt', () => {
     const { version } = read(home.db, home.alex, 'receipt', { receiptId }, home.now)
     home.run(home.sam, 'updateReceipt', { receiptId, ...patch(home) })
     expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
+  it('shows a swap made just before the first tick as a substitution', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Bread', { quotedCents: 300 })
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'swapItem', { itemId, name: 'Bagels' })
+    home.setNow(NOON + DAY + 1000)
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Bagels', cents: 400 }] }))
+    expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now)).toMatchObject({ plannedCents: 300, groups: [{ kind: 'substitution', cents: 100 }] })
   })
 
   it('compares with the plan from before shopping, not with a later edit', () => {
