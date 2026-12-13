@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { schema, type Database } from '@planner/database'
@@ -13,8 +14,9 @@ const find = (db: Database, householdId: string, id: string) => db.select().from
 
 async function save(file: string, data: Buffer) {
   // Written under another name first, so a power cut cannot leave half a photo in place.
-  await writeFile(`${file}.part`, data)
-  await rename(`${file}.part`, file)
+  const part = `${file}.${randomUUID()}.part`
+  await writeFile(part, data)
+  await rename(part, file)
 }
 
 /** Photos are drawn again as plain JPEGs. That removes the place and device a phone adds, and anything hidden in the file. */

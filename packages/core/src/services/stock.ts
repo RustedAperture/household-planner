@@ -152,12 +152,12 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
  * A receipt only knows the day, so a tick on that day says better when the food came home. A tick made
  * on another day, or after the receipt was confirmed, does not.
  */
-function boughtAt(db: Reader, householdId: string, tickedAt: number, receipts: readonly Row<'receipt'>[]): number {
-  if (receipts.length === 0) return tickedAt
+function boughtAt(db: Reader, householdId: string, ticks: readonly number[], receipts: readonly Row<'receipt'>[]): number {
+  if (receipts.length === 0) return Math.min(...ticks)
   const guesses = receipts.map((r) => {
     const midday = noon(db, householdId, r.boughtOn)
-    const isSameDay = Math.abs(tickedAt - midday) <= 12 * 3_600_000
-    return isSameDay && tickedAt <= r.confirmedAt! ? tickedAt : Math.min(midday, r.confirmedAt!)
+    const thatDay = ticks.filter((at) => Math.abs(at - midday) <= 12 * 3_600_000 && at <= r.confirmedAt!)
+    return thatDay.length > 0 ? Math.min(...thatDay) : Math.min(midday, r.confirmedAt!)
   })
   return Math.min(...guesses)
 }
@@ -176,8 +176,8 @@ export function refreshItemStock(change: Change, itemId: string) {
 
   const marks = liveMarks(db, householdId, item.tripId).get(itemId) ?? []
   const isPurchased = statusOf(marks) === 'purchased'
-  const tickedAt = Math.min(...marks.filter((m) => m.kind === 'purchased').map((m) => m.at))
-  if (isPurchased) linkLines(change, item, tickedAt)
+  const ticks = marks.filter((m) => m.kind === 'purchased').map((m) => m.at)
+  if (isPurchased) linkLines(change, item, Math.min(...ticks))
 
   const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
@@ -189,10 +189,10 @@ export function refreshItemStock(change: Change, itemId: string) {
   // Half of it bought on each of two days is still one dinner, so each day adds what it brings the total up by.
   const upTo = (day: string) => coversOf(item, lines.filter((l) => l.receipt.boughtOn <= day).map((l) => l.line))
   const purchases = days.length === 0
-    ? [{ amount: coversOf(item, []), at: tickedAt }]
+    ? [{ amount: coversOf(item, []), at: Math.min(...ticks) }]
     : days.map((day, i) => ({
         amount: upTo(day) - (i === 0 ? 0 : upTo(days[i - 1]!)),
-        at: boughtAt(db, householdId, tickedAt, lines.filter((l) => l.receipt.boughtOn === day).map((l) => l.receipt)),
+        at: boughtAt(db, householdId, ticks, lines.filter((l) => l.receipt.boughtOn === day).map((l) => l.receipt)),
       }))
   setPurchases(change, itemId, purchases.map((p) => ({ ...p, pantryItemId: target.id, kind: 'bought' as const })))
   takeCookedSince(change, target.id, Math.min(...purchases.map((p) => p.at)))
@@ -222,8 +222,9 @@ function linkLines(change: Change, item: Row<'tripItem'>, tickedAt: number) {
   const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => line.tripItemId !== item.id && !line.isMatchChosen)
   if (open.length === 0) return
   const items = itemsOnList(change.db, change.householdId, item.tripId)
-  // A tick from after the confirm is a new purchase, so "Chicken" may not take over the "Chicken broth" from an earlier day.
-  const isFromThen = ({ line, receipt: from }: (typeof open)[number]) => tickedAt <= from.confirmedAt! || (!line.tripItemId && line.foodKey === item.foodKey)
+  // A tick from after the confirm is someone catching up only if the same food was already on the list then. Anything else is a new purchase.
+  const isFromThen = ({ line, receipt: from }: (typeof open)[number]) =>
+    tickedAt <= from.confirmedAt! || (!line.tripItemId && line.foodKey === item.foodKey && item.createdAt <= from.confirmedAt!)
   const lines = open.filter((l) => isFromThen(l) && suggestMatch(l.line, l.receipt.storeId, items)?.id === item.id)
   for (const { line } of lines) {
     change.update('receiptLine', line.id, { tripItemId: item.id })
@@ -240,7 +241,7 @@ export function refreshLineStock(change: Change, lineId: string) {
   const department = found ? guessDepartment(found.line.name) : 'Other'
   if (!found || found.line.tripItemId || !category?.isFood || department === 'Household') return setMovement(change, `line:${lineId}`, null)
   const target = targetOf(change, `line:${lineId}`, found.line.name, department)
-  const at = boughtAt(db, householdId, Infinity, [found.receipt])
+  const at = boughtAt(db, householdId, [], [found.receipt])
   setMovement(change, `line:${lineId}`, {
     pantryItemId: target.id,
     kind: 'bought',

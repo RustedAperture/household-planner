@@ -47,7 +47,7 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
 function List({ store, state, view, openItemId }: { store: ShoppingStore; state: ShoppingState; view: ShoppingSnapshot; openItemId?: string }) {
   const myNew = useMemo(() => new Set(view.items.filter((i) => i.addedBy === view.me.userId).map((i) => i.id)), [view])
   const { touchedAt, onTouch } = useTouch()
-  const items = useSteadyRows(view.items, myNew, touchedAt)
+  const { items, onAct } = useSteadyRows(view.items, myNew, touchedAt)
   const isOnline = state.connection === 'online'
   // These sit above the rows, so they also wait for a quiet moment before they push the rows up or down.
   const connection = useSteady(state.connection, touchedAt)
@@ -62,6 +62,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const opened = openItemId ? view.items.find((i) => i.id === openItemId) : undefined
 
   const act = async (item: ListItem, kind: 'tick' | 'skip' | 'clear') => {
+    onAct(item.id)
     const id = await store[kind](item)
     const text = { tick: `${item.name} in cart`, skip: `${item.name} skipped`, clear: `${item.name} back on the list` }[kind]
     toast(text, { label: 'Undo', run: () => void store.undo(id, item) })
@@ -141,14 +142,18 @@ function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
   return shown
 }
 
-/** Rows from the other phone wait for a quiet moment. My own new items, and all other details, show at once. */
-function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>): ListItem[] {
+/** Anything from the other phone waits for a quiet moment, because even a longer name can push rows down. What I do shows at once. */
+function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>) {
   const shown = useSteady(items, touchedAt)
+  const actedOn = useRef(new Set<string>())
+  useEffect(() => actedOn.current.clear(), [shown])
   const live = new Map(items.map((i) => [i.id, i]))
   const known = new Set(shown.map((i) => i.id))
-  // A new department or store also moves a row, so those wait too.
-  const inPlace = (i: ListItem) => ({ ...(live.get(i.id) ?? i), department: i.department, storeId: i.storeId })
-  return [...shown.map(inPlace), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))]
+  const inPlace = (i: ListItem) => (actedOn.current.has(i.id) ? { ...i, marks: live.get(i.id)?.marks ?? i.marks } : i)
+  return {
+    items: [...shown.map(inPlace), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))],
+    onAct: (itemId: string) => void actedOn.current.add(itemId),
+  }
 }
 
 /** Says when someone else replaced a value I set, with a way to put mine back. */

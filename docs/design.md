@@ -68,7 +68,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Same item added twice** stays as two rows with a Check entry. Merge is a person's choice.
 
-**Rows stay put.** Order is department, then creation order. Ticking never moves a row. Added or removed rows from the other phone wait until the rows have not been touched for a moment. So do the checks and the connection banner above them.
+**Rows stay put.** Order is department, then creation order. Ticking never moves a row. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
 ## The original plan
 

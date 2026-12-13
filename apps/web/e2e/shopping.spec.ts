@@ -330,8 +330,8 @@ test('a row does not move under a finger when the other phone changes its depart
   await page.mouse.down()
   const bread = app.list(tripId).find((i) => i.name === 'Bread')!
   app.run('updateItem', { itemId: bread.id, department: 'Household', quotedCents: 999 }, app.sam)
-  await expect(page.getByText('$9.99')).toBeVisible()
-  expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
+  // The total above the rows has a fixed height, so it can follow at once.
+  await expect(page.getByText('$12.99')).toBeVisible()
   await page.waitForTimeout(2_000)
   expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
   await page.mouse.up()

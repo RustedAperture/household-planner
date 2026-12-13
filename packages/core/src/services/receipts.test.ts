@@ -154,13 +154,16 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual(pantry)
   })
 
-  it('does not give an earlier day’s line to an item that only sounds like it', () => {
+  it.each([
+    ['sounds like it', 'Chicken salad', { 'Chicken salad': 1, Chicken: 1 }],
+    ['was bought again', 'Chicken', { Chicken: 2 }],
+  ])('does not give an earlier day’s line to a new item that %s', (_, name, pantry) => {
     const home = testHousehold()
     const tripId = home.addTrip('2026-12-01')
-    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Chicken salad', cents: 600 }] }))
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name, cents: 600 }] }))
     home.setNow(NOON + DAY)
     home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Chicken'), seen: [] })
-    expect(home.pantry()).toEqual({ 'Chicken salad': 1, Chicken: 1 })
+    expect(home.pantry()).toEqual(pantry)
   })
 
   it('dates each purchase of one item by its own day', () => {
