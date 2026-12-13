@@ -90,7 +90,8 @@ export function BatchSheet({ batchId, onClose }: { batchId: string; onClose: () 
 }
 
 function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () => void }) {
-  const [left, setLeft] = useState(() => new Map(data.left.map((l) => [l.pantryItemId, l.dinnersLeft])))
+  // Only what this person changed, so saving keeps what the other one counted meanwhile.
+  const [left, setLeft] = useState(new Map<string, number>())
   const setStock = useChange('setPantryStock')
   const undoBatch = useChange('undoBatch')
   const isBusy = setStock.isBusy || undoBatch.isBusy
@@ -98,14 +99,11 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
     <>
       <Rows>
         {data.left.map((l) => (
-          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId)!} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
         ))}
       </Rows>
       <Button disabled={isBusy} onClick={async () => {
-        for (const { pantryItemId, dinnersLeft } of data.left) {
-          const count = left.get(pantryItemId)!
-          if (count !== dinnersLeft && !(await setStock.run({ pantryItemId, dinnersLeft: count }))) return
-        }
+        for (const [pantryItemId, dinnersLeft] of left) if (!(await setStock.run({ pantryItemId, dinnersLeft }))) return
         onClose()
       }}>Done</Button>
       <Button look="outline" disabled={isBusy} onClick={async () => {

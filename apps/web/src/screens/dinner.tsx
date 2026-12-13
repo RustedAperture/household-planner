@@ -296,7 +296,8 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
   const [isMakeAgain, setIsMakeAgain] = useState(data.isMakeAgain)
   const [note, setNote] = useState(data.note)
   const [photoId, setPhotoId] = useState(data.photoId)
-  const [left, setLeft] = useState(() => new Map(data.left.map((l) => [l.pantryItemId, l.dinnersLeft])))
+  // Only what this person changed, so saving keeps what the other one counted meanwhile.
+  const [left, setLeft] = useState(new Map<string, number>())
   const rate = useChange('rateDinner')
   const update = useChange('updateDinner')
   return (
@@ -319,7 +320,7 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
           <Section title="Dinners left in the pantry">
             <Rows>
               {data.left.map((l) => (
-                <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId)!} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+                <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
               ))}
             </Rows>
           </Section>
@@ -333,7 +334,7 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
       </Body>
       <Footer>
         <Button disabled={rate.isBusy} onClick={async () => {
-          const changed = data.left.filter((l) => left.get(l.pantryItemId) !== l.dinnersLeft).map((l) => ({ pantryItemId: l.pantryItemId, dinnersLeft: left.get(l.pantryItemId)! }))
+          const changed = [...left].map(([pantryItemId, dinnersLeft]) => ({ pantryItemId, dinnersLeft }))
           if (!(await rate.run({ plannedId: data.plannedId, rating, isMakeAgain, note, photoId, left: changed }))) return
           back('/')
           if (photoId && photoId !== data.photoId) toast('Use this photo for the dinner too?', { label: 'Yes', run: () => void update.run({ dinnerId: data.dinnerId, photoId }) })

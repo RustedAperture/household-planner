@@ -112,6 +112,27 @@ describe('undoing "Used up" on a batch', () => {
     home.run(home.alex, 'undo', { mutationId: id })
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Peanuts', 100]])
   })
+
+  it('still buys the ingredients when the other person also says it is gone', () => {
+    const { home } = wings(1)
+    const { pantryItemId } = stock(home, 'Peanut sauce', 4).value
+    const tripId = home.addTrip()
+    home.setNow(NOON + DAY)
+    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    home.setNow(NOON + DAY + 1000)
+    home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(amounts(home, tripId).Peanuts).toBe(400)
+  })
+})
+
+it('says no dinner needs the ingredients once ready-made sauce is bought, and leaves the row for a person to take off', () => {
+  const { home } = wings(1)
+  stock(home, 'Peanut sauce', 3)
+  const tripId = home.addTrip()
+  expect(amounts(home, tripId).Peanuts).toBe(100)
+  home.run(home.sam, 'tickItem', { itemId: home.addItem(tripId, 'Peanut sauce'), seen: [] })
+  expect(home.shopping(tripId).checks.map((c) => c.title)).toContain('Peanuts: no dinner needs it')
 })
 
 describe('sauces in the pantry', () => {
@@ -180,6 +201,18 @@ describe('sauces in the pantry', () => {
       home.run(home.alex, 'undoCooked', { plannedId: plannedId! })
     }
     expect(home.pantry()).toEqual({ 'Garlic butter': 'low' })
+  })
+
+  it('keeps the second batch of something that was low when the first is taken back', () => {
+    const home = testHousehold()
+    const sauceId = addSauce(home, 'Garlic butter', 2, [])
+    home.run(home.alex, 'addPantryItem', { name: 'Garlic butter', level: 'low' })
+    home.setNow(NOON + DAY)
+    const first = makeBatch(home, sauceId)
+    home.setNow(NOON + 2 * DAY)
+    makeBatch(home, sauceId)
+    home.run(home.alex, 'undoBatch', { batchId: first })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 2 })
   })
 
   it('still finds the batch after the sauce gets a new name, and counts one that sounds like a staple', () => {

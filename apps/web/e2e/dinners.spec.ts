@@ -194,6 +194,47 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   expect(app.read('sauces')[0]!.dinnersLeft).toBe(2)
 })
 
+test('saving a batch or a rating keeps what the other person counted meanwhile', async ({ app, browser }) => {
+  const { today } = app.read('home')
+  const sauceId = randomUUID()
+  app.run('addSauce', { sauceId, name: 'Cashew cream', makes: 2, recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } })
+  const dinnerId = randomUUID()
+  app.run('addDinner', { dinnerId, name: 'Curry', type: 'Carb', recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } })
+  const { plannedId } = app.run('planDinner', { day: today, dinnerId })
+  app.run('addPantryItem', { name: 'Cashews', dinnersLeft: 5 })
+  const cashews = () => app.read('pantry').items.find((i) => i.name === 'Cashews')!.dinnersLeft
+  const { page } = await app.phone(browser, 'alex')
+  const sam = await app.phone(browser, 'sam')
+  const samCounts = async (dinnersLeft: number) => {
+    await sam.page.goto('/pantry')
+    await button(sam.page, /^Cashews /).click()
+    while (cashews()! < dinnersLeft) {
+      const next = cashews()! + 1
+      await button(sam.page, 'One more: Dinners left').click()
+      await expect.poll(cashews).toBe(next)
+    }
+  }
+
+  await page.goto(`/dinner?id=${sauceId}`)
+  await button(page, 'Made a batch').click()
+  const sheet = page.getByRole('dialog', { name: 'Cashew cream made' })
+  await expect(sheet.getByRole('group', { name: 'Cashews' })).toContainText('4')
+  await samCounts(6)
+  await expect(sheet.getByRole('group', { name: 'Cashews' })).toContainText('6')
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toHaveCount(0)
+  expect(cashews()).toBe(6)
+
+  app.run('markCooked', { plannedId })
+  await page.goto(`/rate?planned=${plannedId}`)
+  await expect(page.getByRole('group', { name: 'Cashews' })).toContainText('5')
+  await samCounts(7)
+  await expect(page.getByRole('group', { name: 'Cashews' })).toContainText('7')
+  await button(page, 'Save').click()
+  await expect(button(page, 'Save')).toHaveCount(0)
+  expect(cashews()).toBe(7)
+})
+
 test('a note on a planned day shows on both phones before it is cooked', async ({ app, browser }) => {
   app.run('planDinner', { day: app.read('home').today, dinnerId: addPasta(app) })
   const alex = await app.phone(browser, 'alex')

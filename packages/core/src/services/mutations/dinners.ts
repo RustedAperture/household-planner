@@ -508,11 +508,16 @@ export const dinnerMutations = {
 
 /** Forgets everything one dinner or batch did to the pantry. */
 function takeBack(change: Change, movementsOf: string) {
-  const took = change.db.select({ id: pantryMovement.id, pantryItemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
-  for (const { id: movementId, pantryItemId } of took) {
-    setMovement(change, movementId, null)
-    if (movementId.endsWith(FROM_LEVEL)) change.update('pantryItem', pantryItemId, { trackBy: 'level' })
-  }
+  const { db, householdId } = change
+  const took = db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
+  const switched = took.find((m) => m.id.endsWith(FROM_LEVEL))
+  for (const movement of took) if (movement !== switched) setMovement(change, movement.id, null)
+  if (!switched) return
+  // A second batch is still counted from where the first one started.
+  const isStillCounted = db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, switched.pantryItemId), eq(pantryMovement.kind, 'bought'), gt(pantryMovement.at, switched.at))).get() !== undefined
+  if (isStillCounted) return
+  setMovement(change, switched.id, null)
+  change.update('pantryItem', switched.pantryItemId, { trackBy: 'level' })
 }
 
 function refuseIfServed(change: Change, sauceId: string) {

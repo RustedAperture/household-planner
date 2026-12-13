@@ -74,8 +74,6 @@ const WRITES: Record<string, Write> = {
   remove_breakfast_or_snack: { name: 'removeUsual', about: 'Take one out of the rotation.', isRemoving: true },
   add_sauce: { name: 'addSauce', newId: 'sauceId', about: 'Save a new sauce. "makes" is how many dinners one batch is enough for. The amounts are for the whole batch.' },
   set_sauces: { name: 'setSauces', about: 'Choose all the sauces that go with a dinner, for every date ("all") or for one planned day ("day"). Send the complete list. An empty list takes them off.' },
-  make_batch: { name: 'makeBatch', newId: 'batchId', about: 'Write down that a person made a batch of sauce. Its ingredients come out of the pantry and the batch goes in.' },
-  undo_batch: { name: 'undoBatch', about: 'Take back a batch of sauce.' },
   update_dinner: { name: 'updateDinner', about: 'Change a dinner’s or a sauce’s name, type, source, link, note or photo, or how many dinners a sauce makes.' },
   edit_recipe: { name: 'editRecipe', about: 'Replace a dinner’s or a sauce’s ingredients and steps, for every date ("all") or for one planned day ("day"). Keep the ids of parts you did not remove. seenRev is "rev" from get_dinner.' },
   remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner or sauce. Its history stays.', isRemoving: true },
