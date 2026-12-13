@@ -108,10 +108,11 @@ export function makeDemo(db: Database, now = Date.now()) {
   confirm(bulk, inStore)
   confirm(receipt('Green Grocer', lastShop, linesAt(1), {}, inStore), inStore)
   receipt('Value Foods', lastShop, [...linesAt(2, ['Potato chips']), { name: 'Barbecue potato chips', cents: 2_99 }, { name: 'Ketchup potato chips', cents: 2_99 }], {}, inStore)
+  confirm(receipt('Green Grocer', addDays(today, -7), [{ name: 'Mushrooms', cents: 2_99 }, { name: 'Milk', cents: 4_29 }], { tripId: null }, now - 7 * DAY), now - 7 * DAY)
   cookedIds.forEach((plannedId, i) => {
     const then = lastDay + (i + 1) * DAY
     run('markCooked', { plannedId }, then)
-    run('rateDinner', { plannedId, rating: [4, 5, 3, 4, 4][i]!, isMakeAgain: i !== 2, note: i === 0 ? 'Both enjoyed it.' : '' }, then)
+    run('rateDinner', { plannedId, rating: [4, 5, 3, 4, 4][i]!, note: i === 0 ? 'Both enjoyed it.' : '' }, then)
   })
   run('finishTrip', { tripId: lastTrip, isDone: true }, lastDay + DAY)
 

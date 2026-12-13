@@ -77,6 +77,36 @@ describe('the 14-day plan', () => {
     expect([plan.days[0]!.day, plan.days[13]!.day, plan.days[0]!.isShoppingDay]).toEqual(['2026-12-12', '2026-12-25', true])
   })
 
+  it.each([
+    ['2026-12-12', 0],
+    ['2026-12-25', 0],
+    ['2026-12-26', 1],
+    ['2026-12-11', -1],
+    ['2027-01-20', 2],
+  ])('opens at the 14 days that hold %s', (day, page) => {
+    const home = testHousehold()
+    home.addTrip('2026-12-12')
+    home.setNow(NOON + 13 * DAY)
+    const plan = read(home.db, home.alex, 'home', { day }, home.now)
+    expect(plan.page).toBe(page)
+    expect(plan.days.map((d) => d.day)).toContain(day)
+  })
+
+  it('puts a new dinner straight on the day it was made for', () => {
+    const { home, first } = plannedTwice()
+    const dinnerId = randomUUID()
+    home.run(home.alex, 'addDinner', { dinnerId, name: 'Soup', type: 'Carb', servings: 3, day: '2026-12-15', recipe: { ingredients: [], steps: [] } })
+    const onDay = (day: string) => read(home.db, home.alex, 'tripDinners', { first: day, last: day }, home.now).dinners[0]!
+    expect(onDay('2026-12-15').name).toBe('Soup')
+    expect(dinnerOn(home, onDay('2026-12-15').plannedId).servings).toBe(3)
+
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: first })
+    const refused = randomUUID()
+    expect(home.tryRun(home.alex, 'addDinner', { dinnerId: refused, name: 'Stew', type: 'Carb', day: '2026-12-13', recipe: { ingredients: [], steps: [] } })).toMatchObject({ ok: false, code: 'already-cooked' })
+    expect(read(home.db, home.alex, 'dinners', {}).map((d) => d.name)).not.toContain('Stew')
+  })
+
   it('moving a dinner onto another day swaps the two', () => {
     const { home, first } = plannedTwice()
     const soup = home.addDinner('Soup', [])

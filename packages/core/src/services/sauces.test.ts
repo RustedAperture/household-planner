@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { listChangesOf } from '../domain'
 import { read } from '../index'
 import { DAY, NOON, testHousehold } from './household.testing'
 
@@ -130,13 +131,14 @@ describe('undoing "Used up" on a batch', () => {
   })
 })
 
-it('says no dinner needs the ingredients once ready-made sauce is bought, and leaves the row for a person to take off', () => {
+it('offers to take the ingredients off once ready-made sauce is bought, and leaves the row until then', () => {
   const { home } = wings(1)
   stock(home, 'Peanut sauce', 3)
   const tripId = home.addTrip()
   expect(amounts(home, tripId).Peanuts).toBe(100)
   home.run(home.sam, 'tickItem', { itemId: home.addItem(tripId, 'Peanut sauce'), seen: [] })
-  expect(home.shopping(tripId).checks.map((c) => c.title)).toContain('Peanuts: no dinner needs it')
+  expect(listChangesOf(home.shopping(tripId))?.remove).toEqual(['Peanuts'])
+  expect(Object.keys(amounts(home, tripId))).toContain('Peanuts')
 })
 
 describe('sauces in the pantry', () => {

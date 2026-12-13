@@ -29,6 +29,20 @@
       "when": 1797180555939,
       "tag": "0003_usual",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797190541502,
+      "tag": "0004_simpler_food",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797190542023,
+      "tag": "0005_use_soon",
+      "breakpoints": true
     }
   ]
 }

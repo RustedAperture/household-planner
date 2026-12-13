@@ -2,13 +2,13 @@
 
 import type { QueryResult } from '@planner/core'
 import { foodKey, longDate, shortDate } from '@planner/core/domain'
-import { ArrowLeftRight, Plus, Star, X } from 'lucide-react'
+import { ArrowLeftRight, Plus, Star, Store, X } from 'lucide-react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
-import { Button, Card, Chips, SearchField, Sheet } from '@/components/ui'
+import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, PAGE, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
+import { Button, Card, Chips, cn, SearchField, Sheet } from '@/components/ui'
 import { SauceList } from './sauces'
 import { DatePick } from './trips'
 import { UsualList } from './usuals'
@@ -28,7 +28,7 @@ const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
   'Our own': (d) => d.isOwn && d.type !== 'Easy',
 }
 
-function Finder({ dinners, onPick }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void }) {
+export function Finder({ dinners, onPick, action, isOneColumn }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
   const words = foodKey(search).split(' ').filter(Boolean)
@@ -37,17 +37,17 @@ function Finder({ dinners, onPick }: { dinners: DinnerCard[]; onPick?: (dinner: 
     <>
       <SearchField label="Search dinners" value={search} onChange={setSearch} />
       <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
-      <ul className="divide-y">
+      {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'wide:columns-2 wide:gap-8')}>
         {shown.map((d) => (
-          <li key={d.id}>
+          <li key={d.id} className="break-inside-avoid">
             {onPick ? (
-              <button type="button" onClick={() => onPick(d)} className="flex min-h-19 w-full items-center gap-3 py-2 text-left"><DinnerLine dinner={d} /></button>
+              <button type="button" onClick={() => onPick(d)} className="flex min-h-19 w-full items-center gap-3 py-2 text-left"><DinnerLine dinner={d} />{action && <span aria-hidden className="rounded-[10px] border border-input px-3 py-2 text-[15px] font-medium">{action}</span>}</button>
             ) : (
               <Link href={`/dinner?id=${d.id}`} className="flex min-h-19 items-center gap-3 py-2 text-inherit no-underline"><DinnerLine dinner={d} /></Link>
             )}
           </li>
         ))}
-      </ul>
+      </ul>}
       {shown.length === 0 && <Empty>{dinners.length === 0 ? 'No dinners yet.' : 'No dinner matches.'}</Empty>}
     </>
   )
@@ -74,13 +74,13 @@ export function Food() {
   const show = useRoute().get('show')
   const at = AREAS.find((a) => a.toLowerCase() === show) ?? 'Dinners'
   return (
-    <Screen>
+    <Screen isWide>
       <Head group="Home" at="Food" />
-      <div className="flex px-5 pb-3.5"><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
+      <div className={cn(PAGE, 'flex px-5 pb-3.5')}><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
       {at === 'Sauces' ? <Body className="gap-3.5"><SauceList /></Body> : at !== 'Dinners' ? <Body className="gap-3.5"><UsualList key={at} area={at} /></Body> : data ? (
         <Body className="gap-3.5">
+          <Button look="outline" icon={Plus} href="/dinners/new">New dinner</Button>
           <Finder dinners={data} />
-          <Button look="outline" icon={Plus} href="/dinners/new">Add a dinner</Button>
         </Body>
       ) : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />
@@ -88,6 +88,7 @@ export function Food() {
   )
 }
 
+/** The dinners, with a way to choose one for a day. */
 export function PickDinner() {
   const day = useRoute().get('day')
   const dinners = useRead('dinners')
@@ -108,7 +109,7 @@ export function PickDinner() {
     toast(text, canUndo ? { label: 'Undo', run: () => void undo(done.id) } : undefined)
   }
   return (
-    <Screen>
+    <Screen isWide>
       <Top title={home.data?.today === day ? 'Tonight' : longDate(day)} parent={`/?day=${day}`} />
       {dinners.data && days.data ? (
         <Body className="gap-3.5">
@@ -121,8 +122,11 @@ export function PickDinner() {
               </div>
             </Card>
           )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button look="outline" icon={Plus} onClick={() => go(`/dinners/new?day=${day}`, { isReplacing: true })}>New dinner</Button>
+            <Button look="outline" icon={Store} disabled={isBusy} onClick={async () => then(await eatOut.run({ day }), 'Eating out planned')}>Eating out</Button>
+          </div>
           <Finder dinners={dinners.data} onPick={(d) => !isBusy && void plan.run({ day, dinnerId: d.id }).then((done) => then(done, `${d.name} planned`))} />
-          <Button look="outline" disabled={isBusy} onClick={async () => then(await eatOut.run({ day }), 'Eating out planned')}>Eating out</Button>
         </Body>
       ) : <Waiting error={dinners.error ?? days.error} onRetry={() => void dinners.refetch()} />}
       {isMoving && now && <MoveSheet name={now.name} from={day} isBusy={isBusy} onClose={() => setIsMoving(false)} onMove={async (toDay) => then(await move.run({ plannedId: now.plannedId, toDay }), `Moved to ${shortDate(toDay)}`, false)} />}

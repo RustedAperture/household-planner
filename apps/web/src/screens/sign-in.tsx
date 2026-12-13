@@ -6,8 +6,8 @@ import { post, useSession } from '@/client/api'
 import { authClient, passkeyProblem } from '@/client/auth'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Screen } from '@/components/parts'
-import { Button, Field, Input } from '@/components/ui'
+import { PAGE, Screen } from '@/components/parts'
+import { Button, cn, Field, Input } from '@/components/ui'
 
 /** Only paths inside this app, so a crafted link cannot send someone elsewhere after signing in. */
 const safeNext = (next: string | undefined) => (next && /^\/(?![/\\])/.test(next) ? next : '/')
@@ -61,7 +61,7 @@ export function SignIn() {
   if (token) {
     return (
       <Screen>
-        <div className="flex flex-col gap-6 px-5 pt-18 pb-6">
+        <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
           <Title>Welcome back</Title>
           <Button onClick={useLink} disabled={isBusy}>Sign in on this phone</Button>
         </div>
@@ -70,13 +70,13 @@ export function SignIn() {
   }
   return (
     <Screen>
-      <div className="flex flex-col gap-6 px-5 pt-18 pb-6">
+      <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <Title>Welcome back</Title>
         {get('removed') && <p role="status" className="text-muted-foreground">You are not in this household any more. What this phone saved has been cleared.</p>}
         <Button onClick={signIn} disabled={isBusy}>Sign in</Button>
         <Button look="outline" href="/join">I have a code</Button>
       </div>
-      <form className="mt-auto flex flex-col gap-3.5 border-t p-5 pb-[calc(env(safe-area-inset-bottom)+20px)]" onSubmit={async (event) => {
+      <form className={cn(PAGE, 'mt-auto flex flex-col gap-3.5 border-t p-5 pb-[calc(env(safe-area-inset-bottom)+20px)]')} onSubmit={async (event) => {
         event.preventDefault()
         setIsBusy(true)
         const { error } = await authClient.signIn.magicLink({ email })
@@ -139,7 +139,7 @@ export function Join() {
         event.preventDefault()
         void (invite ? join() : check())
       }}>
-        <div className="flex flex-col gap-6 px-5 pt-18 pb-6">
+        <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
           <Title>{invite?.kind === 'phone' ? `Welcome back, ${invite.name}` : 'Join the household'}</Title>
           <Field label="Invite code">
             <Input value={code} required autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} readOnly={invite !== null} onChange={(e) => setCode(e.target.value)} />
@@ -151,7 +151,7 @@ export function Join() {
             </>
           )}
         </div>
-        <div className="mt-auto flex flex-col gap-3 px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+20px)]">
+        <div className={cn(PAGE, 'mt-auto flex flex-col gap-3 px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+20px)]')}>
           {invite && <p className="text-center text-[15px] text-muted-foreground">Your phone will ask for your face, fingerprint or PIN.</p>}
           <Button type="submit" disabled={isBusy}>{!invite ? 'Continue' : invite.kind === 'phone' ? 'Set up this phone' : 'Join'}</Button>
         </div>
@@ -168,7 +168,7 @@ export function Welcome() {
   if (!session.data) return null
   return (
     <Screen>
-      <div className="flex flex-col gap-6 px-5 pt-18 pb-6">
+      <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <Title>You’re signed in</Title>
         <p className="text-muted-foreground">Set up your face, fingerprint or PIN so you can sign in without an email next time.</p>
         <Button disabled={isBusy} onClick={async () => {

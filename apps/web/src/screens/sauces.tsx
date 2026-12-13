@@ -23,7 +23,7 @@ export function SauceList() {
   if (!data) return <Waiting error={error} onRetry={refetch} />
   return (
     <>
-      <ul className="divide-y">
+      <ul className="divide-y rounded-[14px] border bg-card px-3.5">
         {data.map((s) => (
           <li key={s.id}>
             <Link href={`/dinner?id=${s.id}`} className="flex min-h-19 items-center gap-3 py-2 text-inherit no-underline">

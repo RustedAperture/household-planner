@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { Link } from '@/client/router'
 
@@ -143,13 +143,36 @@ export function SearchField({ label, value, onChange }: { label: string; value: 
   )
 }
 
-export function Stepper({ label, value, onChange, min = 0, max = 99, isSmall }: { label: string; value: number; onChange: (value: number) => void; min?: number; max?: number; isSmall?: boolean }) {
+/**
+ * Shows each tap at once. When `onChange` returns a promise, taps made while it saves wait, and only the last one is sent,
+ * so tapping quickly never counts from an old number.
+ */
+export function Stepper({ label, value: saved, onChange, min = 0, max = 99, isSmall }: { label: string; value: number; onChange: (value: number) => unknown; min?: number; max?: number; isSmall?: boolean }) {
   const size = isSmall ? 'smallIcon' : 'icon'
+  const [mine, setMine] = useState<number | null>(null)
+  const value = mine ?? saved
+  const save = useRef(onChange)
+  save.current = onChange
+  const next = useRef<number | null>(null)
+  const isSaving = useRef(false)
+  const set = async (count: number) => {
+    next.current = count
+    setMine(count)
+    if (isSaving.current) return
+    isSaving.current = true
+    while (next.current !== null) {
+      const sending = next.current
+      next.current = null
+      await save.current(sending)
+    }
+    isSaving.current = false
+    setMine(null)
+  }
   return (
     <span role="group" aria-label={label} className="flex items-center gap-2">
-      <Button look="outline" size={size} icon={Minus} aria-label={`One fewer: ${label}`} disabled={value <= min} onClick={() => onChange(Math.max(min, Math.ceil(value) - 1))} />
+      <Button look="outline" size={size} icon={Minus} aria-label={`One fewer: ${label}`} disabled={value <= min} onClick={() => void set(Math.max(min, Math.ceil(value) - 1))} />
       <span aria-live="polite" className={cn('money w-9 text-center font-semibold', isSmall ? 'text-lg' : 'text-2xl')}>{value}</span>
-      <Button look="outline" size={size} icon={Plus} aria-label={`One more: ${label}`} disabled={value >= max} onClick={() => onChange(Math.min(max, Math.floor(value) + 1))} />
+      <Button look="outline" size={size} icon={Plus} aria-label={`One more: ${label}`} disabled={value >= max} onClick={() => void set(Math.min(max, Math.floor(value) + 1))} />
     </span>
   )
 }
@@ -201,7 +224,7 @@ export function Segments<T extends string>({ label, options, value, onChange, is
 
 export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
   return (
-    <div role="group" aria-label={label} className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5">
+    <div role="group" aria-label={label} data-slides className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-wrap wide:px-0">
       {options.map((option) => {
         const Icon: LucideIcon | undefined = icons?.[option]
         return (
@@ -221,8 +244,8 @@ export function Sheet({ title, sub, isOpen, onClose, children }: { title: string
     <Dialog.Root open={isOpen} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fade-in fixed inset-0 z-30 bg-black/50" />
-        <Dialog.Content aria-describedby={undefined} className="sheet-in fixed inset-x-0 bottom-0 z-40 mx-auto flex max-h-[92dvh] max-w-md flex-col gap-[18px] overflow-y-auto rounded-t-[20px] bg-sheet px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-          <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input" />
+        <Dialog.Content aria-describedby={undefined} className="sheet-in fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+24px)] desk:top-1/2 desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
+          <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</Dialog.Title>

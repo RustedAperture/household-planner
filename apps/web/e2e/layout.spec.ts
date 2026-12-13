@@ -1,0 +1,93 @@
+import type { Page } from '@playwright/test'
+import { expect, swipe, test } from './app'
+
+const DESKTOP = { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false }
+const frame = (page: Page) => page.locator('[data-frame]')
+const bottomOf = async (page: Page, name: string) => {
+  const box = (await page.getByRole('dialog').getByRole('button', { name, exact: true }).boundingBox())!
+  return box.y + box.height
+}
+
+test('a swipe moves between Plan, Food and Pantry, but never leaves a shopping list', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  const heading = page.locator('h1')
+  await swipe(page, page.getByRole('region', { name: 'Tonight' }), -160)
+  await expect(heading).toHaveText('Food')
+  await swipe(page, page.getByRole('link', { name: /Frozen pizza/ }), -160)
+  await expect(heading).toHaveText('Pantry')
+  await swipe(page, page.getByRole('region', { name: 'Fridge' }).getByText('Eggplant'), 160)
+  await expect(heading).toHaveText('Food')
+
+  await page.goto(`/trip?id=${demo.read('trips').open[0]!.id}`)
+  await swipe(page, page.getByRole('region', { name: 'Check' }).getByText('Check'), -160)
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(/\/trip\?/)
+})
+
+test('Back opens a long page where it was left', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  await page.goto('/dinners')
+  await page.getByRole('link', { name: /Tomato, egg and tofu/ }).scrollIntoViewIfNeeded()
+  const top = await frame(page).evaluate((el) => el.scrollTop)
+  expect(top).toBeGreaterThan(200)
+  await page.getByRole('link', { name: /Tomato, egg and tofu/ }).click()
+  await expect(page.getByRole('button', { name: 'Plan this dinner' })).toBeVisible()
+  expect(await frame(page).evaluate((el) => el.scrollTop)).toBe(0)
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect.poll(() => frame(page).evaluate((el) => el.scrollTop)).toBe(top)
+})
+
+test('a pop-up stays above the keyboard, and the page behind it stays still', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  const { width, height } = page.viewportSize()!
+  await page.goto('/pantry')
+  await page.getByRole('button', { name: 'Add an item' }).click()
+  const top = await frame(page).evaluate((el) => el.scrollTop)
+
+  // Android makes the page shorter.
+  await page.setViewportSize({ width, height: 420 })
+  await expect.poll(() => bottomOf(page, 'Next')).toBeLessThanOrEqual(420)
+  await page.setViewportSize({ width, height })
+
+  // An iPhone leaves the page as it is and only says how much of it can be seen.
+  await page.evaluate((seen) => {
+    Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: seen })
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  }, height - 336)
+  await expect.poll(() => bottomOf(page, 'Next')).toBeLessThanOrEqual(height - 336)
+  await swipe(page, page.getByRole('dialog').getByRole('heading'), 60)
+  expect(await frame(page).evaluate((el) => el.scrollTop)).toBe(top)
+})
+
+test('everything a finger can do on a list, a mouse can do on a desktop', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex', DESKTOP)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(1)
+  await page.getByRole('link', { name: 'Trip', exact: true }).click()
+  await page.getByRole('link', { name: 'Open list' }).click()
+  await page.getByRole('button', { name: 'Skip Lemons' }).click()
+  await expect(page.getByRole('region', { name: 'Skipped' })).toContainText('Lemons')
+  await page.getByRole('button', { name: 'Put back Lemons' }).click()
+  await page.getByRole('checkbox', { name: 'Lemons' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Lemons' })).toBeChecked()
+  await page.getByRole('link', { name: /^Mushrooms/ }).click()
+  await expect.poll(async () => {
+    const box = (await page.getByRole('dialog').boundingBox())!
+    return Math.abs(box.y + box.height / 2 - 450)
+  }).toBeLessThan(5)
+})
+
+test('an own colour is kept, and one that is not a colour is refused', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  const fill = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim())
+  await page.goto('/settings/appearance')
+  const field = page.getByLabel('Your own colour')
+  await field.fill('pinkish')
+  await page.getByRole('button', { name: 'Use it' }).click()
+  await expect(page.getByText('Write the colour like #c2185b')).toBeVisible()
+  await field.fill('C2185B')
+  await page.getByRole('button', { name: 'Use it' }).click()
+  await expect.poll(fill).toBe('#c2185b')
+  await page.reload()
+  await expect(field).toHaveValue('#c2185b')
+  expect(await fill()).toBe('#c2185b')
+})

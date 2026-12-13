@@ -177,9 +177,8 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     if (isYes(meal, 'Cooked') && day <= today) {
       run(meal, 'markCooked', { plannedId }, timeOn(day, 19))
       const rating = numberOf(meal, 'Rating')
-      const isMakeAgain = isYes(meal, 'Make again') || null
-      if (rating !== null || isMakeAgain || note) {
-        run(meal, 'rateDinner', { plannedId, rating: rating === null ? null : Math.min(5, Math.max(1, Math.round(rating))), isMakeAgain, note }, timeOn(day, 20))
+      if (rating !== null || note) {
+        run(meal, 'rateDinner', { plannedId, rating: rating === null ? null : Math.min(5, Math.max(1, Math.round(rating))), note }, timeOn(day, 20))
       }
     } else {
       if (day < today) run(meal, 'answerNotCooked', { plannedId }, at)
@@ -363,7 +362,6 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       place: PLACES.find((p) => p === textOf(item, 'Location')),
       trackBy: isCounted ? 'dinners' : 'level',
       ...(isCounted ? { dinnersLeft: count ?? 1 } : { level }),
-      bestBefore: dayOf(item, 'Best before'),
     })
     const note = [quantity, textOf(item, 'Notes')].filter(Boolean).join('. ')
     if (note) run(item, 'updatePantryItem', { pantryItemId, note })

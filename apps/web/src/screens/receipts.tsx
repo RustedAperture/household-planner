@@ -8,7 +8,7 @@ import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Empty, Footer, Head, Nav, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, Card, ChooseRow, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
+import { Button, Card, Choose, ChooseRow, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
 
 type ReceiptCard = QueryResult<'receipts'>['drafts'][number]
 export type ReceiptData = QueryResult<'receipt'>
@@ -109,7 +109,7 @@ function Review({ data }: { data: ReceiptData }) {
         {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
 
         {data.lines.some((l) => l.isNameUnsure) && (
-          <Section title="Is this right?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} />)}</Section>
+          <Section title="Is this correct?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>
         )}
         {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
         {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
@@ -162,25 +162,30 @@ function LineRows({ lines, storeId, onOpen }: { lines: Line[]; storeId: string; 
   )
 }
 
-function NameCheck({ line }: { line: Line }) {
-  const [isChanging, setIsChanging] = useState(false)
-  const [name, setName] = useState(line.name)
+/** A yes is remembered, so the same receipt text is known next time. A no offers what was on the list. */
+function NameCheck({ line, items }: { line: Line; items: ReceiptData['items'] }) {
+  const [isWrong, setIsWrong] = useState(false)
+  const [name, setName] = useState('')
   const confirm = useChange('confirmName')
+  const call = (right: string) => void confirm.run({ lineId: line.id, name: right })
   return (
     <Card className="gap-3.5 p-4">
       <div className="flex flex-col gap-1">
         {line.rawText && <span className="font-mono text-[15px] font-medium text-muted-foreground">{line.rawText}</span>}
         <span className="flex items-center gap-3"><span className="flex-1 text-[17px] font-semibold">{line.name}</span><span className="money font-medium">{formatMoney(line.cents)}</span></span>
       </div>
-      {isChanging ? (
-        <form className="flex gap-2.5" onSubmit={(event) => { event.preventDefault(); void confirm.run({ lineId: line.id, name }) }}>
-          <Input autoFocus required maxLength={120} aria-label="What is it?" value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1" />
+      {isWrong ? (
+        <form className="flex flex-col gap-2.5" onSubmit={(event) => { event.preventDefault(); call(name) }}>
+          {items.length > 0 && <Choose label="Pick it from the list" value="" options={[{ value: '', label: 'Pick it from the list' }, ...items.map((i) => ({ value: i.name, label: i.name }))]} onChange={(picked) => picked && call(picked)} />}
+          <div className="flex gap-2.5">
+          <Input required maxLength={120} aria-label="What is it?" placeholder={items.length > 0 ? 'Or write what it is' : 'What is it?'} value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1" />
           <Button type="submit" disabled={confirm.isBusy}>Save</Button>
+          </div>
         </form>
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
-          <Button look="outline" size="small" onClick={() => setIsChanging(true)}>Change</Button>
-          <Button size="small" disabled={confirm.isBusy} onClick={() => void confirm.run({ lineId: line.id, name: line.name })}>{line.rawText ? 'Yes, remember' : 'Yes'}</Button>
+          <Button look="outline" size="small" onClick={() => setIsWrong(true)}>No</Button>
+          <Button size="small" disabled={confirm.isBusy} onClick={() => call(line.name)}>Yes</Button>
         </div>
       )}
     </Card>
@@ -225,7 +230,6 @@ const KINDS: { value: LineKind; label: string }[] = [
 function LineSheet({ line, receipt, onClose }: { line: Line; receipt: ReceiptData; onClose: () => void }) {
   const update = useChange('updateReceiptLine')
   const [name, setName] = useState(line.name)
-  const [covers, setCovers] = useState(line.covers === null ? '' : String(line.covers))
   const [isSplitting, setIsSplitting] = useState(false)
   const set = (patch: Partial<Parameters<typeof update.run>[0]>) => update.run({ lineId: line.id, ...patch })
   if (isSplitting) return <SplitSheet line={{ lineId: line.id, name: line.name, totalCents: line.totalCents, periods: line.splitPeriods }} firstPeriod={receipt.period.key} onClose={onClose} />
@@ -233,14 +237,12 @@ function LineSheet({ line, receipt, onClose }: { line: Line; receipt: ReceiptDat
     <Sheet title={line.name} sub={<>{formatMoney(line.cents)}{line.totalCents !== line.cents && `, ${formatMoney(line.totalCents)} after tax and discounts`}{line.rawText && <span className="block font-mono text-sm">{line.rawText}</span>}</>} isOpen onClose={onClose}>
       <Field label="Name"><Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== line.name && void set({ name })} /></Field>
       <Rows>
-        <ChooseRow label="Category" value={line.categoryId ?? ''} options={[{ value: '', label: `${receipt.categories.find((c) => c.id === receipt.categoryId)?.name ?? 'Receipt'}, like the rest` }, ...receipt.categories.filter((c) => c.id !== receipt.categoryId).map((c) => ({ value: c.id, label: c.name }))]} onChange={(categoryId) => void set({ categoryId: categoryId || null })} />
+        {/* The receipt's own category is kept as "none", so the line follows it if the receipt moves. */}
+        <ChooseRow label="Category" value={line.categoryId ?? receipt.categoryId} options={receipt.categories.map((c) => ({ value: c.id, label: c.name }))} onChange={(categoryId) => void set({ categoryId: categoryId === receipt.categoryId ? null : categoryId })} />
         {receipt.tripId && <ChooseRow label="On your list" value={line.item?.id ?? ''} options={[{ value: '', label: 'Not on the list' }, ...receipt.items.map((i) => ({ value: i.id, label: i.store ? `${i.name}, ${i.store}` : i.name }))]} onChange={(tripItemId) => void set({ tripItemId: tripItemId || null })} />}
         {line.item && <ChooseRow label="Bought" value={line.kind === 'unplanned' ? 'planned' : line.kind} options={KINDS} onChange={(kind) => void set({ kind })} />}
       </Rows>
-      <Field label="Dinners it makes" hint="For the pantry count. Leave empty to use the list."><Input type="number" inputMode="numeric" min={0} max={99} placeholder="From the list" value={covers} onChange={(e) => setCovers(e.target.value)} onBlur={() => {
-        const next = covers === '' ? null : Math.min(99, Math.max(0, Math.round(Number(covers))))
-        if (next !== line.covers) void set({ covers: next })
-      }} /></Field>
+      <StepperRow label="Dinners it makes" value={line.covers} onChange={(covers) => set({ covers })} />
       {line.totalCents > 0 && <Button look="outline" onClick={() => setIsSplitting(true)}>{line.splitPeriods > 1 ? `Split over ${line.splitPeriods} pay periods` : 'Split over pay periods'}</Button>}
     </Sheet>
   )

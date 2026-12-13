@@ -83,6 +83,7 @@ export function setMovement(change: Change, id: string, movement: Omit<MovementR
   if (!before && !movement) return
   if (before) change.db.delete(pantryMovement).where(where).run()
   if (movement) change.db.insert(pantryMovement).values({ ...movement, id, householdId: change.householdId }).run()
+  if (!before && movement?.kind === 'bought') change.update('pantryItem', movement.pantryItemId, { isUseSoon: false })
   for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
   if (before && !movement) restoreLevel(change, before.pantryItemId)
 }
@@ -263,7 +264,7 @@ function setPurchases(change: Change, itemId: string, purchases: Omit<MovementRo
 }
 
 /** How many dinners were really bought: twice the packs covers twice the dinners, unless someone typed a number. */
-function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
+export function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
   const planned = Math.max(1, item.covers)
   if (lines.length === 0) return planned
   const typed = lines.reduce((sum, l) => sum + (l.covers ?? 0), 0)

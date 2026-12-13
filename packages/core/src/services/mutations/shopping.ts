@@ -123,9 +123,10 @@ export const shoppingMutations = {
 
   remakeList: mutation({
     area: 'shopping',
-    input: z.object({ tripId: id }),
-    run(change, { tripId }) {
-      remakeList(change, openTrip(change, tripId))
+    /** Without foods, everything that differs. */
+    input: z.object({ tripId: id, foods: z.array(z.string().max(200)).min(1).max(200).optional() }),
+    run(change, { tripId, foods }) {
+      remakeList(change, openTrip(change, tripId), foods && new Set(foods))
     },
   }),
 
@@ -331,14 +332,6 @@ export const shoppingMutations = {
         const itemId = key.slice(notOnReceiptKey('').length)
         if (change.find('tripItem', itemId)) refreshItemStock(change, itemId)
       }
-    },
-  }),
-
-  addMissing: mutation({
-    area: 'shopping',
-    input: z.object({ tripId: id, foods: z.array(z.string().max(200)).min(1).max(60) }),
-    run(change, { tripId, foods }) {
-      remakeList(change, openTrip(change, tripId), new Set(foods))
     },
   }),
 }

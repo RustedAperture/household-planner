@@ -1,3 +1,5 @@
+import { shadesOf } from './colour'
+
 export type ThemeName = 'Green' | 'Teal' | 'Blue' | 'Purple' | 'Pink' | 'Grey'
 export type ModeName = 'Match phone' | 'Light' | 'Dark'
 
@@ -44,8 +46,8 @@ export const THEMES: Record<ThemeName, { light: Colours; dark: Colours }> = {
 /** Colours every theme shares. Names follow shadcn/ui where it has one. */
 export const SHARED = {
   light: {
-    background: '#ffffff', foreground: '#0a0a0a', card: '#ffffff', sheet: '#ffffff', muted: '#f5f5f5', 'muted-foreground': '#5f5f5f', track: '#f0f0f0', thumb: '#ffffff',
-    border: '#e5e5e5', input: '#d4d4d4', control: '#8a8a8a', warning: '#fdf0cf', 'warning-foreground': '#734503', 'warning-border': '#ecd9a4', over: '#c2740a', danger: '#b42318',
+    background: '#f3f3f1', foreground: '#0a0a0a', card: '#ffffff', sheet: '#ffffff', muted: '#ebebe8', 'muted-foreground': '#5a5a5a', track: '#e4e4e1', thumb: '#ffffff',
+    border: '#dfdfdc', input: '#cfcfcc', control: '#8a8a8a', warning: '#fdf0cf', 'warning-foreground': '#734503', 'warning-border': '#ecd9a4', over: '#c2740a', danger: '#b42318',
     star: '#e9a13b', 'star-line': '#a15c00', photo: '#ece9e2', toast: '#0a0a0a', 'toast-button': '#2e2e2e',
     'protein': '#f4e6f0', 'protein-foreground': '#7a2d5c', 'vegetarian': '#e6f1eb', 'vegetarian-foreground': '#17603f', 'carb': '#e4ecf8', 'carb-foreground': '#254a80', 'easy': '#fbeed3', 'easy-foreground': '#734503',
   },
@@ -69,9 +71,17 @@ export const THEME_CSS = [
 
 export const LOOK_KEY = 'planner-look'
 
+/** A theme is one of ours, or a hex colour a person typed. */
+export function showLook({ theme, mode }: { theme: string; mode: string }) {
+  if (!theme.startsWith('#')) return window.plannerLook({ theme, mode })
+  const { light, dark } = shadesOf(theme, { light: SHARED.light.track, dark: SHARED.dark.card })
+  window.plannerLook({ theme, mode, own: { light: themeValues(light), dark: themeValues(dark) } })
+}
+
 /** Runs before anything is drawn, so a dark screen never flashes white. */
 export const LOOK_SCRIPT = `(()=>{let l={};try{l=JSON.parse(localStorage.getItem('${LOOK_KEY}'))||{}}catch{}
 const r=document.documentElement,m=matchMedia('(prefers-color-scheme: dark)');
-const set=()=>{const d=l.mode==='Dark'||(l.mode!=='Light'&&m.matches);r.classList.toggle('dark',d);r.dataset.theme=l.theme||'Green';
-document.querySelectorAll('meta[name=theme-color]').forEach(t=>t.content=d?'#0a0a0a':'#ffffff')};
+const set=()=>{const d=l.mode==='Dark'||(l.mode!=='Light'&&m.matches);r.classList.toggle('dark',d);r.dataset.theme=l.own?'Own':l.theme||'Green';
+for(const k of ${JSON.stringify(Object.keys(themeValues(THEMES.Green.light)))})l.own?r.style.setProperty('--'+k,l.own[d?'dark':'light'][k]):r.style.removeProperty('--'+k);
+document.querySelectorAll('meta[name=theme-color]').forEach(t=>t.content=d?'#0a0a0a':'#f3f3f1')};
 window.plannerLook=n=>{l=n;try{localStorage.setItem('${LOOK_KEY}',JSON.stringify(n))}catch{};set()};m.addEventListener('change',set);set()})()`

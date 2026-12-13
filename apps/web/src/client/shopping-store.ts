@@ -109,10 +109,11 @@ export class ShoppingStore {
   skip = (item: ListItem) => this.mark('skipItem', item)
   clear = (item: ListItem) => this.mark('clearItem', item)
 
+  /** Gives the new item's id. */
   async add(input: Omit<AddItemInput, 'tripId' | 'itemId'>): Promise<string> {
-    const id = crypto.randomUUID()
-    await this.save({ id, at: this.now(), name: 'addItem', input: { ...input, tripId: this.tripId, itemId: crypto.randomUUID() } })
-    return id
+    const itemId = crypto.randomUUID()
+    await this.save({ id: crypto.randomUUID(), at: this.now(), name: 'addItem', input: { ...input, tripId: this.tripId, itemId } })
+    return itemId
   }
 
   /** Takes back a change made on this phone, even one that has not been sent yet. */

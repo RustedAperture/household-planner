@@ -2,21 +2,49 @@
 
 import { THEMES } from '@/client/themes'
 import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NoSignalError, sendPhoto } from '@/client/api'
-import { back, go, Link } from '@/client/router'
+import { back, go, Link, pagePlace } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
+import { usePageSwipe } from '@/client/swipe'
 import { shortDate } from '@planner/core/domain'
 import { Button, cn, IconButton } from './ui'
 
-export function Screen({ children, isRoomy }: { children: ReactNode; isRoomy?: boolean }) {
-  return <div className={cn('mx-auto flex min-h-dvh max-w-md flex-col pt-[env(safe-area-inset-top)]', isRoomy && 'pb-24')}>{children}</div>
+/** Keeps a page's content in the middle of a big screen. `Screen` says how wide. */
+export const PAGE = 'mx-auto w-full max-w-(--page)'
+
+/**
+ * A frame that always matches what can be seen. Only its inside scrolls, so the bars stay put whatever
+ * the browser's own bars and the keyboard do. A wide page has room for two columns.
+ */
+export function Screen({ children, isWide }: { children: ReactNode; isWide?: boolean }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const [place] = useState(pagePlace)
+  useLayoutEffect(() => {
+    const el = frame.current!
+    if (place.top === 0) return
+    const put = () => void (el.scrollTop = place.top)
+    put()
+    // The page may still be short while its data arrives.
+    const grown = new ResizeObserver(() => (el.scrollTop < place.top ? put() : grown.disconnect()))
+    grown.observe(el.firstElementChild!)
+    const stop = setTimeout(() => grown.disconnect(), 1_500)
+    return () => {
+      clearTimeout(stop)
+      grown.disconnect()
+    }
+  }, [place])
+  return (
+    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', isWide ? '[--page:68rem]' : '[--page:42rem]')}>
+      <div className="flex min-h-full flex-col pt-[env(safe-area-inset-top)]">{children}</div>
+    </div>
+  )
 }
 
 export function Top({ title, parent, right, sub }: { title: string; parent?: string; right?: ReactNode; sub?: string }) {
   useEffect(() => void (document.title = title), [title])
   return (
-    <header className="flex items-center gap-1 px-5 pt-4 pb-3">
+    <header className={cn(PAGE, 'flex items-center gap-1 px-5 pt-4 pb-3')}>
       {parent && <IconButton icon={ChevronLeft} label="Back" className="-ml-3" onClick={() => back(parent)} />}
       <div className="min-w-0 flex-1">
         <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
@@ -27,25 +55,50 @@ export function Top({ title, parent, right, sub }: { title: string; parent?: str
   )
 }
 
-export const Body = ({ className, children }: { className?: string; children: ReactNode }) => <main className={cn('flex flex-col gap-6 px-5 pt-1 pb-6', className)}>{children}</main>
+export const Body = ({ className, children }: { className?: string; children: ReactNode }) => <main className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-1 pb-6', className)}>{children}</main>
 
 /** The main action, kept at the bottom where a thumb reaches it. */
 export const Footer = ({ children }: { children: ReactNode }) => (
-  <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-2.5 border-t bg-background px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+20px)]">{children}</div>
+  <div className="sticky bottom-0 z-10 mt-auto border-t bg-card pt-3.5 pb-[calc(env(safe-area-inset-bottom)+14px)]">
+    <div className={cn(PAGE, 'flex flex-col gap-2.5 px-5')}>{children}</div>
+  </div>
 )
 
 const PLACES: { name: string; icon: LucideIcon; href: string }[] = [
   { name: 'Home', icon: House, href: '/' },
   { name: 'Trip', icon: ShoppingCart, href: '/trips' },
   { name: 'Budget', icon: Wallet, href: '/budget' },
+  { name: 'Settings', icon: Settings, href: '/settings' },
 ]
+type Place = 'Home' | 'Trip' | 'Budget' | 'Settings'
 
-export function Nav({ at }: { at: 'Home' | 'Trip' | 'Budget' }) {
+/** The menu under a thumb. A desktop has `SideNav` instead. */
+export function Nav({ at }: { at: Place }) {
   return (
-    <nav aria-label="Main" className="sticky bottom-0 z-10 mt-auto flex border-t bg-background px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+    <nav aria-label="Main" className="sticky bottom-0 z-10 mt-auto border-t bg-card pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] desk:hidden">
+      <div className={cn(PAGE, 'flex px-3')}>
+        {PLACES.map(({ name, icon: Icon, href }) => (
+          <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-[13px] no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>
+            <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
+            {name}
+          </Link>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+const placeOf = (path: string): Place =>
+  path.startsWith('/settings') ? 'Settings' : path.startsWith('/budget') ? 'Budget' : /^\/(trip|receipt|summary)/.test(path) ? 'Trip' : 'Home'
+
+/** The menu on a desktop, on the left of every page. */
+export function SideNav({ path }: { path: string }) {
+  const at = placeOf(path)
+  return (
+    <nav aria-label="Main" data-side className="fixed inset-y-0 left-0 hidden w-56 flex-col gap-1 border-r bg-card p-3 pt-5 desk:flex">
       {PLACES.map(({ name, icon: Icon, href }) => (
-        <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-[13px] no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>
-          <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
+        <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-12 items-center gap-3 rounded-[10px] px-3 no-underline', name === at ? 'bg-primary-soft font-semibold text-link' : 'font-medium text-muted-foreground')}>
+          <Icon aria-hidden size={21} />
           {name}
         </Link>
       ))}
@@ -75,11 +128,16 @@ export function TabLinks({ tabs, at, onPick }: { tabs: readonly (readonly [strin
 
 export function Head({ group, at }: { group: keyof typeof TABS; at: string }) {
   useEffect(() => void (document.title = at), [at])
+  const swipe = useCallback((by: 1 | -1) => {
+    const tabs = TABS[group]
+    const next = tabs[tabs.findIndex(([name]) => name === at) + by]
+    if (next) go(next[1])
+  }, [group, at])
+  usePageSwipe(swipe)
   return (
-    <header className="flex items-center gap-3 px-5 pt-3.5 pb-[18px]">
+    <header className={cn(PAGE, 'flex items-center gap-3 px-5 pt-3.5 pb-4')}>
       <h1 className="sr-only">{at}</h1>
       <TabLinks tabs={TABS[group]} at={at} />
-      <IconButton icon={Settings} label="Settings" href="/settings" className="-mr-2 -ml-1" />
     </header>
   )
 }

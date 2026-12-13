@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName, type QueryName } from '@planner/core'
 import { migrateDatabase, openDatabase, type Database } from '@planner/database'
 import { SMTPServer } from 'smtp-server'
@@ -109,8 +109,8 @@ export class App {
 
   list = (tripId: string) => read(this.db, this.alex, 'shopping', { tripId }).items
 
-  async phone(browser: Browser, name: 'alex' | 'sam'): Promise<{ page: Page; context: BrowserContext }> {
-    const context = await browser.newContext({ baseURL: this.url })
+  async phone(browser: Browser, name: 'alex' | 'sam', device: BrowserContextOptions = {}): Promise<{ page: Page; context: BrowserContext }> {
+    const context = await browser.newContext({ ...device, baseURL: this.url })
     const page = await context.newPage()
     await addPasskeyDevice(page)
     const { code } = makePhoneCode(this.db, `${name}@example.com`)
@@ -126,6 +126,17 @@ export async function addPasskeyDevice(page: Page) {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+}
+
+/** A finger that moves sideways from the middle of something. */
+export async function swipe(page: Page, target: Locator, by: number) {
+  const box = (await target.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x: at, y }] })
+  await touch('touchStart', x)
+  for (let i = 1; i <= 8; i++) await touch('touchMove', x + (by * i) / 8)
+  await touch('touchEnd')
 }
 
 /** Waits until the app and its pages are saved on the phone. */

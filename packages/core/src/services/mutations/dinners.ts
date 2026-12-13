@@ -120,6 +120,8 @@ export const dinnerMutations = {
       note: details.note.default(''),
       photoId: id.nullish(),
       recipe: recipeInput,
+      /** Also plans it for this day. */
+      day: day.optional(),
     }),
     run(change, input) {
       change.insert('dinner', {
@@ -135,6 +137,7 @@ export const dinnerMutations = {
         photoId: input.photoId ?? null,
         createdAt: change.now,
       })
+      if (input.day) setDay(change, input.day, input.dinnerId, input.servings)
       return { dinnerId: input.dinnerId }
     },
   }),
@@ -148,6 +151,7 @@ export const dinnerMutations = {
       keepOnHand: z.int().min(0).max(20).default(1),
       atHome: z.int().min(0).max(50).default(0),
       photoId: id.nullish(),
+      day: day.optional(),
     }),
     run(change, input) {
       const { preferredItem } = schema
@@ -169,6 +173,7 @@ export const dinnerMutations = {
         preferredItemId,
         createdAt: change.now,
       })
+      if (input.day) setDay(change, input.day, input.dinnerId, 2)
       return { dinnerId: input.dinnerId }
     },
   }),
@@ -487,7 +492,6 @@ export const dinnerMutations = {
     input: z.object({
       plannedId: id,
       rating: z.int().min(1).max(5).nullable(),
-      isMakeAgain: z.boolean().nullable(),
       note: note.default(''),
       photoId: id.nullish(),
       /** Corrections to what is left. */
@@ -496,7 +500,7 @@ export const dinnerMutations = {
     run(change, input) {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
-      change.update('plannedDinner', planned.id, { rating: input.rating, isMakeAgain: input.isMakeAgain, note: input.note, ...(input.photoId && { photoId: input.photoId }) })
+      change.update('plannedDinner', planned.id, { rating: input.rating, note: input.note, ...(input.photoId && { photoId: input.photoId }) })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })

@@ -31,6 +31,8 @@ export interface ListItem extends Amount {
   position: number
   addedBy: string
   dinners: ItemDinner[]
+  /** The lowest price paid at another store, when it beats this one. */
+  cheaper: { store: string; cents: number; quantity: string; boughtOn: Day } | null
   /** Only the marks that still count. */
   marks: Mark[]
 }
@@ -44,11 +46,13 @@ export interface Person {
 /** Checks that need more than the list itself, so the server works them out. */
 export interface ServerCheck {
   key: string
-  kind: 'missing' | 'ask' | 'not-needed' | 'not-on-receipt'
+  kind: 'list-change' | 'ask' | 'not-on-receipt'
   title: string
   dinner: string
   itemId?: string
   foods?: string[]
+  /** What updating the list would do with this food. */
+  how?: 'add' | 'change' | 'remove'
 }
 
 export interface ShoppingSnapshot {
@@ -127,6 +131,7 @@ function applyChange(snapshot: ShoppingSnapshot, change: ShoppingChange): Shoppi
         isOptional: false,
         covers: 0,
         swappedFrom: null,
+        cheaper: null,
         position: Math.max(0, ...snapshot.items.map((i) => i.position)) + 1,
         addedBy: me,
         dinners: [],
@@ -181,7 +186,15 @@ export function checksFor(snapshot: ShoppingSnapshot): Check[] {
       found.push({ kind: 'no-price', key: `no-price:${item.id}`, title: `${item.name} has no price`, itemId: item.id })
     }
   }
-  return found.filter((c) => !answered.has(c.key))
+  return found.filter((c) => c.kind !== 'list-change' && !answered.has(c.key))
+}
+
+/** How the list differs from what the dinners need now, unless someone already said no to it. */
+export function listChangesOf(snapshot: ShoppingSnapshot) {
+  const open = snapshot.checks.filter((c) => c.kind === 'list-change' && !snapshot.answered.includes(c.key))
+  if (open.length === 0) return null
+  const named = (how: ServerCheck['how']) => open.filter((c) => c.how === how).map((c) => c.title)
+  return { add: named('add'), change: named('change'), remove: named('remove'), foods: open.flatMap((c) => c.foods ?? []), keys: open.map((c) => c.key) }
 }
 
 export function tripTotals(items: readonly ListItem[]) {
@@ -199,6 +212,15 @@ export function tripTotals(items: readonly ListItem[]) {
 const departmentOrder = (name: string) => {
   const at = DEPARTMENTS.indexOf(name as (typeof DEPARTMENTS)[number])
   return at < 0 ? DEPARTMENTS.length : at
+}
+
+/** One department's items under each store, in the household's order of stores. Items for any store come last. */
+export function byStore<T extends Pick<ListItem, 'storeId'>>(items: readonly T[], stores: ShoppingSnapshot['stores']): { id: string; name: string; items: T[] }[] {
+  const known = new Set(stores.map((s) => s.id))
+  return [
+    ...stores.map((s) => ({ ...s, items: items.filter((i) => i.storeId === s.id) })),
+    { id: 'any', name: 'Any store', items: items.filter((i) => i.storeId === null || !known.has(i.storeId)) },
+  ].filter((s) => s.items.length > 0)
 }
 
 /** Items stay in the order they were added. Ticking one never moves it. */

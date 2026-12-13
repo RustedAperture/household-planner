@@ -35,7 +35,6 @@ test('a dinner is planned, cooked and rated, and the other phone follows along',
 
   await page.getByRole('link', { name: 'Rate dinner' }).click()
   await page.getByRole('radio', { name: '4 out of 5' }).click()
-  await button(page, 'Yes').click()
   await page.getByLabel('Notes').fill('More garlic next time.')
   await button(page, 'Save').click()
   await expect(page.getByRole('link', { name: 'Change rating' })).toBeVisible()
@@ -51,7 +50,6 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await page.goto(`/dinner?planned=${one}`)
   await button(page, 'One more: Servings').click()
   await button(page, 'One more: Servings').click()
-  await button(page, 'Steps').click()
   await expect(page.getByText('Boil 400 g spaghetti.')).toBeVisible()
   await expect.poll(() => app.read('dinner', { plannedId: one }).servings).toBe(4)
 
@@ -60,7 +58,6 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Boil 500 g spaghetti.')
   await button(page, `Only for ${monthDay(addDays(today, 1))}`).click()
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
-  await button(page, 'Ingredients').click()
   await expect(page.getByText('500 g', { exact: true })).toBeVisible()
   expect(app.read('dinner', { plannedId: two }).ingredients[0]!.amount).toBe(200)
 
@@ -128,24 +125,30 @@ test('pantry counts are corrected, used up and put back', async ({ app, browser 
   app.run('addPantryItem', { name: 'Salmon', place: 'Freezer', dinnersLeft: 2 })
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/pantry')
-  await button(page, /Salmon/).click()
-  await button(page, 'One more: Dinners left').click()
-  await expect.poll(() => app.read('pantry').items[0]!.dinnersLeft).toBe(3)
+  // Tapped quickly, before the first answer is back.
+  await button(page, 'One more: Dinners of Salmon').dblclick()
+  await expect.poll(() => app.read('pantry').items[0]!.dinnersLeft).toBe(4)
+  await button(page, 'Salmon').click()
+  await page.getByRole('radio', { name: 'Use soon' }).click()
+  await button(page, 'Done').click()
+  await expect(page.getByRole('region', { name: 'Use soon' })).toContainText('Salmon')
+  await button(page, 'Salmon').click()
   await button(page, 'Used up').click()
-  await expect(button(page, /Salmon/)).toHaveCount(0)
+  await expect(button(page, 'Salmon')).toHaveCount(0)
   await button(page, 'Undo').click()
-  await expect(button(page, /Salmon 3 dinners/)).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Dinners of Salmon' })).toContainText('4')
 
   await button(page, 'Add an item').click()
   await page.getByRole('dialog').getByLabel('Name').fill('Rice')
-  await page.getByRole('radio', { name: 'In or low' }).click()
-  await button(page, 'Save').click()
-  await button(page, /Rice/).click()
-  await page.getByRole('radio', { name: 'Low', exact: true }).click()
-  await button(page, 'Close').click()
+  await button(page, 'Next').click()
+  const rice = page.getByRole('dialog', { name: 'Rice' })
+  await rice.getByRole('radio', { name: 'In or low' }).click()
+  await rice.getByLabel('Where').selectOption('Pantry')
+  await rice.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('radiogroup', { name: 'Stock of Rice' }).getByRole('radio', { name: 'Low' }).click()
   await button(page, 'Low').click()
-  await expect(button(page, /Rice/)).toBeVisible()
-  await expect(button(page, /Salmon/)).toHaveCount(0)
+  await expect(button(page, 'Rice')).toBeVisible()
+  await expect(button(page, 'Salmon')).toHaveCount(0)
 })
 
 test('a sauce is added, served with a dinner, made as a batch and corrected', async ({ app, browser }) => {
@@ -170,8 +173,7 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   await button(page, 'Add sauce').click()
   await page.getByRole('checkbox', { name: 'Cashew cream' }).click()
   await button(page, `Only for ${monthDay(today)}`).click()
-  await expect(page.getByRole('region', { name: 'Cashew cream' })).toContainText('200 g')
-  await button(page, 'Steps').click()
+  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toContainText('200 g')
   await expect(page.getByText('Blend 200 g cashews.')).toBeVisible()
   expect(app.read('dinner', { dinnerId }).sauces).toEqual([])
 
@@ -186,8 +188,8 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   expect(Object.fromEntries(app.read('pantry').items.map((i) => [i.name, i.dinnersLeft]))).toEqual({ 'Cashew cream': 3, Cashews: 1 })
 
   await page.goto(`/dinner?planned=${plannedId}`)
-  await expect(page.getByRole('region', { name: 'Cashew cream' })).toContainText('From your batch')
-  await button(page, 'Steps').click()
+  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toContainText('From your batch')
+  await button(page, 'Start cooking').click()
   await button(page, 'Cooked').click()
   await page.getByRole('link', { name: 'Rate dinner' }).click()
   await expect(page.getByRole('region', { name: 'Dinners left in the pantry' })).toContainText('Cashew cream')
@@ -200,7 +202,7 @@ test('a batch whose answer was lost is counted once when the person taps again',
   const { page } = await app.phone(browser, 'alex')
   await page.goto(`/dinner?id=${sauceId}`)
   await page.route('**/api/change', async (route) => {
-    await route.fetch()
+    await route.fetch({ maxRetries: 2 })
     await route.abort()
   }, { times: 1 })
   await button(page, 'Made a batch').click()
@@ -226,10 +228,9 @@ test('saving a batch or a rating keeps what the other person counted meanwhile',
   const sam = await app.phone(browser, 'sam')
   const samCounts = async (dinnersLeft: number) => {
     await sam.page.goto('/pantry')
-    await button(sam.page, /^Cashews /).click()
     while (cashews()! < dinnersLeft) {
       const next = cashews()! + 1
-      await button(sam.page, 'One more: Dinners left').click()
+      await button(sam.page, 'One more: Dinners of Cashews').click()
       await expect.poll(cashews).toBe(next)
     }
   }
@@ -289,7 +290,8 @@ test('a bagel has kinds, and the chosen one goes on the list', async ({ app, bro
   await button(page, 'Start a trip with these').click()
   await expect(page.getByRole('region', { name: 'Also on the list' })).toContainText('BagelsSmoked salmon')
   await button(page, 'Make the list').click()
-  for (const food of ['Bagels', 'Smoked salmon']) {
+  for (const [food, department] of [['Bagels', 'Bakery'], ['Smoked salmon', 'Meat & Fish']] as const) {
+    await button(page, new RegExp(`^${department}, `)).click()
     await page.getByRole('checkbox', { name: food }).click()
     await expect(page.getByRole('checkbox', { name: food })).toBeChecked()
   }

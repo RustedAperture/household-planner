@@ -221,7 +221,7 @@ export const settingsMutations = {
 
   setAppearance: mutation({
     area: 'personal',
-    input: z.object({ theme: z.enum(THEMES), mode: z.enum(MODES) }),
+    input: z.object({ theme: z.union([z.enum(THEMES), z.string().regex(/^#[0-9a-f]{6}$/)]), mode: z.enum(MODES) }),
     run: (change, input) => change.update('member', change.actor.memberId, input),
   }),
 }

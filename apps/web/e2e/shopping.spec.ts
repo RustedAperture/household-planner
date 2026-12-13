@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect, test, waitUntilSaved } from './app'
+import { addDays, longDate } from '@planner/core/domain'
+import { expect, swipe, test, waitUntilSaved } from './app'
 
 const box = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true })
+const row = (page: Page, name: string) => page.getByRole('link', { name: new RegExp(`^${name}`) })
+const department = (page: Page, name: string) => page.getByRole('group', { name: 'Department' }).getByRole('button', { name: new RegExp(`^${name}, `) })
 const openList = async (page: Page, tripId: string) => {
   await page.goto(`/trip?id=${tripId}`)
   await expect(page.getByRole('heading', { name: 'Saturday, December 12' })).toBeVisible()
@@ -17,7 +21,7 @@ const changesWaiting = (page: Page) =>
   }))
 
 test('one phone sees the other phone’s changes without reloading', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Milk', 'Butter'])
   const alex = await app.phone(browser, 'alex')
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
@@ -36,7 +40,7 @@ test('one phone sees the other phone’s changes without reloading', async ({ ap
 })
 
 test('changes made with no signal survive closing the page, then sync', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread', 'Butter'])
+  const tripId = app.addTrip(['Milk', 'Cheddar', 'Butter'])
   const { page, context } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   await waitUntilSaved(page)
@@ -46,22 +50,25 @@ test('changes made with no signal survive closing the page, then sync', async ({
   await expect(box(page, 'Milk')).toBeChecked()
   await page.getByLabel('Add an item').fill('Daikon')
   await page.keyboard.press('Enter')
-  await expect(box(page, 'Daikon')).toBeVisible()
+  await expect(page.getByText('Daikon added to Produce')).toBeVisible()
+  // The list stays where it was, though Produce comes first.
+  await expect(box(page, 'Milk')).toBeVisible()
   await expect(page.getByText('No signal, 2 changes waiting')).toBeVisible()
   await page.close()
 
   const reopened = await context.newPage()
   await reopened.goto(`/trip?id=${tripId}`)
-  await expect(box(reopened, 'Milk')).toBeChecked()
   await expect(box(reopened, 'Daikon')).toBeVisible()
+  await department(reopened, 'Dairy & Eggs').click()
+  await expect(box(reopened, 'Milk')).toBeChecked()
   await expect(reopened.getByText('No signal, 2 changes waiting')).toBeVisible()
-  await box(reopened, 'Bread').click()
+  await box(reopened, 'Butter').click()
   await expect(reopened.getByText('No signal, 3 changes waiting')).toBeVisible()
   expect(app.list(tripId).flatMap((i) => i.marks)).toEqual([])
 
   await context.setOffline(false)
   await expect(reopened.getByText(/No signal/)).toBeHidden({ timeout: 20_000 })
-  expect(app.list(tripId).filter((i) => i.marks.length > 0).map((i) => i.name).sort()).toEqual(['Bread', 'Milk'])
+  expect(app.list(tripId).filter((i) => i.marks.length > 0).map((i) => i.name).sort()).toEqual(['Butter', 'Milk'])
   expect(app.list(tripId).filter((i) => i.name === 'Daikon')).toHaveLength(1)
 })
 
@@ -92,7 +99,7 @@ test('the app opens on its first screen with no signal and offers the saved list
 })
 
 test('two phones offline at once: Purchased beats Skip, and nothing is lost', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Milk', 'Butter'])
   const alex = await app.phone(browser, 'alex')
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
@@ -100,12 +107,11 @@ test('two phones offline at once: Purchased beats Skip, and nothing is lost', as
   await alex.context.setOffline(true)
   await sam.context.setOffline(true)
 
-  await alex.page.getByRole('link', { name: 'Milk' }).click()
-  await alex.page.getByRole('dialog').getByRole('button', { name: 'Skip' }).click()
-  await expect(alex.page.getByRole('button', { name: 'Put back' })).toBeVisible()
+  await swipe(alex.page, row(alex.page, 'Milk'), -140)
+  await expect(alex.page.getByRole('button', { name: 'Put back Milk' })).toBeVisible()
   await box(sam.page, 'Milk').click()
-  await box(sam.page, 'Bread').click()
-  await box(alex.page, 'Bread').click()
+  await box(sam.page, 'Butter').click()
+  await box(alex.page, 'Butter').click()
 
   await sam.context.setOffline(false)
   await expect(sam.page.getByText(/No signal/)).toBeHidden({ timeout: 20_000 })
@@ -113,14 +119,14 @@ test('two phones offline at once: Purchased beats Skip, and nothing is lost', as
   await expect(box(alex.page, 'Milk')).toBeChecked({ timeout: 20_000 })
   await expect(box(sam.page, 'Milk')).toBeChecked()
 
-  // Both bought bread. Alex takes their own tick back, and Sam's still counts.
+  // Both bought butter. Alex takes their own tick back, and Sam's still counts.
   await alex.page.getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => app.list(tripId).find((i) => i.name === 'Bread')!.marks.map((m) => m.userId)).toEqual([app.sam.userId])
-  await expect(box(alex.page, 'Bread')).toBeChecked()
+  await expect.poll(() => app.list(tripId).find((i) => i.name === 'Butter')!.marks.map((m) => m.userId)).toEqual([app.sam.userId])
+  await expect(box(alex.page, 'Butter')).toBeChecked()
 })
 
 test('a purchase made with no signal brings back a list the other person deleted', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Milk', 'Butter'])
   const { page, context } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   await waitUntilSaved(page)
@@ -172,7 +178,7 @@ test('an answer lost on the way back does not repeat the change', async ({ app, 
   await page.route('**/api/shopping/sync', async (route) => {
     if (isLost || !route.request().postData()?.includes('addItem')) return route.continue()
     isLost = true
-    await route.fetch()
+    await route.fetch({ maxRetries: 2 })
     await route.abort()
   })
   await page.getByLabel('Add an item').fill('Eggs')
@@ -183,14 +189,14 @@ test('an answer lost on the way back does not repeat the change', async ({ app, 
 })
 
 test('a power cut on the server loses nothing the phone was told is saved', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Milk', 'Butter'])
   const { page } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   await box(page, 'Milk').click()
   await expect(box(page, 'Milk')).toBeChecked()
   await expect.poll(() => changesWaiting(page)).toBe(0)
   await app.halt()
-  await box(page, 'Bread').click()
+  await box(page, 'Butter').click()
   await expect(page.getByText('No signal, 1 change waiting')).toBeVisible()
   await app.boot()
   await expect(page.getByText(/No signal/)).toBeHidden({ timeout: 20_000 })
@@ -233,29 +239,30 @@ test('a removed person’s phone clears what it saved', async ({ app, browser })
 
 test('rows do not move under a finger when the other phone adds something', async ({ app, browser }) => {
   const tripId = app.addTrip(['Milk'])
+  const storeId = randomUUID()
+  app.run('saveStore', { storeId, name: 'Corner Market', bestFor: '', loyalty: '' })
   const alex = await app.phone(browser, 'alex')
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
   await openList(sam.page, tripId)
   await box(alex.page, 'Milk').hover()
   await alex.page.mouse.down()
-  await sam.page.getByLabel('Add an item').fill('Apples')
-  await sam.page.keyboard.press('Enter')
-  // Apples go above milk, so showing them now would push milk down.
-  await expect.poll(() => app.list(tripId).length).toBe(2)
+  // A named store goes above "Any store", so showing the butter now would push milk down.
+  app.run('addItem', { tripId, itemId: randomUUID(), name: 'Butter', storeId }, app.sam)
+  await expect(box(sam.page, 'Butter')).toBeVisible()
   await alex.page.waitForTimeout(2_500)
-  await expect(box(alex.page, 'Apples')).toBeHidden()
+  await expect(box(alex.page, 'Butter')).toBeHidden()
   await alex.page.mouse.up()
-  await expect(box(alex.page, 'Apples')).toBeVisible()
+  await expect(box(alex.page, 'Butter')).toBeVisible()
 })
 
 test('rows do not move under a finger when a check goes away or the signal drops', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Milk', 'Butter'])
   for (const item of app.list(tripId)) app.run('updateItem', { itemId: item.id, quotedCents: null })
   const { page, context } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   await expect(page.getByRole('region', { name: 'Check' })).toBeVisible()
-  const top = async () => Math.round((await box(page, 'Bread').boundingBox())!.y + (await page.evaluate(() => scrollY)))
+  const top = async () => Math.round((await box(page, 'Butter').boundingBox())!.y + (await page.locator('[data-frame]').evaluate((el) => el.scrollTop)))
   const before = await top()
   await box(page, 'Milk').click()
   await context.setOffline(true)
@@ -271,16 +278,15 @@ test('a trip’s dates are changed, and "Shopping is done" can be taken back', a
   const tripId = app.addTrip(['Milk'])
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/trips')
-  const more = (day: string) => page.getByRole('button', { name: `More for ${day}` })
-  await more('Saturday, December 12').click()
-  await page.getByRole('button', { name: 'Change dates' }).click()
+  await page.getByRole('button', { name: 'Change dates of Saturday, December 12' }).click()
   await page.getByLabel('Shopping day').fill('2026-12-13')
   await page.getByRole('button', { name: 'Save' }).click()
-  await more('Sunday, December 13').click()
+  const moved = page.getByRole('button', { name: 'Change dates of Sunday, December 13' })
+  await expect(moved).toBeVisible()
   await page.getByRole('button', { name: 'Shopping is done' }).click()
   await expect(page.getByRole('heading', { name: 'Earlier trips' })).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(more('Sunday, December 13')).toBeVisible()
+  await expect(moved).toBeVisible()
   expect(app.read('trips').open).toMatchObject([{ id: tripId, shopOn: '2026-12-13' }])
 })
 
@@ -334,7 +340,7 @@ test('a row does not move under a finger when the other phone puts back what I j
   // Long enough that the avatar of a ticked row needs a second line.
   const long = 'Sourdough sandwich bread with seeds'
   const tripId = app.addTrip([long, 'Milk'])
-  for (const item of app.list(tripId)) app.run('updateItem', { itemId: item.id, department: 'Dairy' })
+  for (const item of app.list(tripId)) app.run('updateItem', { itemId: item.id, department: 'Dairy & Eggs' })
   const alex = await app.phone(browser, 'alex')
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
@@ -357,18 +363,124 @@ test('a row does not move under a finger when the other phone puts back what I j
 })
 
 test('a row does not move under a finger when the other phone changes its department', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk', 'Bread'])
+  const tripId = app.addTrip(['Butter', 'Milk'])
   const { page } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   const before = (await box(page, 'Milk').boundingBox())!.y
   await box(page, 'Milk').hover()
   await page.mouse.down()
-  const bread = app.list(tripId).find((i) => i.name === 'Bread')!
-  app.run('updateItem', { itemId: bread.id, department: 'Household', quotedCents: 999 }, app.sam)
+  const butter = app.list(tripId).find((i) => i.name === 'Butter')!
+  app.run('updateItem', { itemId: butter.id, department: 'Household', quotedCents: 999 }, app.sam)
   // The total above the rows has a fixed height, so it can follow at once.
   await expect(page.getByText('$12.99')).toBeVisible()
   await page.waitForTimeout(2_000)
   expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
   await page.mouse.up()
-  await expect(page.getByRole('region', { name: 'Household' })).toBeVisible()
+  await expect(department(page, 'Household')).toBeVisible()
+})
+
+test('a swipe to the right buys, a swipe to the left skips, and both can be taken back', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk', 'Butter'])
+  const { page } = await app.phone(browser, 'alex')
+  await openList(page, tripId)
+  const marks = () => Object.fromEntries(app.list(tripId).map((i) => [i.name, i.marks.map((m) => m.kind)]))
+
+  await swipe(page, row(page, 'Milk'), 40)
+  await page.waitForTimeout(300)
+  expect(marks()).toEqual({ Milk: [], Butter: [] })
+
+  await swipe(page, row(page, 'Milk'), 140)
+  await expect(box(page, 'Milk')).toBeChecked()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await swipe(page, row(page, 'Butter'), -140)
+  await expect(page.getByRole('region', { name: 'Skipped' })).toContainText('Butter')
+  await expect.poll(marks).toEqual({ Milk: ['purchased'], Butter: ['skipped'] })
+  await page.getByRole('button', { name: 'Put back Butter' }).click()
+  await swipe(page, row(page, 'Milk'), 140)
+  await expect.poll(marks).toEqual({ Milk: [], Butter: [] })
+})
+
+test('each department shows its stores, with a lower price paid somewhere else', async ({ app, browser }) => {
+  const stores = ['Corner Market', 'Green Grocer'].map((name) => {
+    const storeId = randomUUID()
+    app.run('saveStore', { storeId, name, bestFor: '', loyalty: '' })
+    return storeId
+  })
+  const receiptId = randomUUID()
+  app.run('saveReceipt', { receiptId, store: 'Green Grocer', boughtOn: '2026-12-01', totalCents: 249, lines: [{ name: 'Lemons', cents: 249 }] })
+  app.run('confirmReceipt', { receiptId, version: app.read('receipt', { receiptId }).version })
+  const tripId = app.addTrip([])
+  for (const [i, name] of ['Lemons', 'Apples', 'Bread'].entries()) app.run('addItem', { tripId, itemId: randomUUID(), name, storeId: stores[i % 2]!, quotedCents: 399 })
+  const { page } = await app.phone(browser, 'alex')
+  await openList(page, tripId)
+
+  await expect(page.getByRole('region', { name: 'Corner Market' })).toContainText('$2.49 at Green Grocer, December 1')
+  await expect(page.getByRole('region', { name: 'Green Grocer' })).toContainText('Apples')
+  await expect(box(page, 'Bread')).toBeHidden()
+  await box(page, 'Lemons').click()
+  await box(page, 'Apples').click()
+  await expect(page.getByRole('button', { name: 'Produce, 0 left' })).toBeVisible()
+  await department(page, 'Bakery').click()
+  await expect(box(page, 'Bread')).toBeVisible()
+})
+
+test('a changed dinner only changes the list once someone says so', async ({ app, browser }) => {
+  const today = app.read('home').today
+  const dinners = [['Tacos', 'Corn tortillas'], ['Soup', 'Leeks']].map(([name, food]) => {
+    const dinnerId = randomUUID()
+    app.run('addDinner', { dinnerId, name: name!, type: 'Carb', recipe: { ingredients: [{ food: food! }], steps: [] } })
+    return dinnerId
+  })
+  const day = addDays(today, 1)
+  app.run('planDinner', { day, dinnerId: dinners[0]! })
+  const tripId = randomUUID()
+  app.run('createTrip', { tripId, shopOn: today, firstDinner: day, lastDinner: day })
+  app.run('planDinner', { day, dinnerId: dinners[1]! })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/trip?id=${tripId}`)
+  const ask = page.getByRole('region', { name: 'Dinners changed' })
+  await expect(ask).toContainText('Add leeks')
+  await expect(ask).toContainText('Remove corn tortillas')
+  expect(app.list(tripId).map((i) => i.name)).toEqual(['Corn tortillas'])
+  await ask.getByRole('button', { name: 'Update list' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(app.list(tripId).map((i) => i.name)).toEqual(['Leeks'])
+
+  app.run('planDinner', { day, dinnerId: dinners[0]! })
+  await page.reload()
+  await ask.getByRole('button', { name: 'Not now' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(app.list(tripId).map((i) => i.name)).toEqual(['Leeks'])
+})
+
+test('days far ahead are planned for a trip, and its dates are still there afterwards', async ({ app, browser }) => {
+  const today = app.read('home').today
+  const [first, last] = [addDays(today, 20), addDays(today, 22)]
+  const pasta = randomUUID()
+  app.run('addDinner', { dinnerId: pasta, name: 'Garlic pasta', type: 'Carb', recipe: { ingredients: [{ food: 'Spaghetti' }], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/trips/new')
+  await page.getByLabel('Last dinner').fill(last)
+  await page.getByLabel('First dinner').fill(first)
+  await page.getByRole('button', { name: 'Plan more dinners' }).click()
+  await expect(page.getByText('0 of 3 days planned')).toBeVisible()
+  await page.getByRole('button', { name: /Garlic pasta/ }).click()
+  await expect(page.getByRole('heading', { name: `For ${longDate(addDays(first, 1))}` })).toBeVisible()
+  await page.getByRole('link', { name: 'New dinner' }).click()
+  await page.getByRole('radio', { name: 'Easy' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Frozen pizza')
+  await page.getByRole('button', { name: 'Save dinner' }).click()
+  await expect(page.getByText('2 of 3 days planned')).toBeVisible()
+  await page.getByRole('button', { name: 'Eating out' }).click()
+  await expect(page.getByText('3 of 3 days planned')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByLabel('First dinner')).toHaveValue(first)
+  await expect(page.getByLabel('Last dinner')).toHaveValue(last)
+  await expect(page.getByText('Frozen pizza')).toBeVisible()
+  await page.getByRole('button', { name: 'Make the list' }).click()
+  await department(page, 'Groceries').click()
+  await expect(box(page, 'Spaghetti')).toBeVisible()
+  // A link to a day outside these 14 turns to the days that hold it.
+  await page.goto(`/?day=${first}`)
+  await expect(page.getByRole('region', { name: longDate(first) })).toContainText('Garlic pasta')
 })

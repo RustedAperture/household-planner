@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import {
@@ -19,7 +19,7 @@ import { isSame, RuleError, type Actor, type Change, type Reader, type Row } fro
 import { itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
-import { priceSource, pricesFor } from './prices'
+import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
 import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, refreshItemStock } from './stock'
 
@@ -33,7 +33,6 @@ export function needsOf(db: Reader, householdId: string, itemIds: readonly strin
 const answersOf = (db: Reader, householdId: string, tripId: string) =>
   db.select().from(checkAnswer).where(and(eq(checkAnswer.householdId, householdId), eq(checkAnswer.tripId, tripId), isNull(checkAnswer.removedAt))).all()
 
-export const missingKey = (plannedId: string) => `missing:${plannedId}`
 export const askKey = (food: string) => `ask:${food}`
 
 /** What the trip's dinners need, after what is at home. Items to keep on hand are added at the end. */
@@ -84,8 +83,8 @@ function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[]
 
 export interface ListDifference {
   add: { name: string; amount: number | null; unit: string; foodKey: string }[]
-  change: { itemId: string; name: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; isDinnersOnly: boolean }[]
-  remove: { itemId: string; name: string }[]
+  change: { itemId: string; name: string; foodKey: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; isDinnersOnly: boolean }[]
+  remove: { itemId: string; name: string; foodKey: string }[]
 }
 
 interface Remake extends ListDifference {
@@ -118,13 +117,13 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     if (isSame(before, after)) continue
     const isTyped = isAmountTyped(db, householdId, item)
     const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: want.amount, unit: want.unit }
-    result.change.push({ itemId: item.id, name: item.name, from: { amount: item.amount, unit: item.unit }, to, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
+    result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
   }
 
   for (const item of items) {
     if (used.has(item.id) || !item.isFromPlan || (marks.get(item.id) ?? []).length > 0) continue
     if (plan.ask.some((a) => a.foodKey === item.foodKey)) continue
-    result.remove.push({ itemId: item.id, name: item.name })
+    result.remove.push({ itemId: item.id, name: item.name, foodKey: item.foodKey })
   }
   return { ...result, ask: plan.ask, dinners, atHome: plan.atHome }
 }
@@ -262,6 +261,7 @@ export function listItems(db: Reader, householdId: string, tripId: string): List
     isOptional: i.isOptional,
     covers: i.covers,
     swappedFrom: i.swappedFrom,
+    cheaper: cheaperElsewhere(db, householdId, i),
     position: i.position,
     addedBy: i.addedBy,
     marks: marks.get(i.id) ?? [],
@@ -310,22 +310,18 @@ function serverChecks(db: Reader, householdId: string, row: Row<'trip'>, now: nu
   const name = new Map(list.dinners.map((d) => [d.plannedId, d.name]))
   const checks: ServerCheck[] = []
 
-  const missing = new Map<string, { foods: string[]; names: string[] }>()
+  // The key holds what was offered, so saying no to one change does not hide the next one.
+  const offer = (how: NonNullable<ServerCheck['how']>, food: { foodKey: string; name: string }, detail: string) =>
+    checks.push({ kind: 'list-change', key: `list:${how}:${food.foodKey}:${createHash('sha256').update(detail).digest('hex').slice(0, 16)}`, title: food.name, dinner: '', foods: [food.foodKey], how })
   for (const want of list.needed) {
-    if (!list.add.some((a) => a.foodKey === want.foodKey) || want.needs.length === 0) continue
-    const group = missing.get(want.needs[0]!.plannedId) ?? { foods: [], names: [] }
-    group.foods.push(want.foodKey)
-    group.names.push(want.name)
-    missing.set(want.needs[0]!.plannedId, group)
+    const needs = want.needs.map((n) => [n.plannedId, n.amount, n.unit].join()).sort().join('|')
+    const changed = list.change.find((c) => c.foodKey === want.foodKey)
+    if (changed) offer('change', changed, needs)
+    else if (needs && list.add.some((a) => a.foodKey === want.foodKey)) offer('add', want, needs)
   }
-  for (const [plannedId, { foods, names }] of missing) {
-    checks.push({ kind: 'missing', key: missingKey(plannedId), title: `${listNames(names)} missing`, dinner: name.get(plannedId) ?? '', foods })
-  }
+  for (const gone of list.remove) offer('remove', gone, gone.itemId)
   for (const ask of list.ask) {
     checks.push({ kind: 'ask', key: askKey(ask.foodKey), title: `Still have ${ask.name.toLowerCase()}?`, dinner: name.get(ask.needs[0]?.plannedId ?? '') ?? '', foods: [ask.foodKey] })
-  }
-  for (const gone of list.remove) {
-    checks.push({ kind: 'not-needed', key: `not-needed:${gone.itemId}`, title: `${gone.name}: no dinner needs it`, dinner: '', itemId: gone.itemId })
   }
   const marks = liveMarks(db, householdId, row.id)
   for (const item of tripItems(db, householdId, row.id)) {
@@ -334,13 +330,6 @@ function serverChecks(db: Reader, householdId: string, row: Row<'trip'>, now: nu
     }
   }
   return checks
-}
-
-function listNames(names: string[]): string {
-  const [first, ...rest] = names.map((n, i) => (i === 0 ? n : n.toLowerCase()))
-  if (rest.length === 0) return first!
-  if (rest.length > 2) return `${first} and ${rest.length} more`
-  return `${[first, ...rest.slice(0, -1)].join(', ')} and ${rest.at(-1)}`
 }
 
 export function latestTrip(db: Reader, householdId: string) {

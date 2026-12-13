@@ -13,7 +13,6 @@ interface Props {
   view: ShoppingSnapshot
   isOnline: boolean
   onClose: () => void
-  onAct: (item: ListItem, kind: 'tick' | 'skip' | 'clear') => void
 }
 
 export function ItemSheet({ item, ...props }: Props) {
@@ -30,20 +29,15 @@ function priceLine(item: ListItem): string {
   return [each, item.priceSource].filter(Boolean).join(', ')
 }
 
-function Details({ item, view, isOnline, onClose, onAct }: Props & { item: ListItem }) {
+function Details({ item, view, isOnline, onClose }: Props & { item: ListItem }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'swap'>(item.quotedCents === null && isOnline && statusOf(item.marks) === 'todo' ? 'edit' : 'view')
   const update = useChange('updateItem')
-  const status = statusOf(item.marks)
   const isCounted = item.amount === null ? item.unit === '' : isCountable(item.unit) && Number.isInteger(item.amount)
 
   const change = async (input: Omit<Parameters<typeof update.run>[0], 'itemId'>) => {
     const done = await update.run({ itemId: item.id, ...input })
     await shoppingStore(view.trip.id).sync()
     return done
-  }
-  const act = (kind: 'tick' | 'skip' | 'clear') => {
-    onAct(item, kind)
-    onClose()
   }
 
   if (mode === 'swap') return <Swap item={item} tripId={view.trip.id} onClose={onClose} />
@@ -63,21 +57,19 @@ function Details({ item, view, isOnline, onClose, onAct }: Props & { item: ListI
       )}
       {isOnline && mode === 'view' && (
         <div className="flex flex-col gap-2.5">
-          {isCounted && <StepperRow label={countLabel(item.unit)} value={item.amount ?? 1} min={1} onChange={(amount) => void change({ amount, ...(item.quotedCents !== null && { quotedCents: Math.round((item.quotedCents * amount) / (item.amount ?? 1)), priceSource: item.priceSource }) })} />}
-          <StepperRow label="Dinners it covers" value={item.covers} onChange={(covers) => void change({ covers })} />
+          {isCounted && <StepperRow label={countLabel(item.unit)} value={item.amount ?? 1} min={1} onChange={(amount) => change({ amount, ...(item.quotedCents !== null && { quotedCents: Math.round((item.quotedCents * amount) / (item.amount ?? 1)), priceSource: item.priceSource }) })} />}
+          <StepperRow label="Dinners it covers" value={item.covers} onChange={(covers) => change({ covers })} />
         </div>
       )}
       {mode === 'edit' ? (
         <EditForm item={item} view={view} isBusy={update.isBusy} onSave={async (input) => (await change(input)) && onClose()} />
       ) : (
         <>
-          {status === 'todo' ? <Button onClick={() => act('tick')}>Mark purchased</Button> : <Button look="outline" onClick={() => act('clear')}>Put back</Button>}
           <div className="grid grid-cols-2 gap-2.5">
-            <Button look="outline" icon={ArrowLeftRight} disabled={!isOnline} onClick={() => setMode('swap')}>Swap item</Button>
-            <Button look="outline" onClick={() => act('skip')} disabled={status === 'skipped'}>Skip</Button>
+            <Button look="outline" icon={ArrowLeftRight} disabled={!isOnline} onClick={() => setMode('swap')}>Swap</Button>
+            <Button look="outline" icon={Pencil} disabled={!isOnline} onClick={() => setMode('edit')}>Edit</Button>
           </div>
-          <Button look="outline" icon={Pencil} disabled={!isOnline} onClick={() => setMode('edit')}>Edit details</Button>
-          {!isOnline && <p className="text-center text-sm text-muted-foreground">Editing needs a signal. Ticking and adding work without one.</p>}
+          {!isOnline && <p className="text-center text-sm text-muted-foreground">Editing needs a signal. Ticking, skipping and adding work without one.</p>}
         </>
       )}
     </>

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { statusOf } from '../domain'
+import { listChangesOf, statusOf } from '../domain'
 import { read } from '../index'
 import { MINUTE, NOON, testHousehold } from './household.testing'
 
@@ -284,14 +284,18 @@ describe('making the list from the dinners', () => {
     expect(names()).toEqual(['Beef'])
   })
 
-  it('says what is missing after a dinner is planned later', () => {
+  it('offers what a later dinner needs, and only that when told to', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
     home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Pasta', [{ food: 'Spaghetti', amount: 250, unit: 'g' }]) })
-    const [check] = home.shopping(tripId).checks
-    expect(check).toMatchObject({ kind: 'missing', title: 'Spaghetti missing', dinner: 'Pasta' })
-    home.run(home.alex, 'addMissing', { tripId, foods: check!.foods! })
-    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Spaghetti'])
+    const changes = () => listChangesOf(home.shopping(tripId))
+    expect(changes()).toMatchObject({ add: ['Spaghetti'], change: [], remove: [] })
+    for (const key of changes()!.keys) home.run(home.alex, 'answerCheck', { tripId, key, answer: 'ignore' })
+    expect(changes()).toBeNull()
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
+    expect(changes()).toMatchObject({ add: ['Beef'] })
+    home.run(home.alex, 'remakeList', { tripId, foods: changes()!.foods })
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Beef'])
   })
 
   it('asks about a staple and buys it only after "no"', () => {
@@ -304,5 +308,42 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'answerCheck', { tripId, key: ask!.key, answer: 'no' })
     expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Olive oil'])
     expect(home.shopping(tripId).checks).toEqual([])
+  })
+})
+
+describe('a lower price at another store', () => {
+  const withPrices = (...there: { cents: number; count?: number; boughtOn: string }[]) => {
+    const home = testHousehold()
+    home.confirm(home.addReceipt({ store: 'Corner Market', boughtOn: '2026-12-05', lines: [{ name: 'Mushrooms', cents: 399 }] }))
+    for (const { boughtOn, ...line } of there) home.confirm(home.addReceipt({ store: 'Green Grocer', boughtOn, lines: [{ name: 'Mushrooms', ...line }] }))
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Mushrooms', { amount: 2 })
+    const corner = home.db.select().from(schema.store).where(eq(schema.store.name, 'Corner Market')).get()!
+    home.run(home.alex, 'updateItem', { itemId, storeId: corner.id, quotedCents: 798 })
+    return home.shopping(tripId).items[0]!.cheaper
+  }
+
+  it('compares the price of one', () => {
+    expect(withPrices({ cents: 598, count: 2, boughtOn: '2026-12-02' })).toMatchObject({ store: 'Green Grocer', cents: 299, boughtOn: '2026-12-02' })
+  })
+
+  it('goes by that store’s latest price', () => {
+    expect(withPrices({ cents: 199, boughtOn: '2026-11-01' }, { cents: 499, boughtOn: '2026-12-02' })).toBeNull()
+  })
+})
+
+describe('food to use soon', () => {
+  it('is fresh again once more is bought, until that is taken back', () => {
+    const home = testHousehold()
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Tomatoes' }).value
+    home.run(home.alex, 'updatePantryItem', { pantryItemId, isUseSoon: true })
+    const isUseSoon = () => read(home.db, home.alex, 'pantry', {}, home.now).items[0]!.isUseSoon
+    home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 2 })
+    expect(isUseSoon()).toBe(true)
+    const itemId = home.addItem(home.addTrip(), 'Tomatoes')
+    const { id } = home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(isUseSoon()).toBe(false)
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(isUseSoon()).toBe(true)
   })
 })

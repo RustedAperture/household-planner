@@ -1,18 +1,17 @@
 'use client'
 
-import { byDepartment, checksFor, formatAmount, formatMoney, longDate, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
-import { Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, Plus, TriangleAlert, Utensils, X } from 'lucide-react'
+import { byDepartment, byStore, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
+import { Ban, Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, Plus, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { fetchRead, useChange } from '@/client/api'
 import { followTrip } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
 import { shoppingStore, type ShoppingState, type ShoppingStore } from '@/client/shopping-store'
 import { toast } from '@/client/toast'
-import { Avatar, Empty, Screen, Top, Waiting } from '@/components/parts'
+import { Avatar, Empty, PAGE, Screen, Top, Waiting } from '@/components/parts'
+import { SwipeRow } from '@/components/swipe-row'
 import { Bar, Button, CheckBox, cn, IconButton } from '@/components/ui'
 import { ItemSheet } from './shopping-item'
-
-const ANY_STORE = 'any'
 
 export function ShoppingList() {
   const { get } = useRoute()
@@ -37,7 +36,7 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
       <Screen>
         <Top title="Shopping list" parent="/trips" />
         {why ? <Waiting error={new Error(why)} onRetry={() => void store.sync()} /> : <div aria-busy />}
-        {state.connection === 'signed-out' && <div className="px-5"><Button className="w-full" href={`/sign-in?next=${encodeURIComponent(`/trip?id=${tripId}`)}`}>Sign in</Button></div>}
+        {state.connection === 'signed-out' && <div className={cn(PAGE, 'px-5')}><Button className="w-full" href={`/sign-in?next=${encodeURIComponent(`/trip?id=${tripId}`)}`}>Sign in</Button></div>}
       </Screen>
     )
   }
@@ -53,12 +52,21 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const connection = useSteady(state.connection, touchedAt)
   const refused = useSteady(state.refused, touchedAt)
   const checks = useSteady(useMemo(() => (isOnline && view.trip.doneAt === null ? checksFor(view) : []), [view, isOnline]), touchedAt)
-  const [pickedStore, setPickedStore] = useState<string>()
+  const changes = useSteady(useMemo(() => (isOnline && view.trip.doneAt === null ? listChangesOf(view) : null), [view, isOnline]), touchedAt)
   const waiting = useSteady(useMemo(() => new Set(state.waiting.flatMap((c) => ('itemId' in c.input ? [c.input.itemId] : 'hint' in c && c.hint ? [c.hint.itemId] : []))), [state.waiting]), touchedAt)
 
-  const stores = [...view.stores.filter((s) => items.some((i) => i.storeId === s.id)), ...(items.some((i) => !i.storeId) ? [{ id: ANY_STORE, name: 'Any store' }] : [])]
-  const at = stores.find((s) => s.id === pickedStore) ?? stores[0]
-  const here = items.filter((i) => (i.storeId ?? ANY_STORE) === at?.id)
+  const departments = byDepartment(items)
+  const [pickedDepartment, setPickedDepartment] = useState(() => lastDepartment.get(view.trip.id))
+  const at = departments.find((d) => d.department === pickedDepartment) ?? departments[0]
+  // Kept even when nobody picked it, or an item added to an earlier department would change what is on screen.
+  useEffect(() => {
+    if (!at) return
+    lastDepartment.set(view.trip.id, at.department)
+    setPickedDepartment(at.department)
+  }, [at?.department, view.trip.id])
+  const isSkipped = (i: ListItem) => statusOf(i.marks) === 'skipped'
+  const here = at?.items.filter((i) => !isSkipped(i)) ?? []
+  const skipped = at?.items.filter(isSkipped) ?? []
   const opened = openItemId ? view.items.find((i) => i.id === openItemId) : undefined
 
   const act = async (item: ListItem, kind: 'tick' | 'skip' | 'clear') => {
@@ -69,42 +77,55 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const closeItem = () => (history.state?.plannerDepth ? history.back() : go(`/trip?id=${view.trip.id}`, { isReplacing: true }))
 
   return (
-    <Screen>
+    <Screen isWide>
       <ConnectionBanner connection={connection} count={state.waiting.length} tripId={view.trip.id} />
       <Top title={longDate(view.trip.shopOn)} parent="/trips" right={<People view={view} isOnline={isOnline} />} />
-      <Money view={view} />
-      {refused.length > 0 && <Refused store={store} refused={refused} />}
-      {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
-      <div onPointerDown={onTouch}>
-        {stores.length > 0 && (
-          <div role="group" aria-label="Store" className="no-bar flex gap-2 overflow-x-auto px-5 pb-1">
-            {stores.map((s) => {
-              const all = items.filter((i) => (i.storeId ?? ANY_STORE) === s.id)
-              const done = all.filter((i) => statusOf(i.marks) !== 'todo').length
-              const isPicked = s.id === at?.id
-              return (
-                <button key={s.id} type="button" aria-pressed={isPicked} aria-label={`${s.name}, ${done} of ${all.length} done`} onClick={() => setPickedStore(s.id)} className={cn('flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border px-3.5 text-[15px] font-medium', isPicked ? 'border-foreground bg-foreground text-background' : 'bg-card')}>
-                  {s.name}
-                  {done === all.length && !isPicked ? <CheckIcon aria-hidden size={15} strokeWidth={3} /> : <span className="font-normal opacity-80">{done}/{all.length}</span>}
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <main className="flex flex-col gap-3 px-5 pt-4 pb-6">
-          {items.length === 0 && <Empty>Nothing on the list yet.</Empty>}
-          {byDepartment(here).map(({ department, items: list }) => (
-            <Department key={`${at?.id}:${department}`} name={department} items={list}>
-              {list.map((item) => <ItemRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} />)}
-            </Department>
-          ))}
-        </main>
+      {/* On a phone the two columns melt into one, with what needs an answer above the departments. */}
+      <div className={cn(PAGE, 'flex flex-col gap-4 px-5 pb-6 wide:grid wide:grid-cols-[17rem_1fr] wide:items-start wide:gap-6')}>
+        <div className="contents wide:sticky wide:top-4 wide:flex wide:flex-col wide:gap-4">
+          <Money view={view} />
+          {at && (
+            <div role="group" aria-label="Department" data-slides className="no-bar order-3 -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-col wide:px-0" onPointerDown={onTouch}>
+              {departments.map(({ department, items: all }) => {
+                const left = all.filter((i) => statusOf(i.marks) === 'todo').length
+                const isPicked = department === at.department
+                return (
+                  <button key={department} type="button" aria-pressed={isPicked} aria-label={`${department}, ${left} left`} onClick={() => setPickedDepartment(department)} className={cn('flex h-13 shrink-0 items-center gap-2.5 rounded-xl border px-4 font-semibold', isPicked ? 'border-primary bg-primary text-white' : 'border-input bg-card')}>
+                    <span className="flex-1 text-left">{department}</span>
+                    {left === 0 ? <CheckIcon aria-hidden size={18} strokeWidth={3} /> : <span className={cn('money font-medium', !isPicked && 'text-muted-foreground')}>{left}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+        <div className="contents wide:flex wide:min-w-0 wide:flex-col wide:gap-4">
+          {changes && <ListChanges changes={changes} tripId={view.trip.id} />}
+          {refused.length > 0 && <Refused store={store} refused={refused} />}
+          {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
+          <main className="order-4 flex flex-col gap-4" onPointerDown={onTouch}>
+            {items.length === 0 && <Empty>Nothing on the list yet.</Empty>}
+            {byStore(here, view.stores).map((s) => (
+              <StoreGroup key={`${at!.department}:${s.id}`} name={s.name} items={s.items}>
+                {s.items.map((item) => <ItemRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} />)}
+              </StoreGroup>
+            ))}
+            {skipped.length > 0 && (
+              <Fold title="Skipped" count={skipped.length}>
+                {skipped.map((item) => <SkippedRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onPutBack={() => void act(item, 'clear')} />)}
+              </Fold>
+            )}
+          </main>
+        </div>
       </div>
-      <AddBar store={store} storeId={at && at.id !== ANY_STORE ? at.id : null} />
-      <ItemSheet item={opened} view={view} isOnline={isOnline} onClose={closeItem} onAct={act} />
+      <AddBar store={store} />
+      <ItemSheet item={opened} view={view} isOnline={isOnline} onClose={closeItem} />
     </Screen>
   )
 }
+
+/** Where each list was left, so coming back from a dinner opens the same department. */
+const lastDepartment = new Map<string, string>()
 
 const QUIET_MS = 1_500
 
@@ -213,11 +234,11 @@ function Money({ view }: { view: ShoppingSnapshot }) {
   const whole = Math.max(budgetCents ?? 0, listCents) || 1
   const isOver = budgetCents !== null && listCents > budgetCents
   return (
-    <div className="mx-5 mb-4 flex flex-col gap-2.5 rounded-[14px] bg-primary-soft px-4 pt-3.5 pb-4">
-      <div className="flex items-baseline gap-[7px]">
+    <div className="flex flex-col gap-2.5 rounded-[14px] bg-primary-soft px-4 pt-3.5 pb-4">
+      <div className="flex items-baseline gap-x-[7px] wide:flex-wrap">
         <span className="money text-[26px] font-semibold tracking-[-0.02em]">{formatMoney(listCents)}</span>
         <span className="flex-1 text-primary-on-soft">{budgetCents !== null && `of ${formatMoney(budgetCents).replace('.00', '')}`}</span>
-        <span className="money text-[15px] font-medium">{formatMoney(cartCents)} in cart</span>
+        <span className="money text-[15px] font-medium wide:w-full">{formatMoney(cartCents)} in cart</span>
       </div>
       <Bar parts={[{ share: cartCents / whole, tone: isOver ? 'over' : 'fill' }, { share: (listCents - cartCents) / whole, tone: 'light' }]} />
     </div>
@@ -227,29 +248,29 @@ function Money({ view }: { view: ShoppingSnapshot }) {
 function Fold({ title, count, icon, isWarning, children }: { title: string; count?: ReactNode; icon?: ReactNode; isWarning?: boolean; children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(true)
   return (
-    <section aria-label={title} className={cn(isWarning && 'mx-5 mb-4 overflow-hidden rounded-[14px] border border-warning-border')}>
-      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className={cn('flex h-12 w-full items-center gap-2 text-left', isWarning ? 'bg-warning px-4 text-warning-foreground' : 'rounded-[10px] bg-muted px-3')}>
+    <section aria-label={title} className={cn('overflow-hidden rounded-[14px] border bg-card', isWarning && 'order-2 border-warning-border')}>
+      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className={cn('flex h-12 w-full items-center gap-2 px-4 text-left', isWarning ? 'bg-warning text-warning-foreground' : 'bg-muted')}>
         {isWarning && icon}
         <span className="flex-1 font-semibold">{title}</span>
         {!isWarning && icon}
-        {(isWarning || !isOpen) && <span className={cn('text-[15px]', isWarning ? 'font-semibold' : 'font-medium text-muted-foreground')}>{count}</span>}
+        <span className={cn('text-[15px]', isWarning ? 'font-semibold' : 'font-medium text-muted-foreground')}>{count}</span>
         <ChevronDown aria-hidden size={18} className={cn(isOpen && 'rotate-180', !isWarning && 'text-muted-foreground')} />
       </button>
-      {isOpen && <div className={cn('divide-y', isWarning ? 'px-4' : 'pt-0.5')}>{children}</div>}
+      {isOpen && <div className={cn('divide-y', isWarning && 'px-4')}>{children}</div>}
     </section>
   )
 }
 
-function Department({ name, items, children }: { name: string; items: ListItem[]; children: ReactNode }) {
+function StoreGroup({ name, items, children }: { name: string; items: ListItem[]; children: ReactNode }) {
   const left = items.filter((i) => statusOf(i.marks) === 'todo').length
-  return <Fold title={name} count={items.length} icon={left === 0 ? <CheckIcon aria-label="All done" size={16} strokeWidth={3} className="text-link" /> : undefined}>{children}</Fold>
+  return <Fold title={name} count={left || undefined} icon={left === 0 ? <CheckIcon aria-label="All done" size={16} strokeWidth={3} className="text-link" /> : undefined}>{children}</Fold>
 }
 
-export function ForDinners({ names, isQuiet }: { names: string[]; isQuiet?: boolean }) {
+export function ForDinners({ names }: { names: string[] }) {
   if (names.length === 0) return null
   return (
-    <span className={cn('flex items-center gap-[5px] text-sm font-medium', isQuiet ? 'text-muted-foreground' : 'text-link')}>
-      <Utensils aria-hidden size={14} className="shrink-0" />
+    <span className="flex gap-[5px] text-sm text-muted-foreground">
+      <Utensils aria-hidden size={14} className="mt-[3px] shrink-0" />
       {names.length <= 2 ? names.join(', ') : `${names[0]} + ${names.length - 1} more`}
     </span>
   )
@@ -262,44 +283,97 @@ export function shortAmount(item: ListItem): string {
   return /^\d+$/.test(text) ? `×${text}` : text
 }
 
-function ItemRow({ item, view, isWaiting, onAct }: { item: ListItem; view: ShoppingSnapshot; isWaiting: boolean; onAct: (item: ListItem, kind: 'tick' | 'skip' | 'clear') => void }) {
-  const status = statusOf(item.marks)
+interface RowProps {
+  item: ListItem
+  view: ShoppingSnapshot
+  isWaiting: boolean
+}
+
+/** Who bought or skipped it, and whether this phone still has to send that. */
+function RowMarks({ item, view, isWaiting }: RowProps) {
   const mark = statusMark(item.marks)
   const person = mark && view.people.find((p) => p.userId === mark.userId)
-  const who = person && <Avatar name={person.userId === view.me.userId ? 'You' : person.name} letter={person.name} position={person.position} isSmall />
-  const waiting = isWaiting && <CloudOff role="img" aria-label="Waiting to sync" size={17} className="shrink-0 text-star-line" />
-  const dinners = <ForDinners names={[...new Set(item.dinners.map((d) => d.name))]} isQuiet={status !== 'todo'} />
-
-  if (status === 'skipped') {
-    return (
-      <div className="flex min-h-[54px] items-center gap-3 py-[5px] pl-1">
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-[7px] text-muted-foreground">{item.name}{who}{waiting}</span>
-          {dinners}
-        </span>
-        <Button look="outline" size="small" onClick={() => onAct(item, 'clear')}>Put back</Button>
-      </div>
-    )
-  }
-  const isPurchased = status === 'purchased'
   return (
-    <div className="flex min-h-[54px] items-center gap-2 py-[5px]">
-      <CheckBox label={item.name} isOn={isPurchased} onChange={() => onAct(item, isPurchased ? 'clear' : 'tick')} />
-      <Link href={`/trip?id=${view.trip.id}&item=${item.id}`} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-inherit no-underline">
-        <span className="flex min-w-0 flex-1 flex-col gap-px">
-          <span className="flex flex-wrap items-center gap-x-[7px]">
-            <span className={cn(isPurchased ? 'text-muted-foreground line-through' : 'font-medium')}>{item.name}</span>
-            {shortAmount(item) && <span className="text-sm text-muted-foreground">{shortAmount(item)}</span>}
-            {item.isOptional && <span className="text-sm text-muted-foreground">optional</span>}
-            {who}
-            {waiting}
-          </span>
-          {dinners}
-        </span>
-        <span className={cn('money text-[15px] font-medium', isPurchased && 'text-muted-foreground')}>{item.quotedCents === null ? <span aria-label="No price">–</span> : formatMoney(item.quotedCents)}</span>
-        <ChevronRight aria-hidden size={20} className="shrink-0 text-muted-foreground" />
-      </Link>
+    <>
+      {person && <Avatar name={person.userId === view.me.userId ? 'You' : person.name} letter={person.name} position={person.position} isSmall />}
+      {isWaiting && <CloudOff role="img" aria-label="Waiting to sync" size={17} className="shrink-0 text-star-line" />}
+    </>
+  )
+}
+
+const dinnersOf = (item: ListItem) => [...new Set(item.dinners.map((d) => d.name))]
+
+function SkippedRow({ onPutBack, ...row }: RowProps & { onPutBack: () => void }) {
+  return (
+    <div className="flex min-h-[58px] items-center gap-3 px-4 py-[5px]">
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-[7px] text-muted-foreground">{row.item.name}<RowMarks {...row} /></span>
+        <ForDinners names={dinnersOf(row.item)} />
+      </span>
+      <Button look="outline" size="small" onClick={onPutBack} aria-label={`Put back ${row.item.name}`}>Put back</Button>
     </div>
+  )
+}
+
+function ItemRow({ onAct, ...row }: RowProps & { onAct: (item: ListItem, kind: 'tick' | 'skip' | 'clear') => void }) {
+  const { item, view } = row
+  const isPurchased = statusOf(item.marks) === 'purchased'
+  const amount = shortAmount(item)
+  return (
+    <SwipeRow
+      right={{ label: isPurchased ? 'Put back' : 'Purchased', icon: isPurchased ? Undo2 : CheckIcon, className: 'bg-primary text-white', run: () => onAct(item, isPurchased ? 'clear' : 'tick') }}
+      left={{ label: 'Skip', icon: Ban, className: 'bg-foreground text-background', run: () => onAct(item, 'skip') }}
+    >
+      <div className="flex min-h-[58px] items-center gap-2 py-[5px]">
+        <CheckBox label={item.name} isOn={isPurchased} onChange={() => onAct(item, isPurchased ? 'clear' : 'tick')} />
+        <Link href={`/trip?id=${view.trip.id}&item=${item.id}`} draggable={false} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-inherit no-underline">
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="flex flex-wrap items-center gap-x-[7px]">
+              <span className={cn(isPurchased ? 'text-muted-foreground line-through' : 'font-medium')}>{item.name}</span>
+              {amount && <span className={cn('font-semibold', isPurchased ? 'text-muted-foreground' : 'text-link')}>{amount}</span>}
+              {item.isOptional && <span className="text-sm text-muted-foreground">optional</span>}
+              <RowMarks {...row} />
+            </span>
+            <ForDinners names={dinnersOf(item)} />
+            {item.cheaper && !isPurchased && <span className="mt-0.5 self-start rounded-md bg-warning px-1.5 py-px text-sm font-medium text-warning-foreground">{cheaperText(item.cheaper)}</span>}
+          </span>
+          <span className={cn('money text-[15px] font-medium', isPurchased && 'text-muted-foreground')}>{item.quotedCents === null ? <span aria-label="No price">–</span> : formatMoney(item.quotedCents)}</span>
+          <ChevronRight aria-hidden size={20} className="shrink-0 text-muted-foreground" />
+        </Link>
+        {/* A mouse cannot swipe. */}
+        <IconButton icon={Ban} label={`Skip ${item.name}`} className="-mr-3 hidden text-muted-foreground pointer-fine:flex" onClick={() => onAct(item, 'skip')} />
+      </div>
+    </SwipeRow>
+  )
+}
+
+const cheaperText = ({ cents, quantity, store, boughtOn }: NonNullable<ListItem['cheaper']>) => `${formatMoney(cents)}${quantity && ` for ${quantity}`} at ${store}, ${monthDay(boughtOn)}`
+
+const listed = (names: string[]) => names.map((n) => n.toLowerCase()).join(', ')
+
+/** Nothing on the list changes by itself, because someone may be in the store with it. */
+function ListChanges({ changes, tripId }: { changes: NonNullable<ReturnType<typeof listChangesOf>>; tripId: string }) {
+  const remake = useChange('remakeList')
+  const answer = useChange('answerCheck')
+  const isBusy = remake.isBusy || answer.isBusy
+  const lines = ([['Add', changes.add], ['Change', changes.change], ['Remove', changes.remove]] as const).filter(([, names]) => names.length > 0)
+  return (
+    <section aria-label="Dinners changed" className="order-2 flex flex-col gap-3 rounded-[14px] border border-warning-border bg-card p-4">
+      <div>
+        <h2 className="font-semibold">Dinners changed</h2>
+        {lines.map(([what, names]) => <p key={what} className="text-[15px] text-muted-foreground">{what} {listed(names)}</p>)}
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Button look="outline" size="small" disabled={isBusy} onClick={async () => {
+          for (const key of changes.keys) if (!(await answer.run({ tripId, key, answer: 'ignore' }))) break
+          await shoppingStore(tripId).sync()
+        }}>Not now</Button>
+        <Button size="small" disabled={isBusy} onClick={async () => {
+          await remake.run({ tripId, foods: changes.foods })
+          await shoppingStore(tripId).sync()
+        }}>Update list</Button>
+      </div>
+    </section>
   )
 }
 
@@ -327,19 +401,15 @@ function Checks({ checks, tripId }: { checks: Check[]; tripId: string }) {
 function CheckRow({ check, tripId }: { check: Check; tripId: string }) {
   const answer = useChange('answerCheck')
   const merge = useChange('mergeItems')
-  const addMissing = useChange('addMissing')
-  const remove = useChange('removeItem')
-  const isBusy = answer.isBusy || merge.isBusy || addMissing.isBusy || remove.isBusy
+  const isBusy = answer.isBusy || merge.isBusy
   const reply = (value: 'ignore' | 'yes' | 'no') => void answer.run({ tripId, key: check.key, answer: value }).then(() => shoppingStore(tripId).sync())
   const then = (done: Promise<unknown>) => void done.then(() => shoppingStore(tripId).sync())
   const button = (label: string, run: () => void) => <Button look="outline" size="small" disabled={isBusy} onClick={run} aria-label={`${label}: ${check.title}`}>{label}</Button>
 
-  const actions: Record<Check['kind'], () => ReactNode> = {
+  const actions: Partial<Record<Check['kind'], () => ReactNode>> = {
     duplicate: () => check.kind === 'duplicate' && button('Merge', () => then(merge.run({ itemId: check.itemId, otherId: check.otherId }))),
-    missing: () => check.kind === 'missing' && button('Add', () => then(addMissing.run({ tripId, foods: check.foods! }))),
     ask: () => <>{button('Yes', () => reply('yes'))}{button('No', () => reply('no'))}</>,
     'not-on-receipt': () => <>{button('Bought', () => reply('yes'))}{button('Not bought', () => reply('no'))}</>,
-    'not-needed': () => check.kind === 'not-needed' && button('Remove', () => then(remove.run({ itemId: check.itemId! }))),
     'no-price': () => check.kind === 'no-price' && button('Add price', () => go(`/trip?id=${tripId}&item=${check.itemId}`)),
   }
   const isQuestion = check.kind === 'ask' || check.kind === 'not-on-receipt'
@@ -349,26 +419,32 @@ function CheckRow({ check, tripId }: { check: Check; tripId: string }) {
         <span className="font-medium">{check.title}</span>
         {'dinner' in check && check.dinner && <ForDinners names={[check.dinner]} />}
       </span>
-      {actions[check.kind]()}
+      {actions[check.kind]?.()}
       {!isQuestion && <IconButton icon={X} label={`Ignore: ${check.title}`} disabled={isBusy} className="-mr-3 -ml-2 text-muted-foreground" onClick={() => reply('ignore')} />}
     </div>
   )
 }
 
-function AddBar({ store, storeId }: { store: ShoppingStore; storeId: string | null }) {
+function AddBar({ store }: { store: ShoppingStore }) {
   const [name, setName] = useState('')
   return (
     <form
-      className="sticky bottom-0 z-10 mt-auto flex gap-2 border-t bg-background px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)]"
-      onSubmit={(event) => {
+      className="sticky bottom-0 z-10 mt-auto border-t bg-card pt-3 pb-[calc(env(safe-area-inset-bottom)+14px)]"
+      onSubmit={async (event) => {
         event.preventDefault()
-        if (!name.trim()) return
-        void store.add({ name: name.trim(), storeId })
+        const typed = name.trim()
+        if (!typed) return
         setName('')
+        const itemId = await store.add({ name: typed, storeId: null })
+        // It may belong to a department that is not open now.
+        const department = store.getState().view?.items.find((i) => i.id === itemId)?.department
+        if (department) toast(`${typed} added to ${department}`)
       }}
     >
+      <div className={cn(PAGE, 'flex gap-2 px-5')}>
       <input aria-label="Add an item" placeholder="Add an item" value={name} onChange={(e) => setName(e.target.value)} enterKeyHint="done" autoComplete="off" maxLength={120} className="h-12 min-w-0 flex-1 rounded-[10px] border border-input bg-card px-3.5 text-base" />
       <Button type="submit" size="icon" icon={Plus} aria-label="Add item" />
+      </div>
     </form>
   )
 }

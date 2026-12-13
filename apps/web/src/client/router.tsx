@@ -11,11 +11,21 @@ export function useRoute() {
 
 const depth = (): number => (history.state as { plannerDepth?: number } | null)?.plannerDepth ?? 0
 
+const places = new Map<number, number>()
+/** How far down this page was scrolled before, and a way to remember it, so Back returns to the same spot. */
+export function pagePlace() {
+  const at = depth()
+  return { top: places.get(at) ?? 0, keep: (top: number) => void places.set(at, top) }
+}
+
 /** Screens change without asking the server, so moving around works the same with no signal. */
 export function go(href: string, options: { isReplacing?: boolean } = {}) {
-  if (options.isReplacing) history.replaceState({ plannerDepth: depth() }, '', href)
-  else history.pushState({ plannerDepth: depth() + 1 }, '', href)
-  if (!href.startsWith('?')) window.scrollTo(0, 0)
+  const next = depth() + (options.isReplacing ? 0 : 1)
+  if (!href.startsWith('?')) {
+    for (const at of [...places.keys()]) if (at >= next) places.delete(at)
+  }
+  if (options.isReplacing) history.replaceState({ plannerDepth: next }, '', href)
+  else history.pushState({ plannerDepth: next }, '', href)
 }
 
 /** Goes back if the person came from inside the app, and to the parent screen if they opened a link. */

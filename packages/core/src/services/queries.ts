@@ -28,7 +28,7 @@ import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
-import { batchMovement, findByFood, foodCategories, isInStock, pantryItems, sauceFoods } from './stock'
+import { batchMovement, coversOf, findByFood, foodCategories, isInStock, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
@@ -140,15 +140,16 @@ export const queries = {
   }),
 
   home: query({
-    /** Which 14 days to show: 0 holds today, -1 and 1 are the ones before and after. */
-    input: z.object({ page: z.coerce.number().int().min(-60).max(60).default(0) }),
-    run(db, { householdId }, { page }, now) {
+    /** Which 14 days to show: 0 holds today, -1 and 1 are the ones before and after. A day shows the ones that hold it. */
+    input: z.object({ page: z.coerce.number().int().min(-60).max(60).default(0), day: day.optional() }),
+    run(db, { householdId }, input, now) {
       const home = householdOf(db, householdId)
       const today = dayIn(home.timeZone, now)
       const trips = tripsOf(db, householdId)
       const last = trips.find((t) => t.shopOn <= today)
       // The 14 days start on shopping day. With no trip for a while, they still always hold today.
       const start = last ? addDays(last.shopOn, Math.floor(daysBetween(last.shopOn, today) / PLAN_DAYS) * PLAN_DAYS) : today
+      const page = input.day ? Math.floor(daysBetween(start, input.day) / PLAN_DAYS) : input.page
       const first = addDays(start, page * PLAN_DAYS)
       const end = addDays(first, PLAN_DAYS - 1)
       const rated = ratings(db, householdId)
@@ -158,6 +159,7 @@ export const queries = {
       const period = loadPeriods(db, householdId).containing(today)
       return {
         today,
+        page,
         range: dayRange(first, end),
         gymDays: home.gymDays,
         days: daysFrom(first, PLAN_DAYS).map((d) => {
@@ -317,7 +319,6 @@ export const queries = {
         isEasy: found.dinner.type === 'Easy',
         isCooked: planned.cookedAt !== null,
         rating: planned.rating,
-        isMakeAgain: planned.isMakeAgain,
         note: planned.note,
         photoId: planned.photoId,
         left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })),
@@ -346,8 +347,7 @@ export const queries = {
             trackBy: i.trackBy,
             dinnersLeft: i.dinnersLeft ?? 0,
             level: i.level ?? 'in',
-            bestBefore: i.bestBefore,
-            isUseSoon: i.bestBefore !== null && daysBetween(today, i.bestBefore) <= 5,
+            isUseSoon: i.isUseSoon,
             note: i.note,
             usedBy: dinners
               .filter((p) => foods.get(p)!.some((food) => i.foodKeys.includes(food)))
@@ -382,7 +382,7 @@ export const queries = {
     input: z.object({ first: day, last: day }),
     run(db, { householdId }, { first, last }) {
       const planned = first <= last ? plannedBetween(db, householdId, first, last) : []
-      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', isEatingOut: !d })) }
+      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, isCooked: p.cookedAt !== null, isEatingOut: !d })) }
     },
   }),
 
@@ -454,7 +454,7 @@ export const queries = {
           const item = l.tripItemId ? byId.get(l.tripItemId) : undefined
           return {
             id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
-            cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: l.covers, splitPeriods: l.splitPeriods, totalCents: l.cost.totalCents,
+            cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: item ? coversOf(item, [l]) : (l.covers ?? Math.max(1, Math.round(l.count))), splitPeriods: l.splitPeriods, totalCents: l.cost.totalCents,
             item: item ? { id: item.id, name: item.name, quotedCents: item.quotedCents, storeId: item.storeId, store: item.storeId ? stores.get(item.storeId)! : null, text: formatAmount(item) } : null,
           }
         }),

@@ -61,7 +61,7 @@ test('a name is remembered for the store once a person says yes', async ({ app, 
   const receiptId = draft(app, [line])
   const { page } = await app.phone(browser, 'alex')
   await page.goto(`/receipt?id=${receiptId}`)
-  await button(page, 'Change').click()
+  await button(page, 'No').click()
   await page.getByLabel('What is it?').fill('Barbecue chicken')
   await button(page, 'Save').click()
   await expect(button(page, /Barbecue chicken/)).toBeVisible()
@@ -110,7 +110,7 @@ test('a bulk cost is split over pay periods and the summary explains the trip', 
 
   await page.goto(`/summary?trip=${tripId}`)
   await expect(page.getByRole('heading', { name: 'Which 2 potato chips were extra?' })).toBeVisible()
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/summary-full.png`, fullPage: true })
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/summary-full.png` })
   const picks = page.getByRole('checkbox')
   await expect(picks).toHaveCount(4)
   const wasExtra = demo.read('tripSummary', { tripId }).choices[0]!.lines.map((l) => l.extraCount)

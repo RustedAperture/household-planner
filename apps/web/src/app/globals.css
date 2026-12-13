@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:is(.dark *));
+/* Room for two columns, such as an open folding phone. */
+@custom-variant wide (@media (min-width: 800px));
+/* Room for the menu beside the page. */
+@custom-variant desk (@media (min-width: 1100px));
 
 @theme inline {
   --font-sans: var(--font-geist-sans), 'Helvetica Neue', Arial, sans-serif;
@@ -50,10 +54,18 @@
   }
   :root {
     color-scheme: light;
+    --keyboard: 0px;
+    --visible: 100dvh;
+    --side: 0px;
     -webkit-tap-highlight-color: transparent;
   }
   :root.dark {
     color-scheme: dark;
+  }
+  @media (min-width: 1100px) {
+    :root:has([data-side]) {
+      --side: 14rem;
+    }
   }
   body {
     background: var(--background);
@@ -62,7 +74,8 @@
     font-size: 16px;
     line-height: 1.35;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior-y: none;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
   button,
   a,

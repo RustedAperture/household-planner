@@ -7,8 +7,8 @@ import { useChange, useRead } from '@/client/api'
 import { authClient } from '@/client/auth'
 import { back, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Footer, Screen, Top, Waiting } from '@/components/parts'
-import { Button, Confirm, Field, Input, Row, Rows, Section, SwitchRow, TextArea, Words } from '@/components/ui'
+import { Body, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
+import { Button, cn, Confirm, Field, Input, Row, Rows, Section, SwitchRow, TextArea, Words } from '@/components/ui'
 
 type Access = QueryResult<'settings'>['agentAccess']
 
@@ -97,7 +97,7 @@ export function Consent() {
   const can = AREAS.filter(([area]) => settings.data.agentAccess[area])
   return (
     <Screen>
-      <div className="flex flex-col gap-6 px-5 pt-18 pb-6">
+      <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">Let {client.name} help?</h1>
         {client.host && <p className="text-muted-foreground">You go back to {client.host} after this.</p>}
         <Section title="It can see"><p>Your dinners, plan, shopping, pantry, receipts and budget totals.</p></Section>

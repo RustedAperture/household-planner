@@ -109,7 +109,7 @@ async function writeExport() {
   mkdirSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta'))
   writeFileSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta/photo.png'), await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer())
 
-  addPage('Meal Plans', 'Pasta night', { Date: 'December 2, 2026', Recipe: linkTo('Recipes', 'Mushroom pasta'), Cooked: 'Yes', Rating: '5', 'Make again': 'Yes', 'Meal notes': 'Carb. Lovely.' })
+  addPage('Meal Plans', 'Pasta night', { Date: 'December 2, 2026', Recipe: linkTo('Recipes', 'Mushroom pasta'), Cooked: 'Yes', Rating: '5', 'Meal notes': 'Carb. Lovely.' })
   addPage('Meal Plans', 'Sticky wings', { Date: 'December 20, 2026', Recipe: `${linkTo('Recipes', 'Sticky sauce')}, ${linkTo('Recipes', 'Air fryer wings')}`, Cooked: 'No', 'Meal notes': 'Protein.' })
   addPage('Meal Plans', 'Stew', { Date: 'December 21, 2026', Recipe: linkTo('Recipes', 'Bean stew'), Cooked: 'No', 'Meal notes': 'Vegetarian protein. Use the big pot.' })
   addPage('Meal Plans', 'Eating out', { Date: 'December 22, 2026', Cooked: 'No' })
@@ -127,7 +127,7 @@ async function writeExport() {
   addPage('Receipts', 'Gift shop — Dec 12, 2026', { Store: 'Other', 'Purchase date': 'December 12, 2026', 'Total CAD': '25', Notes: 'A present.' })
 
   addPage('Food Inventory', 'Farfalle', { Location: 'Pantry', Quantity: '2 packages', Stock: 'In stock' })
-  addPage('Food Inventory', 'Bok choy', { Location: 'Fridge', Stock: 'In stock', 'Best before': 'December 18, 2026' })
+  addPage('Food Inventory', 'Bok choy', { Location: 'Fridge', Stock: 'In stock' })
   addPage('Food Inventory', 'Butter', { Location: 'Fridge', Stock: 'Low' })
   addPage('Food Inventory', 'Salmon', { Location: 'Freezer', Stock: 'Out' })
 }
@@ -210,8 +210,8 @@ describe('importing from Notion', () => {
   it('leaves the household empty when one record cannot be saved', async () => {
     install()
     await writeExport()
-    addPage('Food Inventory', 'Rice', { 'Best before': 'February 31, 2027', Stock: 'In stock' })
-    await expect(importNow(false)).rejects.toThrow('Rice')
+    addPage('Meal Plans', 'Rice night', { Date: 'February 31, 2027', Recipe: linkTo('Recipes', 'Mushroom pasta') })
+    await expect(importNow(false)).rejects.toThrow('Rice night')
     const db = openApp()
     expect(db.select().from(schema.dinner).all()).toEqual([])
     db.sqlite.close()

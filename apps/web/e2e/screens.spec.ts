@@ -22,13 +22,14 @@ function screensOf(app: App): Record<string, string> {
     sauce: `/dinner?id=${app.read('sauces')[0]!.id}`,
     'new-sauce': '/dinners/new?kind=sauce',
     dinner: `/dinner?planned=${on(1).id}`,
-    steps: `/dinner?planned=${on(1).id}&tab=steps`,
     'edit-dinner': `/dinner/edit?planned=${on(1).id}`,
     rate: `/rate?planned=${on(0).id}`,
     pantry: '/pantry',
     trips: '/trips',
     'new-trip': '/trips/new',
+    'plan-trip': `/trips/plan?first=${trip.firstDinner}&last=${trip.lastDinner}`,
     list: `/trip?id=${trip.id}`,
+    item: `/trip?id=${trip.id}&item=${app.list(trip.id).find((i) => i.dinners.length > 1)!.id}`,
     receipts: '/receipts',
     review: `/receipt?id=${drafts.find((d) => d.store === 'Green Grocer')!.id}`,
     confirmed: `/receipt?id=${confirmed.find((d) => d.store === 'Corner Market')!.id}`,
@@ -50,6 +51,23 @@ function screensOf(app: App): Record<string, string> {
   }
 }
 
+/** Only the frame scrolls, so a picture of the whole page needs a window as tall as what is in it. */
+async function shoot(page: Page, name: string) {
+  if (!SHOTS) return
+  const { width, height } = page.viewportSize()!
+  const full = await page.locator('[data-frame]').evaluate((el) => el.scrollHeight)
+  await page.setViewportSize({ width, height: Math.max(height, full) })
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
+  await page.setViewportSize({ width, height })
+}
+
+/** How much too wide the page is, and how far the window itself scrolls, which must never happen. */
+const tooBig = (page: Page) =>
+  page.locator('[data-frame]').evaluate((frame) => ({
+    wide: Math.max(frame.scrollWidth - frame.clientWidth, document.documentElement.scrollWidth - window.innerWidth),
+    tall: document.documentElement.scrollHeight - window.innerHeight,
+  }))
+
 async function open(page: Page, path: string) {
   await page.goto(path)
   await expect(page.locator('h1')).toBeAttached()
@@ -67,9 +85,9 @@ for (const mode of ['Light', 'Dark'] as const) {
     page.on('console', (m) => m.type() === 'error' && problems.push(`${page.url()}: ${m.text()}`))
     for (const [name, path] of Object.entries(screensOf(demo))) {
       await open(page, path)
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${mode}.png`, fullPage: true })
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-      if (overflow > 0) problems.push(`${name}: ${overflow}px wider than the phone`)
+      await shoot(page, `${name}-${mode}`)
+      const { wide, tall } = await tooBig(page)
+      if (wide > 0 || tall > 0) problems.push(`${name}: ${wide}px too wide, ${tall}px too tall`)
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         // A row half under the bottom bar counts as too small, though it scrolls clear.
         .disableRules(['target-size'])
@@ -80,17 +98,35 @@ for (const mode of ['Light', 'Dark'] as const) {
   })
 }
 
+const SIZES = { 'wide phone': [523, 900], 'open folding phone': [952, 590], desktop: [1440, 900] } as const
+
+for (const [size, [width, height]] of Object.entries(SIZES)) {
+  test(`every screen fits: ${size}`, async ({ demo, browser }) => {
+    test.setTimeout(120_000)
+    const { page } = await demo.phone(browser, 'alex')
+    await page.setViewportSize({ width, height })
+    const problems: string[] = []
+    for (const [name, path] of Object.entries(screensOf(demo))) {
+      await open(page, path)
+      await shoot(page, `${name}-${width}`)
+      const { wide, tall } = await tooBig(page)
+      if (wide > 0 || tall > 0) problems.push(`${name}: ${wide}px too wide, ${tall}px too tall`)
+    }
+    expect(problems).toEqual([])
+  })
+}
+
 test('every theme keeps text readable in light and dark mode', async ({ demo, browser }) => {
   test.setTimeout(240_000)
   const { page } = await demo.phone(browser, 'alex')
   const screens = screensOf(demo)
   const problems: string[] = []
-  for (const theme of Object.keys(THEMES) as (keyof typeof THEMES)[]) {
+  for (const theme of [...Object.keys(THEMES), '#c2185b', '#ffe600', '#101010']) {
     for (const mode of ['Light', 'Dark'] as const) {
       demo.run('setAppearance', { theme, mode })
-      for (const name of ['plan', 'dinner', 'steps', 'items', 'weekly', 'appearance']) {
+      for (const name of ['plan', 'dinner', 'list', 'items', 'weekly', 'appearance']) {
         await open(page, screens[name]!)
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme.startsWith('#') ? 'Own' : theme)
         const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
         for (const v of violations) problems.push(...v.nodes.map((n) => `${theme} ${mode} ${name}: ${n.target.join(' ')} ${n.any[0]?.message ?? ''}`))
       }

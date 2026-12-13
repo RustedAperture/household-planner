@@ -5,6 +5,7 @@ import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { clearEverything, rememberMember, savedMember } from './saved'
 import { go } from './router'
+import { showLook } from './themes'
 import { toast } from './toast'
 
 export const queryClient = new QueryClient({
@@ -70,7 +71,7 @@ export function useSession() {
       const me = await fetchRead('session')
       // Another tab can have cleared this phone while the answer was on its way.
       if (before === null || savedMember() === before) rememberMember(me.memberId)
-      window.plannerLook({ theme: me.theme, mode: me.mode })
+      showLook(me)
       return me
     },
     retry: false,
@@ -136,6 +137,6 @@ export async function sendPhoto(file: File, kind: 'receipt' | 'dinner'): Promise
 
 declare global {
   interface Window {
-    plannerLook: (look: { theme: string; mode: string }) => void
+    plannerLook: (look: { theme: string; mode: string; own?: { light: Record<string, string>; dark: Record<string, string> } }) => void
   }
 }

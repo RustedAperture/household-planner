@@ -1,4 +1,4 @@
-export const DEPARTMENTS = ['Produce', 'Bakery', 'Meat', 'Deli', 'Dairy', 'Frozen', 'Pantry', 'Household', 'Other'] as const
+export const DEPARTMENTS = ['Produce', 'Bakery', 'Meat & Fish', 'Deli', 'Dairy & Eggs', 'Frozen', 'Groceries', 'Household', 'Other'] as const
 export type Department = (typeof DEPARTMENTS)[number]
 
 export const PLACES = ['Fridge', 'Freezer', 'Pantry', 'Other'] as const
@@ -34,11 +34,11 @@ export const isSameFood = (a: string, b: string): boolean => foodKey(a) === food
 
 const DEPARTMENT_WORDS: readonly [Department, readonly string[]][] = [
   ['Frozen', ['frozen', 'ice cream', 'fry', 'waffle', 'pizza']],
-  ['Pantry', ['canned', 'stock', 'broth', 'soup', 'sauce', 'juice', 'oil', 'vinegar', 'pasta', 'spaghetti', 'fettuccine', 'pappardelle', 'penne', 'rice', 'flour', 'sugar', 'honey', 'syrup', 'spice', 'bean', 'chickpea', 'lentil', 'noodle', 'oat', 'panko', 'chip', 'cracker', 'chocolate', 'peanut butter', 'wine', 'salt', 'powder', 'nori', 'mustard', 'mayonnaise', 'ketchup']],
+  ['Groceries', ['canned', 'stock', 'broth', 'soup', 'sauce', 'juice', 'oil', 'vinegar', 'pasta', 'spaghetti', 'fettuccine', 'pappardelle', 'penne', 'rice', 'flour', 'sugar', 'honey', 'syrup', 'spice', 'bean', 'chickpea', 'lentil', 'noodle', 'oat', 'panko', 'chip', 'cracker', 'chocolate', 'peanut butter', 'wine', 'salt', 'powder', 'nori', 'mustard', 'mayonnaise', 'ketchup']],
   ['Household', ['soap', 'detergent', 'paper towel', 'toilet paper', 'foil', 'battery', 'garbage bag', 'litter', 'cat food', 'sponge']],
   ['Deli', ['ham', 'salami', 'prosciutto', 'parmigiano reggiano', 'hummus', 'ravioli', 'tofu']],
-  ['Dairy', ['milk', 'cream', 'yogurt', 'butter', 'cheese', 'cheddar', 'parmesan', 'mozzarella', 'ricotta', 'egg', 'feta']],
-  ['Meat', ['chicken', 'beef', 'pork', 'turkey', 'bacon', 'sausage', 'salmon', 'shrimp', 'fish', 'lamb', 'steak']],
+  ['Dairy & Eggs', ['milk', 'cream', 'yogurt', 'butter', 'cheese', 'cheddar', 'parmesan', 'mozzarella', 'ricotta', 'egg', 'feta']],
+  ['Meat & Fish', ['chicken', 'beef', 'pork', 'turkey', 'bacon', 'sausage', 'salmon', 'shrimp', 'fish', 'lamb', 'steak']],
   ['Bakery', ['bread', 'bagel', 'bun', 'tortilla', 'naan', 'pita', 'roll', 'croissant']],
   ['Produce', ['onion', 'garlic', 'mushroom', 'parsley', 'cilantro', 'basil', 'pepper', 'tomato', 'potato', 'carrot', 'celery', 'lettuce', 'spinach', 'cabbage', 'cucumber', 'eggplant', 'lemon', 'lime', 'apple', 'banana', 'orange', 'grape', 'berry', 'avocado', 'broccoli', 'ginger', 'daikon', 'zucchini', 'squash', 'kale', 'herb']],
 ]
@@ -59,8 +59,8 @@ export function isSameShelf(a: string, b: string): boolean {
 
 export function placeFor(department: Department): Place {
   if (department === 'Frozen') return 'Freezer'
-  if (['Produce', 'Meat', 'Deli', 'Dairy'].includes(department)) return 'Fridge'
-  return ['Pantry', 'Bakery'].includes(department) ? 'Pantry' : 'Other'
+  if (['Produce', 'Meat & Fish', 'Deli', 'Dairy & Eggs'].includes(department)) return 'Fridge'
+  return ['Groceries', 'Bakery'].includes(department) ? 'Pantry' : 'Other'
 }
 
 /** Staples and everyday items are only in stock, low or out. Counting them in dinners would be wrong. */

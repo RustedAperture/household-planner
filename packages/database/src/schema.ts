@@ -313,7 +313,6 @@ export const plannedDinner = sqliteTable(
     /** The household said it was not cooked, so the app does not ask again. */
     isCookedAnswered: bool('is_cooked_answered').notNull().default(false),
     rating: integer('rating'),
-    isMakeAgain: bool('is_make_again'),
     note: text('note').notNull().default(''),
     photoId: text('photo_id'),
     removedAt: time('removed_at'),
@@ -358,7 +357,8 @@ export const pantryItem = sqliteTable(
     /** Worked out from the movements each time they change. Null means nobody knows yet. */
     dinnersLeft: integer('dinners_left'),
     level: text('level', { enum: ['in', 'low', 'out'] }),
-    bestBefore: text('best_before'),
+    /** Someone saw it needs eating. Buying more clears it. */
+    isUseSoon: bool('is_use_soon').notNull().default(false),
     note: text('note').notNull().default(''),
     /** When a person last said how much there is, or bought some. */
     checkedAt: time('checked_at'),

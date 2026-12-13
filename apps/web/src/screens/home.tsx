@@ -6,7 +6,7 @@ import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, U
 import { useChange, useRead } from '@/client/api'
 import { go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { DINNER_TYPES, DinnerTag, Head, Nav, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
+import { DINNER_TYPES, DinnerTag, Head, Nav, PAGE, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Forward, IconButton } from '@/components/ui'
 
 type HomeData = QueryResult<'home'>
@@ -14,12 +14,14 @@ type PlanDay = HomeData['days'][number]
 
 export function Home() {
   const { get } = useRoute()
-  const page = Number(get('page') ?? 0) || 0
-  const { data, error, refetch } = useRead('home', { page })
+  const page = get('page')
+  const day = get('day')
+  // A link from elsewhere names only the day, and the server finds the 14 days that hold it.
+  const { data, error, refetch } = useRead('home', page === undefined && day ? { day } : { page: Number(page ?? 0) || 0 })
   return (
-    <Screen>
+    <Screen isWide>
       <Head group="Home" at="Plan" />
-      {data ? <Plan data={data} page={page} pickedDay={get('day')} /> : <Waiting error={error} onRetry={refetch} />}
+      {data ? <Plan data={data} page={data.page} pickedDay={day} /> : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />
     </Screen>
   )
@@ -30,40 +32,53 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
   const picked = find(pickedDay) ?? find(data.today) ?? data.days.find((d) => d.planned) ?? data.days[0]!
   const turn = (by: number) => go(`/?page=${page + by}`, { isReplacing: true })
   return (
-    <main className="flex flex-col gap-4 px-5 pb-6">
+    <main className={cn(PAGE, 'flex flex-1 flex-col gap-3.5 px-5 pb-4 wide:grid wide:grid-cols-2 wide:grid-rows-[auto_auto_1fr] wide:gap-x-6')}>
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous 14 days" className="border" onClick={() => turn(-1)} />
         <h2 className="flex-1 text-center text-[17px] font-semibold">{data.range}</h2>
         <IconButton icon={ChevronRight} label="Next 14 days" className="border" onClick={() => turn(1)} />
       </div>
-      {data.askCooked && page === 0 && <AskCooked {...data.askCooked} />}
-      <div className="grid grid-cols-7 gap-x-[5px] gap-y-4">
-        {data.days.map((d) => <DayCell key={d.day} day={d} today={data.today} isPicked={d.day === picked.day} page={page} />)}
+      <div className="flex flex-col gap-3.5 wide:col-start-1">
+        {data.askCooked && page === 0 && <AskCooked {...data.askCooked} />}
+        <div className="grid grid-cols-7 gap-x-[5px] gap-y-3">
+          {data.days.map(({ day, planned, isShoppingDay }) => (
+            <DayCell
+              key={day}
+              day={day}
+              isToday={day === data.today}
+              dinner={planned && { name: planned.dinner?.name ?? 'Eating out', type: planned.dinner?.type ?? null }}
+              isCooked={planned?.isCooked ?? false}
+              isShoppingDay={isShoppingDay}
+              isPicked={day === picked.day}
+              onClick={() => (!planned && !isShoppingDay && day >= data.today ? go(`/pick?day=${day}`) : go(`/?page=${page}&day=${day}`, { isReplacing: true }))}
+            />
+          ))}
+        </div>
       </div>
-      <DayCard day={picked} today={data.today} />
-      <BudgetCard data={data} />
+      <div className="flex flex-1 flex-col gap-3.5 wide:col-start-2 wide:row-span-3 wide:row-start-1">
+        <DayCard day={picked} today={data.today} />
+        <BudgetCard data={data} />
+      </div>
     </main>
   )
 }
 
-function DayCell({ day, today, isPicked, page }: { day: PlanDay; today: string; isPicked: boolean; page: number }) {
-  const { planned } = day
-  const isToday = day.day === today
-  const type = planned?.dinner && DINNER_TYPES[planned.dinner.type as DinnerType]
-  const Icon = type?.icon ?? (day.isShoppingDay ? ShoppingCart : planned ? Utensils : Plus)
-  const isEmpty = !planned && !day.isShoppingDay
-  const what = planned ? (planned.dinner?.name ?? 'Eating out') : day.isShoppingDay ? 'Shopping day' : 'nothing planned'
+export function DayCell({ day, isToday, dinner, isCooked, isShoppingDay, isPicked, onClick }: { day: string; isToday: boolean; dinner: { name: string; type: string | null } | null; isCooked: boolean; isShoppingDay?: boolean; isPicked: boolean; onClick: () => void }) {
+  const type = dinner?.type && DINNER_TYPES[dinner.type as DinnerType]
+  const Icon = type ? type.icon : isShoppingDay ? ShoppingCart : dinner ? Utensils : Plus
+  const isEmpty = !dinner && !isShoppingDay
+  const what = dinner ? dinner.name : isShoppingDay ? 'Shopping day' : 'nothing planned'
   return (
     <button
       type="button"
-      aria-label={`${longDate(day.day)}: ${what}`}
+      aria-label={`${longDate(day)}: ${what}`}
       aria-current={isPicked ? 'date' : undefined}
-      onClick={() => (isEmpty && day.day >= today ? go(`/pick?day=${day.day}`) : go(`/?page=${page}&day=${day.day}`, { isReplacing: true }))}
-      className={cn('flex h-[78px] flex-col items-center justify-center gap-[5px] rounded-xl border', type?.className ?? 'text-muted-foreground', isEmpty ? 'border-dashed border-control' : 'border-transparent', !isEmpty && !type && 'bg-muted', isPicked && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')}
+      onClick={onClick}
+      className={cn('flex h-[66px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border wide:h-[84px]', type ? type.className : 'text-muted-foreground', isEmpty ? 'border-dashed border-control' : 'border-transparent', !isEmpty && !type && 'bg-track', isPicked && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')}
     >
-      <span className={cn('text-[13px] leading-none', isToday && 'font-semibold')}>{isToday ? 'Today' : weekday(day.day).slice(0, 3)}</span>
-      <span className="text-lg leading-none font-semibold text-foreground">{dayOfMonth(day.day)}</span>
-      {planned?.isCooked ? <Check aria-label="Cooked" size={17} strokeWidth={3} /> : <Icon aria-hidden size={17} />}
+      <span className={cn('text-[13px] leading-none', isToday && 'font-semibold')}>{isToday ? 'Today' : weekday(day).slice(0, 3)}</span>
+      <span className="text-lg leading-none font-semibold text-foreground">{dayOfMonth(day)}</span>
+      {isCooked ? <Check aria-label="Cooked" size={17} strokeWidth={3} /> : <Icon aria-hidden size={17} />}
     </button>
   )
 }
@@ -72,9 +87,9 @@ function AskCooked({ plannedId, name }: { plannedId: string; name: string }) {
   const cooked = useChange('markCooked')
   const not = useChange('answerNotCooked')
   return (
-    <Card className="gap-3.5 p-4">
-      <p className="font-medium">Did you cook {name} yesterday?</p>
-      <div className="grid grid-cols-2 gap-2.5">
+    <Card className="flex-row items-center gap-3 p-3 pl-4">
+      <p className="min-w-0 flex-1 leading-snug font-medium">Did you cook {name} yesterday?</p>
+      <div className="flex shrink-0 gap-2">
         <Button look="outline" size="small" disabled={not.isBusy} onClick={() => void not.run({ plannedId })}>No</Button>
         <Button size="small" disabled={cooked.isBusy} onClick={async () => { if (await cooked.run({ plannedId })) go(`/rate?planned=${plannedId}`) }}>Yes</Button>
       </div>
@@ -90,12 +105,15 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
   const label = isToday ? 'Tonight' : longDate(day.day)
   if (!planned?.dinner) {
     return (
-      <Card className="gap-3.5 p-4">
+      <Card className="min-h-40 flex-1 justify-between gap-3.5 p-4 wide:max-h-64">
         <div>
           <p className="text-[15px] text-muted-foreground">{label}</p>
           <p className="text-[22px] font-semibold tracking-[-0.01em]">{planned ? 'Eating out' : day.isShoppingDay ? 'Shopping day' : 'Nothing planned'}</p>
         </div>
-        <Button look={planned ? 'outline' : 'primary'} icon={planned ? ArrowLeftRight : Plus} href={`/pick?day=${day.day}`}>{planned ? 'Change' : 'Pick a dinner'}</Button>
+        <div className="flex gap-2.5">
+          <Button look={planned ? 'outline' : 'primary'} className="flex-1" icon={planned ? ArrowLeftRight : Utensils} href={`/pick?day=${day.day}`}>{planned ? 'Change' : 'Pick a dinner'}</Button>
+          {!planned && <Button look="outline" className="flex-1" icon={Plus} href={`/dinners/new?day=${day.day}`}>New dinner</Button>}
+        </div>
       </Card>
     )
   }
@@ -109,14 +127,14 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
     if (await cooked.run({ plannedId: planned.id })) toast(`${dinner.name} is cooked`)
   }
   return (
-    <section aria-label={label} className="relative h-[262px] overflow-hidden rounded-[18px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
+    <section aria-label={label} className="relative flex min-h-40 flex-1 flex-col justify-end overflow-hidden rounded-[18px] p-4 wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
       {dinner.photoId && <img src={`/api/photos/${dinner.photoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
       {/* Dark behind the whole text block, so white text is readable over any photo. */}
       <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,.86)_0%,rgba(0,0,0,.72)_48%,rgba(0,0,0,0)_82%)]" />
       <div className="pointer-events-none absolute top-3.5 right-3.5"><DinnerTag type={dinner.type} /></div>
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col gap-3.5">
+      <div className="pointer-events-none relative flex flex-col gap-3.5">
         <div className="flex flex-col gap-1 text-white">
-          <span className="text-[15px] font-medium text-[#ededed]">{planned.isCooked && isToday ? 'Cooked tonight' : label}</span>
+          <span className="pr-12 text-[15px] font-medium text-[#ededed]">{planned.isCooked && isToday ? 'Cooked tonight' : label}</span>
           <h3 className="text-2xl leading-tight font-semibold tracking-[-0.015em]">{dinner.name}</h3>
           {dinner.rating > 0 && !isToday && <Stars count={dinner.rating} />}
           {dinner.atHome && <span className="text-sm text-[#ededed]">{dinner.atHome.count} at home</span>}
@@ -146,7 +164,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
 
 function BudgetCard({ data }: { data: HomeData }) {
   return (
-    <Link href="/budget" className="flex flex-col gap-3 rounded-2xl border px-4 pt-3.5 pb-4 text-inherit no-underline">
+    <Link href="/budget" className="flex flex-col gap-2 rounded-[14px] border bg-card px-4 py-3 text-inherit no-underline">
       <span className="flex items-center gap-2">
         <span className="flex-1 font-semibold">Left this pay period</span>
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}
@@ -157,7 +175,7 @@ function BudgetCard({ data }: { data: HomeData }) {
           {data.left.slice(0, 3).map((c) => {
             const left = c.limitCents - c.spentCents
             return (
-              <span key={c.id} className="flex min-w-0 flex-1 flex-col gap-[5px]">
+              <span key={c.id} className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="truncate text-sm text-muted-foreground">{c.name}</span>
                 <span className={cn('money text-lg font-semibold', left < 0 && 'text-danger')}>{formatMoney(left)}</span>
                 <Bar isThin parts={[{ share: c.limitCents ? Math.max(0, left) / c.limitCents : 0, tone: 'fill' }]} />

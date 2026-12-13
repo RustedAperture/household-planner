@@ -2,8 +2,9 @@
 
 import { QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react'
-import { Waiting } from '@/components/parts'
+import { SideNav, Waiting } from '@/components/parts'
 import { ApiError, fetchRead, queryClient, useSession } from './api'
+import { watchKeyboard } from './keyboard'
 import { useLive, useRev } from './live'
 import type { Path } from './paths'
 import { go, useRoute } from './router'
@@ -27,6 +28,7 @@ const SCREENS: Record<Path, ComponentType> = {
   '/pantry': from(() => import('@/screens/pantry'), 'Pantry'),
   '/trips': from(() => import('@/screens/trips'), 'Trips'),
   '/trips/new': from(() => import('@/screens/trips'), 'NewTrip'),
+  '/trips/plan': from(() => import('@/screens/plan-trip'), 'PlanTrip'),
   '/receipts': from(() => import('@/screens/receipts'), 'Receipts'),
   '/receipt': from(() => import('@/screens/receipts'), 'ReviewReceipt'),
   '/receipt/edit': from(() => import('@/screens/receipt-form'), 'EditReceipt'),
@@ -50,8 +52,11 @@ const SCREENS: Record<Path, ComponentType> = {
 }
 
 const SIGNED_OUT: readonly string[] = ['/join', '/sign-in']
+/** One question to answer, with no menu beside it. */
+const ALONE: readonly string[] = ['/welcome', '/consent']
 
 export function App() {
+  useEffect(watchKeyboard, [])
   return (
     <QueryClientProvider client={queryClient}>
       <Frame />
@@ -82,7 +87,7 @@ function SignedIn({ path, search, children }: { path: string; search: string; ch
   useKeepListSaved(session.isSuccess)
   if (session.isPending && !savedMember()) return null
   if (isSignedOut && !isKeepingList) return null
-  return children
+  return <>{!ALONE.includes(path) && <SideNav path={path} />}{children}</>
 }
 
 /**

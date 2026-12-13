@@ -1,11 +1,11 @@
 import { describe, expect, it, test } from 'vitest'
 import { planList, type DinnerToCook, type PantryStock } from './list'
 import { replayStock, type Movement } from './pantry'
-import { applyChanges, checksFor, statusOf, type ListItem, type ShoppingChange, type ShoppingSnapshot } from './shopping'
+import { applyChanges, byStore, checksFor, statusOf, type ListItem, type ShoppingChange, type ShoppingSnapshot } from './shopping'
 
 const listItem = (id: string, name: string, more: Partial<ListItem> = {}): ListItem => ({
   id, name, foodKey: name.toLowerCase(), amount: 1, unit: '', storeId: 's', department: 'Produce', quotedCents: 100, priceSource: '', isOptional: false,
-  covers: 1, swappedFrom: null, position: 1, addedBy: 'me', dinners: [], marks: [], ...more,
+  covers: 1, swappedFrom: null, cheaper: null, position: 1, addedBy: 'me', dinners: [], marks: [], ...more,
 })
 const snapshot = (items: ListItem[]): ShoppingSnapshot => ({
   databaseId: 'd', rev: 1, serverTime: 0, me: { userId: 'me', name: 'Me', position: 0, memberId: 'm' }, people: [], stores: [],
@@ -95,4 +95,10 @@ describe('making the list', () => {
     const { buy } = planList([dinner('a', '2026-12-13', ['Ginger', 20, 'g']), dinner('b', '2026-12-14', ['Ginger', 1, 'piece'])], [], today)
     expect(buy[0]).toMatchObject({ amount: null, covers: 2 })
   })
+})
+
+test('puts a department’s items under their stores, with "any store" last', () => {
+  const stores = [{ id: 'green', name: 'Green Grocer' }, { id: 'corner', name: 'Corner Market' }, { id: 'empty', name: 'Value Foods' }]
+  const items = [listItem('a', 'Basil', { storeId: null }), listItem('b', 'Lemons', { storeId: 'corner' }), listItem('c', 'Limes', { storeId: 'green' }), listItem('d', 'Kale', { storeId: 'closed' })]
+  expect(byStore(items, stores).map((s) => [s.name, s.items.map((i) => i.name)])).toEqual([['Green Grocer', ['Limes']], ['Corner Market', ['Lemons']], ['Any store', ['Basil', 'Kale']]])
 })

@@ -5,9 +5,11 @@ import { formatMoney, parseMoney } from '@planner/core/domain'
 import { Check, CreditCard, House, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
+import { parseHex } from '@/client/colour'
 import { back } from '@/client/router'
-import { THEMES, type ModeName, type ThemeName } from '@/client/themes'
-import { Body, Footer, Screen, Top, Waiting } from '@/components/parts'
+import { showLook, THEMES, type ModeName, type ThemeName } from '@/client/themes'
+import { toast } from '@/client/toast'
+import { Body, Footer, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, ChooseRow, cn, Confirm, Field, Forward, IconButton, Input, Row, Rows, Section, Segments, Sheet, SwitchRow } from '@/components/ui'
 import { useMovingReceipts } from './budget'
 
@@ -27,11 +29,11 @@ export function Settings() {
     ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores')]],
     ['Dinners', [link(Utensils, 'Weekly plan', 'weekly')]],
     ['App', [link(House, 'Household', 'household'), link(MessageCircle, 'Agent', 'agent')]],
-    ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme} className="size-[22px] rounded-full bg-primary" />)]],
+    ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme in THEMES ? me.theme : 'Your own colour'} className="size-[22px] rounded-full bg-primary" />)]],
   ]
   return (
     <Screen>
-      <Top title="Settings" parent="/" />
+      <Top title="Settings" />
       <Body className="gap-[22px]">
         {groups.map(([title, links]) => (
           <Section key={title} title={title}>
@@ -43,6 +45,7 @@ export function Settings() {
           </Section>
         ))}
       </Body>
+      <Nav at="Settings" />
     </Screen>
   )
 }
@@ -174,18 +177,35 @@ function CardSheet({ card, onClose }: { card?: SettingsData['cards'][number]; on
 
 const MODES: readonly ModeName[] = ['Match phone', 'Light', 'Dark']
 
+function OwnColour({ value, isBusy, onPick }: { value: string | null; isBusy: boolean; onPick: (hex: string) => void }) {
+  const [text, setText] = useState(value ?? '')
+  const hex = parseHex(text)
+  return (
+    <form className="flex items-end gap-2.5 pt-2" onSubmit={(event) => {
+      event.preventDefault()
+      if (hex) onPick(hex)
+      else toast('Write the colour like #c2185b')
+    }}>
+      <div className="min-w-0 flex-1"><Field label="Your own colour"><Input value={text} placeholder="#c2185b" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={7} onChange={(e) => setText(e.target.value)} /></Field></div>
+      <span aria-hidden style={{ background: hex ?? 'transparent' }} className="size-12 shrink-0 rounded-[10px] border border-input" />
+      <Button type="submit" look="outline" disabled={isBusy}>Use it</Button>
+    </form>
+  )
+}
+
 export function Appearance() {
   const { data: me, error, refetch } = useSession()
   const save = useChange('setAppearance')
   if (!me) return <Screen><Top title="Appearance" parent="/settings" /><Waiting error={error} onRetry={refetch} /></Screen>
-  const look = { theme: me.theme as ThemeName, mode: me.mode as ModeName }
+  const look = { theme: me.theme, mode: me.mode as ModeName }
+  const own = look.theme.startsWith('#') ? look.theme : null
   const pick = async (patch: Partial<typeof look>) => {
     const next = { ...look, ...patch }
     queryClient.setQueryData(['session', {}], { ...me, ...next })
-    window.plannerLook(next)
+    showLook(next)
     if (!(await save.run(next))) {
       queryClient.setQueryData(['session', {}], me)
-      window.plannerLook(look)
+      showLook(look)
     }
   }
   return (
@@ -202,6 +222,7 @@ export function Appearance() {
               </button>
             ))}
           </div>
+          <OwnColour key={own} value={own} isBusy={save.isBusy} onPick={(theme) => void pick({ theme })} />
         </Section>
         <Section title="Preview">
           <Card className="gap-3 p-4">

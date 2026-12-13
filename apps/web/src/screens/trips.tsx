@@ -1,19 +1,23 @@
 'use client'
 
-import { addDays, formatMoney, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
-import { Plus } from 'lucide-react'
+import { addDays, checksFor, formatMoney, listChangesOf, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
+import { CalendarPlus, Check, Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { fetchRead, useChange, useRead } from '@/client/api'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
-import { Badge, Bar, Button, Card, Confirm, Forward, Row, Rows, Section, Sheet } from '@/components/ui'
-import { checksFor } from '@planner/core/domain'
+import { Badge, Bar, Button, Card, Confirm, Forward, IconButton, Row, Rows, Section, Sheet } from '@/components/ui'
+import type { QueryResult } from '@planner/core'
 import { useQueries } from '@tanstack/react-query'
 
 export function Trips() {
   const { data, error, refetch } = useRead('trips')
-  const [managed, setManaged] = useState<TripDates & { id: string }>()
+  const [open, setOpen] = useState<{ what: 'dates' | 'remove'; trip: OpenTrip }>()
+  const finish = useChange('finishTrip')
+  const shoppingIsDone = async ({ id: tripId }: OpenTrip) => {
+    if (await finish.run({ tripId, isDone: true })) toast('Shopping is done', { label: 'Undo', run: () => void finish.run({ tripId, isDone: false }) })
+  }
   // How many things to check is worked out from each whole list, the same way the list itself does it.
   const lists = useQueries({ queries: (data?.open ?? []).map((t) => ({ queryKey: ['shopping', { tripId: t.id }], queryFn: () => fetchRead('shopping', { tripId: t.id }) })) })
   return (
@@ -22,12 +26,16 @@ export function Trips() {
       {!data ? <Waiting error={error} onRetry={refetch} /> : (
         <Body>
           {data.open.map((trip, i) => {
-            const toCheck = lists[i]?.data ? checksFor(lists[i].data).length : 0
+            const list = lists[i]?.data
+            const toCheck = list ? checksFor(list).length + (listChangesOf(list) ? 1 : 0) : 0
             return (
               <Card key={trip.id} className="gap-4 p-[18px]">
-                <div className="flex items-center gap-3">
-                  <h2 className="flex-1 text-xl font-semibold tracking-[-0.01em]">{shortDate(trip.shopOn)}</h2>
+                <div className="-my-1.5 flex items-center gap-1">
+                  <h2 className="text-xl font-semibold tracking-[-0.01em]">{shortDate(trip.shopOn)}</h2>
+                  <IconButton icon={Pencil} label={`Change dates of ${longDate(trip.shopOn)}`} className="text-muted-foreground" onClick={() => setOpen({ what: 'dates', trip })} />
+                  <span className="flex-1" />
                   {toCheck > 0 && <Badge look="warning">{toCheck} to check</Badge>}
+                  <IconButton icon={X} label={`Remove ${longDate(trip.shopOn)}`} className="-mr-2.5 text-muted-foreground" onClick={() => setOpen({ what: 'remove', trip })} />
                 </div>
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-baseline gap-1.5">
@@ -39,7 +47,7 @@ export function Trips() {
                 </div>
                 <div className="flex gap-2.5">
                   <Button href={`/trip?id=${trip.id}`} className="flex-1">Open list</Button>
-                  <Button look="outline" onClick={() => setManaged(trip)} aria-label={`More for ${longDate(trip.shopOn)}`}>More</Button>
+                  <Button look="outline" icon={Check} className="flex-1" disabled={finish.isBusy} onClick={() => void shoppingIsDone(trip)}>Shopping is done</Button>
                 </div>
               </Card>
             )
@@ -53,69 +61,39 @@ export function Trips() {
         </Body>
       )}
       <Nav at="Trip" />
-      {managed && <ManageTrip trip={managed} onClose={() => setManaged(undefined)} />}
+      {open?.what === 'dates' && <ChangeDates trip={open.trip} onClose={() => setOpen(undefined)} />}
+      {open?.what === 'remove' && <RemoveTrip trip={open.trip} onClose={() => setOpen(undefined)} />}
     </Screen>
   )
 }
 
-function ManageTrip({ trip, onClose }: { trip: TripDates & { id: string }; onClose: () => void }) {
-  const tripId = trip.id
-  const { data } = useRead('listChanges', { tripId })
-  const [isPreviewing, setIsPreviewing] = useState(false)
-  const [isRemoving, setIsRemoving] = useState(false)
-  const [dates, setDates] = useState<TripDates>()
+function ChangeDates({ trip, onClose }: { trip: OpenTrip; onClose: () => void }) {
+  const [dates, setDates] = useState<TripDates>({ shopOn: trip.shopOn, firstDinner: trip.firstDinner, lastDinner: trip.lastDinner })
   const move = useChange('updateTrip')
-  const remake = useChange('remakeList')
-  const finish = useChange('finishTrip')
-  const remove = useChange('removeTrip')
-  const isSame = data && data.add.length + data.change.length + data.remove.length === 0
-
-  if (isRemoving) {
-    return <Confirm title="Remove this trip?" text="Its list goes away. A trip with purchases or receipts stays." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { await remove.run({ tripId }); onClose() }} />
-  }
-  if (dates) {
-    return (
-      <Sheet title="Change dates" isOpen onClose={onClose}>
-        <DateRows dates={dates} onChange={setDates} />
-        <Button disabled={move.isBusy || dates.lastDinner < dates.firstDinner} onClick={async () => { if (await move.run({ tripId, ...dates })) onClose() }}>Save</Button>
-      </Sheet>
-    )
-  }
-  if (isPreviewing && data) {
-    return (
-      <Sheet title="Make the list again" isOpen onClose={onClose}>
-        {isSame ? <p className="text-muted-foreground">The list already matches the dinners.</p> : (
-          <>
-            {data.add.length > 0 && <Section title="Add"><Rows>{data.add.map((a) => <Row key={a.name} className="min-h-12"><span className="flex-1 font-medium">{a.name}</span><span className="text-sm text-muted-foreground">{a.text}</span></Row>)}</Rows></Section>}
-            {data.change.length > 0 && <Section title="Change"><Rows>{data.change.map((c) => <Row key={c.name} className="min-h-12"><span className="flex-1 font-medium">{c.name}</span><span className="text-sm text-muted-foreground">{c.isDinnersOnly ? 'dinners' : `${c.from || '–'} to ${c.to || '–'}`}</span></Row>)}</Rows></Section>}
-            {data.remove.length > 0 && <Section title="Remove"><Rows>{data.remove.map((r) => <Row key={r.itemId} className="min-h-12"><span className="flex-1 font-medium">{r.name}</span></Row>)}</Rows></Section>}
-            <Button disabled={remake.isBusy} onClick={async () => { if (await remake.run({ tripId })) onClose() }}>Make these changes</Button>
-          </>
-        )}
-      </Sheet>
-    )
-  }
   return (
-    <Sheet title="This trip" isOpen onClose={onClose}>
-      <Button look="outline" onClick={() => setIsPreviewing(true)} disabled={!data}>Make the list again</Button>
-      <Button look="outline" onClick={() => setDates({ shopOn: trip.shopOn, firstDinner: trip.firstDinner, lastDinner: trip.lastDinner })}>Change dates</Button>
-      <Button look="outline" disabled={finish.isBusy} onClick={async () => {
-        if (!(await finish.run({ tripId, isDone: true }))) return
-        toast('Shopping is done', { label: 'Undo', run: () => void finish.run({ tripId, isDone: false }) })
-        onClose()
-      }}>Shopping is done</Button>
-      <Button look="danger" onClick={() => setIsRemoving(true)}>Remove trip</Button>
+    <Sheet title="Change dates" isOpen onClose={onClose}>
+      <DateRows dates={dates} onChange={setDates} />
+      <Button disabled={move.isBusy || dates.lastDinner < dates.firstDinner} onClick={async () => { if (await move.run({ tripId: trip.id, ...dates })) onClose() }}>Save</Button>
     </Sheet>
   )
 }
 
+function RemoveTrip({ trip, onClose }: { trip: OpenTrip; onClose: () => void }) {
+  const remove = useChange('removeTrip')
+  return <Confirm title={`Remove the ${shortDate(trip.shopOn)} trip?`} text="Its list goes away. A trip with purchases or receipts stays." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { await remove.run({ tripId: trip.id }); onClose() }} />
+}
+
 export function NewTrip() {
   const { data, error, refetch } = useRead('trips')
-  const foods = useRoute().get('foods')
+  const { get } = useRoute()
+  const foods = get('foods')
+  // Planning the dinners is another screen, so the dates chosen so far are kept in the address.
+  const [shopOn, firstDinner, lastDinner] = [get('shopOn'), get('first'), get('last')]
+  const start = shopOn && firstDinner && lastDinner ? { shopOn, firstDinner, lastDinner } : data?.next
   return (
     <Screen>
       <Top title="New trip" parent="/trips" />
-      {data ? <TripForm start={data.next} foods={foods ? JSON.parse(foods) : []} /> : <Waiting error={error} onRetry={refetch} />}
+      {start ? <TripForm start={start} foods={foods ? JSON.parse(foods) : []} /> : <Waiting error={error} onRetry={refetch} />}
     </Screen>
   )
 }
@@ -129,6 +107,8 @@ export function DatePick({ label, value, onChange, className }: { label: string;
     </span>
   )
 }
+
+type OpenTrip = QueryResult<'trips'>['open'][number]
 
 interface TripDates {
   shopOn: string
@@ -177,7 +157,11 @@ function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
                 ))}
               </Rows>
             )}
-            <Button look="outline" icon={Plus} href={`/?day=${dates.firstDinner}`}>Plan more dinners</Button>
+            <Button look="outline" icon={CalendarPlus} onClick={() => {
+              const kept = new URLSearchParams({ shopOn: dates.shopOn, first: dates.firstDinner, last: dates.lastDinner, ...(foods.length > 0 && { foods: JSON.stringify(foods) }) })
+              go(`/trips/new?${kept}`, { isReplacing: true })
+              go(`/trips/plan?first=${dates.firstDinner}&last=${dates.lastDinner}`)
+            }}>Plan more dinners</Button>
           </Section>
         )}
         {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}

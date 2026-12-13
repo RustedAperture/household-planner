@@ -1,12 +1,13 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, monthDay, parseAmount, stepText, type Ingredient } from '@planner/core/domain'
+import { formatAmount, longDate, monthDay, parseAmount, shortDate, stepText, type Ingredient } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
-import { Body, Footer, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { toast } from '@/client/toast'
+import { Body, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea } from '@/components/ui'
 
 interface IngredientRow {
@@ -94,11 +95,13 @@ const typeOptions = TYPES.map((t) => ({ value: t, label: t }))
 
 export function NewDinner() {
   const [kind, setKind] = useState<'easy' | 'steps'>('steps')
-  if (useRoute().get('kind') === 'sauce') return <Screen><Top title="Add a sauce" parent="/dinners?show=sauces" /><RecipeForm isSauce /></Screen>
+  const { get } = useRoute()
+  const day = get('day')
+  if (get('kind') === 'sauce') return <Screen><Top title="Add a sauce" parent="/dinners?show=sauces" /><RecipeForm isSauce /></Screen>
   return (
     <Screen>
-      <Top title="Add a dinner" parent="/dinners" />
-      <div role="radiogroup" aria-label="Kind" className="grid grid-cols-2 gap-2.5 px-5 pt-1 pb-[22px]">
+      <Top title="New dinner" sub={day && `For ${longDate(day)}`} parent={day ? `/?day=${day}` : '/dinners'} />
+      <div role="radiogroup" aria-label="Kind" className={cn(PAGE, 'grid grid-cols-2 gap-2.5 px-5 pt-1 pb-[22px]')}>
         {([['easy', 'Easy', Clock], ['steps', 'With steps', Pencil]] as const).map(([value, label, Icon]) => (
           <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={cn('flex h-21 flex-col items-center justify-center gap-2 rounded-xl text-[15px] font-medium', kind === value ? 'border-[1.5px] border-link bg-primary-soft text-link' : 'border bg-card')}>
             <Icon aria-hidden size={22} />
@@ -106,12 +109,19 @@ export function NewDinner() {
           </button>
         ))}
       </div>
-      {kind === 'easy' ? <EasyForm /> : <RecipeForm />}
+      {kind === 'easy' ? <EasyForm day={day} /> : <RecipeForm day={day} />}
     </Screen>
   )
 }
 
-function EasyForm() {
+/** A dinner made for a day goes straight on it, and leads back to where the day was chosen. */
+function leave(day: string | undefined, name: string, otherwise: string) {
+  if (!day) return go(otherwise, { isReplacing: true })
+  back(`/?day=${day}`)
+  toast(`${name} planned for ${shortDate(day)}`)
+}
+
+function EasyForm({ day }: { day?: string }) {
   const [dinnerId] = useState(newKey)
   const [name, setName] = useState('')
   const [brands, setBrands] = useState('')
@@ -122,7 +132,7 @@ function EasyForm() {
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, photoId })) go('/dinners', { isReplacing: true })
+      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, photoId, day })) leave(day, name, '/dinners')
     }}>
       <Body className="gap-[22px]">
         <Field label="Name"><Input required maxLength={120} placeholder="Frozen pizza" value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -137,7 +147,7 @@ function EasyForm() {
   )
 }
 
-function RecipeForm({ isSauce = false }: { isSauce?: boolean }) {
+function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string }) {
   const [dinnerId] = useState(newKey)
   const [name, setName] = useState('')
   const [type, setType] = useState<RecipeType>('Protein')
@@ -155,8 +165,8 @@ function RecipeForm({ isSauce = false }: { isSauce?: boolean }) {
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
       const details = { name, source, sourceUrl, photoId, recipe: toRecipe(rows, steps) }
-      const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, servings: Number(servings), ...details })
-      if (done) go(`/dinner?id=${dinnerId}`, { isReplacing: true })
+      const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, servings: Number(servings), day, ...details })
+      if (done) leave(day, name, `/dinner?id=${dinnerId}`)
     }}>
       <Body className="gap-[22px]">
         <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
