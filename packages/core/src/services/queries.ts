@@ -120,7 +120,6 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     servings: planned.servings,
     isCooked: planned.cookedAt !== null,
     rating: planned.rating,
-    note: planned.planNote,
     dinner: d ? dinnerCard(db, householdId, d, rated) : null,
   }
 }
@@ -288,7 +287,7 @@ export const queries = {
           ingredients: s.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i), was: null, boughtInstead: boughtInstead(i.food), isAtHome: atHome.has(foodKey(i.food)), isOnList: isOnList(foodKey(i.food)) })),
           steps: s.recipe.steps.map((step) => ({ ...step, shown: stepText(step.text, s.recipe.ingredients) })),
         })),
-        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isChangedForDay: planned.dayChange !== null, isRemoved: planned.removedAt !== null, note: planned.planNote } : null,
+        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isChangedForDay: planned.dayChange !== null, isRemoved: planned.removedAt !== null } : null,
         servings: recipe.servings,
         ingredients: recipe.ingredients.map((i) => ({
           ...i,

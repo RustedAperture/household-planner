@@ -304,8 +304,6 @@ export const plannedDinner = sqliteTable(
     dayChange: json<unknown>('day_change'),
     /** The sauces for this day only. Null follows the dinner. */
     sauceIds: json<string[]>('sauce_ids'),
-    /** Written before it is cooked, such as which stock to use. */
-    planNote: text('plan_note').notNull().default(''),
     cookedAt: time('cooked_at'),
     cookedBy: text('cooked_by'),
     /** The exact version that was cooked, so later edits do not change history. */

@@ -43,6 +43,13 @@
       "when": 1797193167004,
       "tag": "0005_use_soon",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797203914156,
+      "tag": "0006_no_day_note",
+      "breakpoints": true
     }
   ]
 }

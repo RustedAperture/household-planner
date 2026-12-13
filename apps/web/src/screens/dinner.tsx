@@ -8,7 +8,7 @@ import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Stars, Top, Waiting } from '@/components/parts'
-import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
+import { Badge, Button, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
 import { BatchSheet, batchText, SauceSheet } from './sauces'
 
@@ -32,7 +32,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
     if (isCooking) stepsAt.current?.scrollIntoView({ block: 'start' })
   }, [isCooking])
   const [servings, setServings] = useState(data.servings)
-  const [open, setOpen] = useState<'changes' | 'history' | 'plan' | 'remove' | 'sauces' | 'note' | 'batch' | null>(null)
+  const [open, setOpen] = useState<'changes' | 'history' | 'plan' | 'remove' | 'sauces' | 'batch' | null>(null)
   // Kept until the batch is saved, so tapping again after a lost answer counts it once.
   const [batchId, setBatchId] = useState(() => crypto.randomUUID())
   const timers = useTimers()
@@ -91,11 +91,6 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
 
       <Body className={cn('gap-[22px]', hasSteps && 'wide:grid wide:grid-cols-[2fr_3fr] wide:items-start wide:gap-6')}>
         <div className="flex flex-col gap-[22px]">
-          {planned && (!planned.isCooked || planned.note) && (
-            <Section title="Note for this day" side={!planned.isCooked && <Button look="outline" size="small" icon={planned.note ? undefined : Plus} onClick={() => setOpen('note')}>{planned.note ? 'Edit note' : 'Add a note'}</Button>}>
-              {planned.note && <Card className="py-3"><p className="whitespace-pre-line">{planned.note}</p></Card>}
-            </Section>
-          )}
           {servingsPicker('flex wide:hidden')}
           {!isEasy && ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
           {toBuy.length > 0 && <Section title={isSplit ? 'To buy' : 'Ingredients'}><Ingredients list={toBuy} isSplit={isSplit} /></Section>}
@@ -162,7 +157,6 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
       {open === 'plan' && <PlanSheet dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
       {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} isSauce={isSauce} onClose={() => setOpen(null)} />}
       {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={sauces.map((s) => s.id)} onClose={() => setOpen(null)} />}
-      {open === 'note' && planned && <NoteSheet plannedId={planned.id} day={planned.day} note={planned.note} onClose={() => setOpen(null)} />}
       {open === 'batch' && <BatchSheet batchId={batchId} onClose={() => { setOpen(null); setBatchId(crypto.randomUUID()) }} />}
     </Screen>
   )
@@ -181,17 +175,6 @@ function Steps({ steps, ingredients, timers }: { steps: DinnerData['steps']; ing
         </li>
       ))}
     </ol>
-  )
-}
-
-function NoteSheet({ plannedId, day, note, onClose }: { plannedId: string; day: string; note: string; onClose: () => void }) {
-  const [text, setText] = useState(note)
-  const save = useChange('setDayNote')
-  return (
-    <Sheet title="Note" sub={longDate(day)} isOpen onClose={onClose}>
-      <TextArea aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
-      <Button disabled={save.isBusy} onClick={async () => { if (await save.run({ plannedId, note: text })) onClose() }}>Save note</Button>
-    </Sheet>
   )
 }
 

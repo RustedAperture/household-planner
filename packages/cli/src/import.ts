@@ -183,7 +183,7 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     } else {
       if (day < today) run(meal, 'answerNotCooked', { plannedId }, at)
       const more = note.replace(/^(vegetarian protein|vegetarian|protein|carb)\b\.?\s*/i, '')
-      if (more) run(meal, 'setDayNote', { plannedId, note: more }, at)
+      if (more) tell('Notes on dinners that are not cooked. The app has no place for them', `${meal.title}, ${longDate(day)}: ${more}`)
     }
   }
 

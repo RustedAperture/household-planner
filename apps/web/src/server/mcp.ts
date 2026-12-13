@@ -82,7 +82,6 @@ const WRITES: Record<string, Write> = {
   plan_eating_out: { name: 'planEatingOut', about: 'Mark a day as eating out.' },
   clear_day: { name: 'clearDay', about: 'Take the dinner off a day.', isRemoving: true },
   move_dinner: { name: 'moveDinner', about: 'Move a planned dinner to another day. If that day has one, they swap.' },
-  set_day_note: { name: 'setDayNote', about: 'Write a note on one planned day before it is cooked, such as which stock to use. It replaces the note that is there.' },
   set_servings: { name: 'setDayServings', about: 'Change how many servings are made on one planned day.' },
   mark_cooked: { name: 'markCooked', about: 'Mark a planned dinner as cooked. The pantry goes down by one dinner.' },
   undo_cooked: { name: 'undoCooked', about: 'Take back Cooked.' },

@@ -138,7 +138,6 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
           <h3 className="text-2xl leading-tight font-semibold tracking-[-0.015em]">{dinner.name}</h3>
           {dinner.rating > 0 && !isToday && <Stars count={dinner.rating} />}
           {dinner.atHome && <span className="text-sm text-[#ededed]">{dinner.atHome.count} at home</span>}
-          {planned.note && !planned.isCooked && <span className="line-clamp-2 text-[15px] text-[#ededed]">{planned.note}</span>}
         </div>
         <div className="pointer-events-auto flex gap-2.5">
           {planned.isCooked ? (

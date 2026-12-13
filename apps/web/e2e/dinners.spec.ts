@@ -255,18 +255,6 @@ test('saving a batch or a rating keeps what the other person counted meanwhile',
   expect(cashews()).toBe(7)
 })
 
-test('a note on a planned day shows on both phones before it is cooked', async ({ app, browser }) => {
-  app.run('planDinner', { day: app.read('home').today, dinnerId: addPasta(app) })
-  const alex = await app.phone(browser, 'alex')
-  const sam = await app.phone(browser, 'sam')
-  await alex.page.getByRole('link', { name: 'Open Garlic pasta' }).click()
-  await button(alex.page, 'Add a note').click()
-  await alex.page.getByRole('textbox', { name: 'Note' }).fill('Use the good olive oil.')
-  await button(alex.page, 'Save note').click()
-  await expect(alex.page.getByRole('region', { name: 'Note for this day' })).toContainText('Use the good olive oil.')
-  await expect(sam.page.getByText('Use the good olive oil.')).toBeVisible()
-})
-
 test('a bagel has kinds, and the chosen one goes on the list', async ({ app, browser }) => {
   app.run('addPantryItem', { name: 'Cream cheese', trackBy: 'level', level: 'in' })
   const { page } = await app.phone(browser, 'alex')

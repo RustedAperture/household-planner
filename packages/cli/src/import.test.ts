@@ -158,7 +158,7 @@ describe('importing from Notion', () => {
       ['2026-12-22', null, false, null],
     ])
 
-    expect(planned.map((p) => [p.planNote, p.sauceIds])).toEqual([['', null], ['', [uuidOf('Sticky sauce')]], ['Use the big pot.', null], ['', null]])
+    expect(planned.map((p) => p.sauceIds)).toEqual([null, [uuidOf('Sticky sauce')], null, null])
 
     const trips = db.select().from(schema.trip).orderBy(schema.trip.shopOn).all()
     expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
@@ -185,6 +185,7 @@ describe('importing from Notion', () => {
     const notes = Object.fromEntries(report.notes)
     expect(notes['Check the type of these dinners']).toEqual(['Mystery bowl: Protein, but this is only a guess'])
     expect(notes['Sauces. Notion does not say how many dinners a batch makes, so each is set to one']).toEqual(['Sticky sauce'])
+    expect(notes['Notes on dinners that are not cooked. The app has no place for them']).toEqual(['Stew, Monday, December 21: Use the big pot.'])
     expect(notes['Meals that were left out']).toEqual(['Second thoughts: another dinner is already on Tuesday, December 22'])
   })
 

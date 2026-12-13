@@ -126,7 +126,6 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('makeBatch', { batchId: randomUUID(), sauceId: peanut })
   const tomorrow = run('planDinner', { day: addDays(today, 1), dinnerId: dinners[0]! }).plannedId
   run('setSauces', { dinnerId: dinners[0]!, plannedId: tomorrow, scope: 'day', sauceIds: [dressing, peanut] })
-  run('setDayNote', { plannedId: tomorrow, note: 'Use the vegetable stock in the freezer.' })
   for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
   run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
   const usual = (area: 'Breakfast' | 'Snacks', name: string, kinds: [string, string[]][] = []) => run('saveUsual', { usualId: randomUUID(), area, name, kinds: kinds.map(([kind, foods]) => ({ name: kind, foods })) })

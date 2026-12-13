@@ -406,16 +406,6 @@ export const dinnerMutations = {
     },
   }),
 
-  setDayNote: mutation({
-    area: 'dinners',
-    input: z.object({ plannedId: id, note }),
-    run(change, input) {
-      const planned = needPlanned(change, input.plannedId)
-      if (!planned.dinnerId) throw new RuleError('eating-out', 'Nothing is cooked on this day.')
-      change.update('plannedDinner', planned.id, { planNote: input.note })
-    },
-  }),
-
   markCooked: mutation({
     area: 'dinners',
     input: z.object({ plannedId: id }),
