@@ -3,7 +3,7 @@ import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
 import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
-import { itemsOnList, keptFoods, type TripItemRow } from './items'
+import { foodsOf, itemsOnList, standIns, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
@@ -108,7 +108,12 @@ export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items:
   const dinner = change.need('dinner', planned.dinnerId!)
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
   const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
-  for (const item of new Set([...own, ...sauceFoods(planned)].flatMap((f) => findByFood(items, f) ?? []))) {
+  const swapped = standIns(change.db, change.householdId).filter((s) => s.plannedId === planned.id)
+  const used = [...own, ...sauceFoods(planned)].flatMap((food) => {
+    const standIn = swapped.find((s) => s.food === food)
+    return (standIn ? items.find((i) => i.id === standIn.pantryItemId) : findByFood(items, food)) ?? []
+  })
+  for (const item of new Set(used)) {
     if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
   }
 }
@@ -180,9 +185,12 @@ function confirmedLines(db: Reader, householdId: string, where: ReturnType<typeo
 
 export const notOnReceiptKey = (itemId: string) => `not-on-receipt:${itemId}`
 
-/** A ticked item whose store's receipt is confirmed but does not list it. It adds nothing until someone says it was bought. */
+/** A ticked item that a confirmed receipt from its store should list but does not. It adds nothing until someone says it was bought. */
 export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<'tripItem'>): boolean {
   if (!item.storeId) return false
+  const ticks = (liveMarks(db, householdId, item.tripId).get(item.id) ?? []).filter((m) => m.kind === 'purchased').map((m) => m.at)
+  if (ticks.length === 0) return false
+  // A receipt from an earlier day says nothing about something bought later.
   const isReceiptConfirmed = db
     .select({ id: receipt.id })
     .from(receipt)
@@ -193,17 +201,17 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
         eq(receipt.storeId, item.storeId),
         eq(receipt.status, 'confirmed'),
         isNull(receipt.removedAt),
+        gte(receipt.boughtOn, dayIn(householdOf(db, householdId).timeZone, Math.min(...ticks))),
       ),
     )
     .get()
   if (!isReceiptConfirmed || confirmedLines(db, householdId, eq(receiptLine.tripItemId, item.id)).length > 0) return false
-  const answer = db
-    .select()
-    .from(checkAnswer)
-    .where(and(eq(checkAnswer.householdId, householdId), eq(checkAnswer.id, `${item.tripId}:${notOnReceiptKey(item.id)}`), isNull(checkAnswer.removedAt)))
-    .get()
-  return answer?.answer !== 'yes'
+  return receiptAnswer(db, item) !== 'yes'
 }
+
+/** What someone said when asked about an item that is not on the receipt. */
+export const receiptAnswer = (db: Reader, { householdId, tripId, id }: Row<'tripItem'>) =>
+  db.select().from(checkAnswer).where(and(eq(checkAnswer.householdId, householdId), eq(checkAnswer.id, `${tripId}:${notOnReceiptKey(id)}`), isNull(checkAnswer.removedAt))).get()?.answer
 
 /**
  * A receipt only knows the day, so a tick on that day says better when the food came home. A tick made
@@ -241,8 +249,8 @@ export function refreshItemStock(change: Change, itemId: string) {
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
   if (!isBought || item.department === 'Household') return setPurchases(change, itemId, [])
 
-  const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
-  const target = targetOf(change, `item:${itemId}`, item.name, item.department, [...needs.map((n) => n.food), ...keptFoods(db, item)])
+  // A new name for the same food is remembered. A swap is another food.
+  const target = targetOf(change, `item:${itemId}`, item.name, item.department, item.swappedFrom === null ? foodsOf(db, item) : [])
   const days = [...new Set(lines.map((l) => l.receipt.boughtOn))].sort()
   // Half of it bought on each of two days is still one dinner, so each day adds what it brings the total up by.
   const upTo = (day: string) => coversOf(item, lines.filter((l) => l.receipt.boughtOn <= day).map((l) => l.line))
@@ -289,8 +297,9 @@ export function rowFor(db: Reader, line: Row<'receiptLine'>, from: Row<'receipt'
     .where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), ne(receiptLine.id, line.id), isNull(receipt.removedAt), isNull(receiptLine.removedAt)))
     .all()
   const marks = liveMarks(db, householdId, tripId)
-  const isWaiting = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased' && !others.some((o) => o.itemId === i.id)
-  return isWaiting(match) ? match : (items.find((i) => i.foodKey === match.foodKey && i.storeId === match.storeId && isWaiting(i)) ?? match)
+  const isWaiting = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased' && !others.some((o) => o.itemId === i.id) && receiptAnswer(db, i) !== 'no'
+  const couldBeFrom = [from.storeId, match.storeId, null]
+  return isWaiting(match) ? match : (items.find((i) => i.foodKey === match.foodKey && couldBeFrom.includes(i.storeId) && isWaiting(i)) ?? match)
 }
 
 /** A tick can sync after the receipt. Then its lines are matched now, the way they would have been before, so the food counts once. */

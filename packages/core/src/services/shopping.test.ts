@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { checksFor, listChangesOf, parseAmount, statusOf } from '../domain'
 import { read } from '../index'
-import { MINUTE, NOON, testHousehold } from './household.testing'
+import { DAY, MINUTE, NOON, testHousehold } from './household.testing'
 
 const statusIn = (home: ReturnType<typeof testHousehold>, tripId: string, itemId: string) => statusOf(home.shopping(tripId).items.find((i) => i.id === itemId)!.marks)
 
@@ -384,6 +384,34 @@ describe('making the list from the dinners', () => {
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
     home.run(home.alex, 'answerCheck', { tripId, key: check.key, answer: 'no' })
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Beef'] })
+  })
+
+  it('uses a swapped food for the dinner it was bought for, and for no other', () => {
+    const home = testHousehold()
+    const planOn = (day: string, name: string) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner(name, [{ food: 'Chicken' }]) }).value.plannedId as string
+    const curry = planOn('2026-12-13', 'Curry')
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    home.run(home.alex, 'swapItem', { itemId, name: 'Beef' })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(home.pantry()).toEqual({ Beef: 1 })
+    expect(read(home.db, home.alex, 'dinner', { plannedId: curry }, home.now).ingredients[0]!.isAtHome).toBe(true)
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
+    planOn('2026-12-14', 'Chicken soup')
+    expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Chicken'] })
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: curry })
+    expect(home.pantry()).toEqual({})
+  })
+
+  it('does not offer the first food again when someone takes a swapped one off', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Curry', [{ food: 'Chicken' }]) })
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    home.run(home.alex, 'swapItem', { itemId, name: 'Beef' })
+    home.run(home.alex, 'removeItem', { itemId })
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
   })
 
   it('does not offer a household item again once it is in the cart', () => {

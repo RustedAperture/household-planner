@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf, usualStart } from '../../domain'
 import { RuleError, type Change, type Reader } from '../change'
 import { amount, cents, day, department, id, name, unit } from '../inputs'
-import { tripItems } from '../items'
+import { foodsOf, tripItems } from '../items'
 import { changeMarks, keepTrip, liveMarks } from '../marks'
 import { loadPeriods } from '../periods'
 import { mutation } from '../runner'
@@ -72,7 +72,11 @@ const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
     isOffline: true,
     input: z.object({ itemId: id, seen: z.array(id).max(50) }),
     run(change, { itemId, seen }) {
-      refreshItemStock(change, changeMarks(change, kind, itemId, seen))
+      const target = changeMarks(change, kind, itemId, seen)
+      // "Not bought" was about that tick. Another one is asked about again.
+      const answerId = `${change.need('tripItem', target).tripId}:${notOnReceiptKey(target)}`
+      if (kind !== 'tickItem' && change.find('checkAnswer', answerId)) change.update('checkAnswer', answerId, { removedAt: change.now })
+      refreshItemStock(change, target)
       relabelLines(change, change.need('tripItem', itemId).tripId)
     },
   })
@@ -268,7 +272,7 @@ export const shoppingMutations = {
       if (statusOf(marks) === 'purchased') throw new RuleError('is-purchased', 'This is already in the cart. Untick it first.')
       // Taking off something no dinner needs is not a "no" to it, so it can come back with a later dinner.
       const { needed } = compareList(change.db, change.householdId, change.need('trip', item.tripId), change.now)
-      change.update('tripItem', itemId, { removedAt: change.now, isTurnedDown: needed.some((n) => n.foodKey === item.foodKey) })
+      change.update('tripItem', itemId, { removedAt: change.now, isTurnedDown: needed.some((n) => foodsOf(change.db, item).includes(n.foodKey)) })
     },
   }),
 

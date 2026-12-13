@@ -22,7 +22,7 @@ import {
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, periodKey } from './inputs'
-import { itemsOnList, tripItems } from './items'
+import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
@@ -254,6 +254,7 @@ export const queries = {
           .filter((a) => a.plannedId === planned?.id)
           .map((a) => a.foodKey),
       )
+      for (const s of standIns(db, householdId)) if (s.plannedId === planned?.id && atHome.has(foodKey(s.name))) atHome.add(s.food)
       const original = d.original ? { ...d.original.recipe, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.original!.servings })) } : null
       const base = planned?.dayChange ? { ...d.recipe, ingredients: d.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.servings })) } : null
       const history = db
@@ -336,7 +337,8 @@ export const queries = {
         ...(d!.type === 'Easy' ? [easyFood(db, householdId, d!)] : recipeForDay(d!.recipe, planned.dayChange as DayChange | null).ingredients.map((g) => foodKey(g.food))),
         ...(sauces.get(planned.id) ?? []).flatMap((s) => (s.isFresh ? s.recipe.ingredients.map((g) => foodKey(g.food)) : [foodKey(s.name)])),
       ]
-      const foods = new Map(dinners.map((p) => [p, usedOn(p)]))
+      const swapped = standIns(db, householdId)
+      const foods = new Map(dinners.map((p) => [p, usedOn(p).map((food) => foodKey(swapped.find((s) => s.plannedId === p.planned.id && s.food === food)?.name ?? food))]))
       return {
         items: pantryItems(db, householdId)
           .filter((i) => (i.trackBy === 'dinners' ? (i.dinnersLeft ?? 0) > 0 : i.level === 'in' || i.level === 'low'))

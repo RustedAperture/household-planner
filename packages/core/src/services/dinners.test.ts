@@ -160,9 +160,9 @@ describe('easy dinners', () => {
   })
 
   it.each([
-    ['swapped', 'swapItem'],
-    ['renamed', 'updateItem'],
-  ] as const)('leave an item alone that someone %s', (_, change) => {
+    ['swapped', 'swapItem', { 'Frozen lasagna': 2 }, [['Frozen lasagna', 2]]],
+    ['renamed', 'updateItem', { 'Frozen pizza': 2 }, [['Frozen lasagna', 2], ['Frozen pizza', 1]]],
+  ] as const)('leave an item alone that someone %s', (_, change, pantry, list) => {
     const home = testHousehold()
     home.run(home.alex, 'addEasyDinner', { dinnerId: randomUUID(), name: 'Frozen pizza', keepOnHand: 2, atHome: 0 })
     const tripId = home.addTrip()
@@ -171,9 +171,9 @@ describe('easy dinners', () => {
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
     home.run(home.alex, 'tickItem', { itemId, seen: [] })
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
-    expect(home.pantry()).toEqual({ 'Frozen pizza': 2 })
+    expect(home.pantry()).toEqual(pantry)
     home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: read(home.db, home.alex, 'dinners', {}, home.now)[0]!.id })
-    home.remake(tripId)
-    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Frozen lasagna', 2], ['Frozen pizza', 1]])
+    if (listChangesOf(home.shopping(tripId))) home.remake(tripId)
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual(list)
   })
 })

@@ -25,6 +25,53 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
   })
 
+  it.each([
+    ['the next one is a new row', false],
+    ['the same row is ticked again', true],
+  ])('counts one purchase after "Not bought" when %s', (_, isSameRow) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const storeId = randomUUID()
+    home.run(home.alex, 'saveStore', { storeId, name: 'Corner Market' })
+    const first = home.addItem(tripId, 'Beef', { storeId })
+    steps.tick(home, first)
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Eggs', cents: 399 }] }))
+    const check = () => home.shopping(tripId).checks.find((c) => c.kind === 'not-on-receipt')
+    home.run(home.alex, 'answerCheck', { tripId, key: check()!.key, answer: 'no' })
+    expect(home.pantry()).toEqual({ Eggs: 'in' })
+    home.setNow(NOON + DAY)
+    if (isSameRow) home.run(home.alex, 'clearItem', { itemId: first, seen: home.shopping(tripId).items[0]!.marks.map((m) => m.id) })
+    steps.tick(home, isSameRow ? first : home.addItem(tripId, 'Beef', { storeId }))
+    expect(home.pantry()).toEqual({ Eggs: 'in', Beef: 1 })
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-02', lines: [{ name: 'Beef', cents: 1000 }] }))
+    expect(home.pantry()).toEqual({ Eggs: 'in', Beef: 1 })
+  })
+
+  it('gives two rows a line each when they were ticked after the receipt was typed in', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const storeId = randomUUID()
+    home.run(home.alex, 'saveStore', { storeId, name: 'Corner Market' })
+    const rows = [home.addItem(tripId, 'Beef', { storeId }), home.addItem(tripId, 'Beef')]
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: 'Beef', cents: 1000 }, { name: 'Beef', cents: 1200 }] })
+    for (const row of rows) steps.tick(home, row)
+    home.confirm(receiptId)
+    expect(home.pantry()).toEqual({ Beef: 2 })
+  })
+
+  it('keeps two foods apart after a swap that was undone', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'addEasyDinner', { dinnerId: randomUUID(), name: 'Frozen pizza', keepOnHand: 1, atHome: 0 })
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    const { id } = home.run(home.alex, 'swapItem', { itemId, name: 'Ravioli' })
+    home.run(home.alex, 'undo', { mutationId: id })
+    steps.tick(home, itemId)
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: home.addDinner('Ravioli night', [{ food: 'Ravioli' }]) })
+    home.remake(tripId)
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Frozen pizza', 'Ravioli'])
+  })
+
   it('counts the same food bought on two days twice', () => {
     const home = testHousehold()
     const tripId = home.addTrip()

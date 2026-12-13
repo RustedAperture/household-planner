@@ -290,8 +290,8 @@ export const receiptMutations = {
       const row = draft(change, receiptId, version)
       if (row.status === 'confirmed') return
       checkReceipt(change, row)
-      // An item can reach the list after the receipt was typed in, from a phone that had no signal.
-      for (const line of linesOf(change.db, change.householdId, receiptId)) if (!line.tripItemId) matchLine(change, line, row)
+      // An item or a tick can come after the receipt was typed in, from a phone that had no signal.
+      for (const line of linesOf(change.db, change.householdId, receiptId)) matchLine(change, line, row)
       change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })
       keepPeriod(change, row.period)
       refreshReceiptStock(change, receiptId)

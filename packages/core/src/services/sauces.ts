@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { dayIn, foodKey, planSauces, sauceFor, type Day, type DaySauce, type DinnerToCook, type Sauce } from '../domain'
 import type { Reader } from './change'
 import { plannedBetween, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
+import { standIns } from './items'
 import { householdOf } from './periods'
 import { findByFood, pantryItems } from './stock'
 
@@ -43,13 +44,18 @@ export function dinnersToCook(db: Reader, householdId: string, first: Day, last:
   const day = dayIn(householdOf(db, householdId).timeZone, now)
   // Dinners before the first day use up batches too.
   const sauces = saucesToCook(db, householdId, first < day ? first : day, last)
+  const swapped = standIns(db, householdId)
+  const reallyUsed = (plannedId: string, ingredient: DinnerToCook['ingredients'][number]) => {
+    const standIn = swapped.find((s) => s.plannedId === plannedId && s.food === foodKey(ingredient.food))
+    return standIn ? { ...ingredient, food: standIn.name } : ingredient
+  }
   return plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner: from }) =>
     from && planned.cookedAt === null
       ? [{
           plannedId: planned.id,
           day: planned.day,
           name: from.name,
-          ingredients: [...recipeOn(planned, from).ingredients, ...(sauces.get(planned.id) ?? []).filter((s) => s.isFresh).flatMap((s) => s.recipe.ingredients)],
+          ingredients: [...recipeOn(planned, from).ingredients, ...(sauces.get(planned.id) ?? []).filter((s) => s.isFresh).flatMap((s) => s.recipe.ingredients)].map((i) => reallyUsed(planned.id, i)),
         }]
       : [],
   )

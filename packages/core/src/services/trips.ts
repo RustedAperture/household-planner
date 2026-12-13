@@ -17,12 +17,12 @@ import {
   type ShoppingSnapshot,
 } from '../domain'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
-import { itemsOnList, keptFoods, tripItems, type TripItemRow } from './items'
+import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
-import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, refreshItemStock } from './stock'
+import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
 const { trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
 
@@ -120,11 +120,10 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const marks = liveMarks(db, householdId, row.id)
   const isBought = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased'
   // Something a person took off the list stays off until they add it again.
-  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown && !items.some((o) => o.foodKey === i.foodKey && (!isBought(o) || o.createdAt > i.removedAt!))).map((i) => i.foodKey))
-  const oldNames = new Map(items.map((i) => [i.id, keptFoods(db, i)]))
-  const answers = new Map(answersOf(db, householdId, row.id).map((a) => [a.id, a.answer]))
+  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown).flatMap((i) => foodsOf(db, i).filter((food) => !items.some((o) => o.foodKey === food && (!isBought(o) || o.createdAt > i.removedAt!)))))
+  const foods = new Map(items.map((i) => [i.id, foodsOf(db, i)]))
   const missing = new Set(items.filter((i) => isBought(i) && isMissingFromReceipt(db, householdId, i)).map((i) => i.id))
-  const isSaidNotBought = (i: TripItemRow) => missing.has(i.id) && answers.get(`${row.id}:${notOnReceiptKey(i.id)}`) === 'no'
+  const isSaidNotBought = (i: TripItemRow) => missing.has(i.id) && receiptAnswer(db, i) === 'no'
 
   /** What is in the cart was meant for the dinners it names. Only other dinners can need more. */
   const moreThan = (cart: readonly TripItemRow[], want: NeededItem): NeededItem | undefined => {
@@ -138,10 +137,10 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const result: Comparison = { needed: [], add: [], change: [], remove: [] }
   const used = new Set<string>()
   for (const short of [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]) {
-    const found = items.filter((i) => !isSaidNotBought(i) && (i.foodKey === short.foodKey || needs.some((n) => n.tripItemId === i.id && n.foodKey === short.foodKey) || oldNames.get(i.id)!.includes(short.foodKey)))
+    const found = items.filter((i) => !isSaidNotBought(i) && foods.get(i.id)!.includes(short.foodKey))
     const [cart, left] = [found.filter(isBought), found.filter((i) => !isBought(i))]
-    // The pantry cannot say whether these are enough: one is still being asked about, the other is never counted.
-    if (cart.some((i) => missing.has(i.id) || (short.needs.length === 0 && i.department === 'Household'))) {
+    // The pantry cannot say whether these are enough: still being asked about, never counted, or swapped for something else.
+    if (cart.some((i) => missing.has(i.id) || (short.needs.length === 0 && (i.department === 'Household' || i.foodKey !== short.foodKey && i.swappedFrom !== null)))) {
       for (const i of left) used.add(i.id)
       result.needed.push(short)
       continue
