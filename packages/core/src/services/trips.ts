@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import {
+  addAmounts,
   countOf,
   dayIn,
   duplicateKey,
@@ -9,6 +10,7 @@ import {
   guessDepartment,
   planList,
   statusOf,
+  type Amount,
   type DinnerToCook,
   type ListItem,
   type ListPlan,
@@ -22,7 +24,7 @@ import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
-import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
+import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
 const { trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
 
@@ -92,7 +94,7 @@ function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[]
 
 export interface ListDifference {
   add: { name: string; amount: number | null; unit: string; foodKey: string }[]
-  change: { itemId: string; name: string; foodKey: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; isOptional: boolean; isDinnersOnly: boolean }[]
+  change: { itemId: string; name: string; foodKey: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; covers: number; isOptional: boolean; isDinnersOnly: boolean }[]
   remove: { itemId: string; name: string; foodKey: string }[]
 }
 
@@ -129,7 +131,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const moreThan = (cart: readonly TripItemRow[], want: NeededItem): NeededItem | undefined => {
     const days = db.select({ id: plannedDinner.id }).from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), inArray(plannedDinner.id, needs.map((n) => n.plannedDinnerId)))).orderBy(plannedDinner.day).all()
     // Someone can buy for fewer dinners than it names. The earliest ones get it.
-    const named = new Set(cart.flatMap((i) => days.filter((d) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === d.id)).slice(0, Math.max(1, i.covers))).map((d) => d.id))
+    const named = new Set(cart.flatMap((i) => days.filter((d) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === d.id)).slice(0, boughtFor(db, i))).map((d) => d.id))
     const others = dinners.filter((d) => !named.has(d.plannedId) && d.ingredients.some((g) => foodKey(g.food) === want.foodKey)).sort((a, b) => a.day.localeCompare(b.day))
     // What is at home goes to the earliest of them.
     const short = others.slice(Math.max(0, others.length - want.needs.length))
@@ -138,7 +140,8 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
 
   const result: Comparison = { needed: [], add: [], change: [], remove: [] }
   const used = new Set<string>()
-  for (const short of [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]) {
+  const shortages = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]
+  for (const short of shortages) {
     const found = items.filter((i) => !isSaidNotBought(i) && foods.get(i.id)!.includes(short.foodKey))
     const [cart, left] = [found.filter(isBought), found.filter((i) => !isBought(i))]
     // The pantry cannot say whether these are enough: still being asked about, never counted, or swapped for something else.
@@ -150,7 +153,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     const want = cart.length > 0 && short.needs.length > 0 ? moreThan(cart, short) : short
     if (!want) continue
     result.needed.push(want)
-    const item = left.find((i) => i.foodKey === want.foodKey) ?? left[0]
+    const item = left.find((i) => needs.some((n) => n.tripItemId === i.id && n.foodKey === want.foodKey)) ?? left.find((i) => i.foodKey === want.foodKey) ?? left[0]
     if (!item) {
       if (!turnedDown.has(want.foodKey)) result.add.push(want)
       continue
@@ -163,8 +166,12 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     const isEnough = want.needs.length > 0 || isTyped || isSame([item.amount, item.unit], [want.amount, want.unit])
     const isOptional = item.foodKey !== want.foodKey || isSetByPerson(db, householdId, item, ['isOptional']) ? item.isOptional : want.isOptional
     if (isSame(before, after) && isEnough && isOptional === item.isOptional) continue
-    const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: want.amount, unit: want.unit }
-    result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, isOptional, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
+    // After a swap or a merge, one row can also be for dinners that name another food.
+    const others = shortages.filter((o) => o.foodKey !== want.foodKey && needs.some((n) => n.tripItemId === item.id && n.foodKey === o.foodKey))
+    const total = others.reduce<Amount | null>((sum, o) => sum && addAmounts(sum, o), want) ?? { amount: null, unit: '' }
+    const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: total.amount, unit: total.unit }
+    const covers = others.length > 0 ? new Set([want, ...others].flatMap((w) => w.needs.map((n) => n.plannedId))).size : want.covers
+    result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, covers, isOptional, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
   }
 
   for (const item of items) {
@@ -275,7 +282,7 @@ export function remakeList(change: Change, row: Row<'trip'>, isChosen: (offer: O
       change.update('tripItem', changed.itemId, {
         amount: changed.to.amount,
         unit: changed.to.unit,
-        covers: want.covers,
+        covers: changed.covers,
         isOptional: changed.isOptional,
         quotedCents: changed.isDinnersOnly ? item.quotedCents : rescale(item, changed.to),
       })

@@ -287,14 +287,18 @@ export const shoppingMutations = {
       const needs = needsOf(db, householdId, [otherId])
       // Two dinners that each need some add up. The same thing typed twice is still one thing.
       const total = needs.length > 0 && needsOf(db, householdId, [itemId]).length > 0 ? addAmounts(kept, other) : null
+      // With only one of them in the cart, that is all that was bought. The list offers what is still missing.
+      const marks = liveMarks(db, householdId, kept.tripId)
+      const inCart = [kept, other].filter((i) => statusOf(marks.get(i.id) ?? []) === 'purchased')
+      const bought = inCart.length === 1 ? inCart[0] : undefined
       for (const row of db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.mergedInto, otherId))).all()) change.update('tripItem', row.id, { mergedInto: itemId })
       change.update('tripItem', otherId, { mergedInto: itemId })
       change.update('tripItem', itemId, {
-        amount: total?.amount ?? kept.amount ?? other.amount,
-        unit: total?.unit ?? (kept.amount === null ? other.unit : kept.unit),
+        amount: bought ? bought.amount : (total?.amount ?? kept.amount ?? other.amount),
+        unit: bought ? bought.unit : (total?.unit ?? (kept.amount === null ? other.unit : kept.unit)),
         quotedCents: kept.quotedCents ?? other.quotedCents,
         swappedFrom: kept.swappedFrom ?? other.swappedFrom,
-        covers: Math.max(kept.covers, other.covers, new Set([...needs, ...needsOf(db, householdId, [itemId])].map((n) => n.plannedDinnerId)).size),
+        covers: bought ? bought.covers : Math.max(kept.covers, other.covers, new Set([...needs, ...needsOf(db, householdId, [itemId])].map((n) => n.plannedDinnerId)).size),
       })
       for (const need of needs) {
         db.insert(tripItemNeed).values({ ...need, id: randomUUID(), tripItemId: itemId }).onConflictDoNothing().run()

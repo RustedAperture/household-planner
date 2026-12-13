@@ -1,10 +1,10 @@
 import { schema } from '@planner/database'
-import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import { statusOf } from '../domain'
 import type { Reader, Row } from './change'
 import { liveMarks } from './marks'
 
-const { tripItem, tripItemNeed, changeLog, pantryMovement } = schema
+const { tripItem, tripItemNeed, changeLog, pantryMovement, plannedDinner } = schema
 
 export type TripItemRow = Row<'tripItem'>
 
@@ -41,14 +41,15 @@ export interface StandIn {
   pantryItemId: string
 }
 
-/** Foods that someone swapped on a list and bought. The dinner uses those, and the two foods stay apart for every other dinner. */
+/** Foods that someone swapped on a list and bought before the dinner was cooked. The dinner uses those, and the two foods stay apart for every other dinner. */
 export function standIns(db: Reader, householdId: string): StandIn[] {
   return db
     .select({ plannedId: tripItemNeed.plannedDinnerId, food: tripItemNeed.foodKey, name: tripItem.name, foodKey: tripItem.foodKey, pantryItemId: pantryMovement.pantryItemId })
     .from(tripItemNeed)
     .innerJoin(tripItem, and(eq(tripItem.householdId, tripItemNeed.householdId), eq(tripItem.id, tripItemNeed.tripItemId)))
+    .innerJoin(plannedDinner, and(eq(plannedDinner.householdId, tripItemNeed.householdId), eq(plannedDinner.id, tripItemNeed.plannedDinnerId)))
     .innerJoin(pantryMovement, and(eq(pantryMovement.householdId, tripItem.householdId), eq(pantryMovement.id, sql`'item:' || ${tripItem.id}`)))
-    .where(and(eq(tripItemNeed.householdId, householdId), isNotNull(tripItem.swappedFrom)))
+    .where(and(eq(tripItemNeed.householdId, householdId), isNotNull(tripItem.swappedFrom), or(isNull(plannedDinner.cookedAt), lte(pantryMovement.at, plannedDinner.cookedAt))))
     .all()
     .filter((s) => s.foodKey !== s.food)
 }

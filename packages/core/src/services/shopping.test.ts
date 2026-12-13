@@ -404,28 +404,59 @@ describe('making the list from the dinners', () => {
     expect(home.pantry()).toEqual({})
   })
 
-  it('keeps a swap when its row is merged into one that was not swapped', () => {
+  /** Beef on the 13th and chicken on the 14th, with the chicken swapped for beef. */
+  const swappedToBeef = () => {
     const home = testHousehold()
-    const planOn = (day: string, food: string) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner(`${food} night`, [{ food }]) })
-    planOn('2026-12-13', 'Beef')
-    planOn('2026-12-14', 'Chicken')
+    const planOn = (day: string, food: string, amount: number) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner(`${food} night`, [{ food, amount, unit: 'g' }]) }).value.plannedId as string
+    const beefNight = planOn('2026-12-13', 'Beef', 300)
+    planOn('2026-12-14', 'Chicken', 500)
     const tripId = home.addTrip()
     const [beef, chicken] = ['Beef', 'Chicken'].map((name) => home.shopping(tripId).items.find((i) => i.name === name)!.id)
     home.run(home.alex, 'swapItem', { itemId: chicken!, name: 'Beef' })
+    return { home, planOn, beefNight, tripId, beef, chicken, changes: () => listChangesOf(home.shopping(tripId)), amounts: () => home.shopping(tripId).items.map((i) => [i.name, i.amount, i.covers]) }
+  }
+
+  it('keeps both amounts when another dinner needs the food it was swapped to', () => {
+    const { home, beefNight, tripId, beef, chicken, changes, amounts } = swappedToBeef()
+    expect(changes()).toBeNull()
+    home.run(home.alex, 'mergeItems', { itemId: beef!, otherId: chicken! })
+    expect(amounts()).toEqual([['Beef', 800, 2]])
+    home.run(home.alex, 'setDayServings', { plannedId: beefNight, servings: 4 })
+    home.remake(tripId)
+    expect(amounts()).toEqual([['Beef', 1100, 2]])
+  })
+
+  it('counts only what was in the cart when one of two merged rows was bought', () => {
+    const { home, tripId, beef, chicken, changes } = swappedToBeef()
+    home.run(home.alex, 'tickItem', { itemId: beef!, seen: [] })
+    home.run(home.alex, 'mergeItems', { itemId: beef!, otherId: chicken! })
+    expect(home.pantry()).toEqual({ Beef: 1 })
+    expect(changes()).toMatchObject({ add: ['Beef'] })
+    home.remake(tripId)
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Beef', 300], ['Beef', 500]])
+  })
+
+  it('keeps a swap when its row is merged into one that was not swapped', () => {
+    const { home, planOn, beef, chicken, changes } = swappedToBeef()
     home.run(home.alex, 'mergeItems', { itemId: beef!, otherId: chicken! })
     home.run(home.alex, 'tickItem', { itemId: beef!, seen: [] })
     expect(home.pantry()).toEqual({ Beef: 2 })
-    planOn('2026-12-15', 'Chicken')
-    expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Chicken'] })
+    planOn('2026-12-15', 'Chicken', 500)
+    expect(changes()).toMatchObject({ add: ['Chicken'] })
   })
 
-  it('offers the rest when someone bought for fewer dinners than need it', () => {
+  it.each(['list', 'receipt'])('offers the rest when the %s says it is for fewer dinners than need it', (where) => {
     const home = testHousehold()
     for (const day of ['2026-12-13', '2026-12-14']) home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner('Stew', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
     const tripId = home.addTrip()
     const itemId = home.shopping(tripId).items[0]!.id
-    home.run(home.alex, 'updateItem', { itemId, covers: 1 })
+    if (where === 'list') home.run(home.alex, 'updateItem', { itemId, covers: 1 })
     home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    if (where === 'receipt') {
+      const receiptId = home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Beef', cents: 1000 }] })
+      home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[0]!.id, covers: 1 })
+      home.confirm(receiptId)
+    }
     home.remake(tripId)
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Beef', 1000], ['Beef', 500]])
   })

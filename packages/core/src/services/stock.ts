@@ -293,6 +293,9 @@ export function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): nu
   return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
 }
 
+/** How many dinners an item in the cart is enough for, going by its receipt if there is one. */
+export const boughtFor = (db: Reader, item: Row<'tripItem'>): number => coversOf(item, confirmedLines(db, item.householdId, eq(receiptLine.tripItemId, item.id)).map((l) => l.line))
+
 /** The list item a line most likely bought. The same food bought twice is two rows, and each purchase gets its own. */
 export function rowFor(db: Reader, line: Row<'receiptLine'>, from: Row<'receipt'>): TripItemRow | null {
   const { householdId, tripId } = from

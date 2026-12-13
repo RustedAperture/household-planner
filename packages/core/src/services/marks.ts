@@ -126,7 +126,8 @@ function itemsBefore(db: Reader, householdId: string, tripId: string, moment: nu
     .orderBy(changeLog.seq)
     .all()
   // From such a swap on, everything about the item is about what replaced it.
-  const swaps = new Set(changes.filter((c) => c.field === 'swappedFrom' && c.after !== null && c.at >= moment - TYPED_JUST_BEFORE).map((c) => c.mutationId))
+  const merges = new Set(changes.filter((c) => c.field === 'mergedInto').map((c) => c.mutationId))
+  const swaps = new Set(changes.filter((c) => c.field === 'swappedFrom' && c.after !== null && !merges.has(c.mutationId) && c.at >= moment - TYPED_JUST_BEFORE).map((c) => c.mutationId))
   const swapped = new Set<string>()
   const rows = new Map<string, Record<string, unknown>>()
   for (const c of changes) {
