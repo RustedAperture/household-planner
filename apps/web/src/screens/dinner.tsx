@@ -55,6 +55,12 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
   const hasChanges = dinner.note !== '' || data.original !== null
   const hasSteps = !isEasy || sauces.some((s) => s.isFresh && s.steps.length > 0)
   const canCook = planned && !planned.isCooked && planned.day <= today
+  const servingsPicker = (className: string) => !isEasy && !isSauce && (
+    <div className={cn('items-center gap-3', className)}>
+      <span className="flex-1 font-semibold">Servings</span>
+      {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} />}
+    </div>
+  )
 
   return (
     <Screen>
@@ -74,6 +80,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
           {dinner.rating > 0 && <Stars count={dinner.rating} size={18} />}
           {data.batch && <span className="text-[15px] text-muted-foreground">{batchText(data.batch.makes, data.batch.dinnersLeft)}</span>}
         </div>
+        {servingsPicker('hidden wide:flex')}
       </div>
       {(hasChanges || data.history.length > 0) && (
         <div className={cn(PAGE, 'flex gap-2.5 px-5 pb-4')}>
@@ -89,12 +96,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
               {planned.note && <Card className="py-3"><p className="whitespace-pre-line">{planned.note}</p></Card>}
             </Section>
           )}
-          {!isEasy && !isSauce && (
-            <div className="flex items-center gap-3">
-              <span className="flex-1 font-semibold">Servings</span>
-              {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} />}
-            </div>
-          )}
+          {servingsPicker('flex wide:hidden')}
           {!isEasy && ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
           {toBuy.length > 0 && <Section title={isSplit ? 'To buy' : 'Ingredients'}><Ingredients list={toBuy} isSplit={isSplit} /></Section>}
           {atHome.length > 0 && <Section title="At home"><Ingredients list={atHome} isSplit={false} /></Section>}
