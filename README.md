@@ -1,12 +1,77 @@
 # Household planner
 
-A self-hosted household planning app: dinners, shopping, pantry, receipts and budget. `household-planner` is a working name.
+A self-hosted app for two people to plan dinners, shop, keep a pantry and track receipts. `household-planner` is a working name.
 
-No app code yet. Start with the design:
+- Design: engineering handoff and app mockups
+- How it works inside: [docs/design.md](docs/design.md)
+- Questions and checks that need a person: [docs/morning.md](docs/morning.md)
 
-- Engineering handoff: decisions, rules and roadmap
-- App mockups: every screen of version 1
+## Try it
 
-## Setup
+```sh
+nix develop          # or run `direnv allow` once
+pnpm install && pnpm demo
+```
 
-Run `direnv allow` once. It gives you Node 24, pnpm and SQLite from `flake.nix`.
+It builds the app, makes a made-up household and prints a link for each person. Open one, then make a passkey. Press Ctrl+C to stop. Each `pnpm demo` starts again with a new household in `data/demo`.
+
+Use a computer for this. Phones need an https address, so they come after the app is on the NAS.
+
+## Put it on the NAS
+
+```sh
+cp .env.example .env                  # then fill it in
+mkdir -p backups                      # must belong to user 1000
+docker compose up -d --build
+docker compose exec app planner install --name "Our house" --time-zone America/Toronto
+```
+
+The last command prints the link for the first person. That person invites the other one in Settings, Household.
+
+- Choose `APP_URL` first. Passkeys stop working if it changes.
+- The app only listens on the NAS itself, on port 3000. Point the tunnel there and set `CLIENT_IP_HEADER=cf-connecting-ip`.
+- Keep the data on a local disk, not a network share. SQLite needs that.
+
+## Backups
+
+The `backup` container makes a checked copy every day in `backups` and keeps the newest 30. Copy that whole folder, `photos` included, to another machine. Anyone who has it can read your records. Keep `AUTH_SECRET` somewhere else.
+
+```sh
+docker compose stop
+docker compose run --rm app planner restore /backups/planner-2026-01-31T080000Z.db
+docker compose up -d
+```
+
+A restore moves the current data aside and never deletes it.
+
+## Move in from Notion
+
+1. Everyone joins the app first.
+2. In Notion, export the planner as "Markdown & CSV" with "Include subpages" on, and unzip it outside this repo.
+3. Do a trial run. It saves nothing and lists what needs a look.
+
+```sh
+docker compose run --rm -v "/path/to/export:/notion:ro" app planner import /notion --dry-run
+```
+
+4. If it looks right, stop the app and run the same command without `--dry-run`.
+
+It only imports into a household with no records. It makes a backup first and prints how to go back to it.
+
+## Other commands
+
+| Command | What it does |
+| --- | --- |
+| `planner phone-code --email you@example.com` | A code for a new phone, when nobody can sign in |
+| `planner backup` | A backup right now |
+
+On the NAS, put `docker compose exec app` in front. In this folder, use `pnpm planner …`.
+
+## Work on it
+
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | The app with live reload |
+| `pnpm types` | Type check |
+| `pnpm test` | Rules, services, backup and import |
+| `pnpm build && pnpm test:browser` | The real app in Chromium, with two phones and no signal |

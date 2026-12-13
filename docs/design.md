@@ -19,7 +19,7 @@
 
 ## One path for every change
 
-`POST /api/mutations` (and each MCP write tool) sends `{ id, name, input, at }` to the mutation runner. In one `BEGIN IMMEDIATE` transaction it:
+`POST /api/change` (and each MCP write tool) sends `{ id, name, input, at }` to the mutation runner. In one `BEGIN IMMEDIATE` transaction it:
 
 1. Finds the caller's active household. Nothing in the input can choose a household.
 2. Returns the saved result if this `id` was already applied. An `id` used by another person is refused.
@@ -116,3 +116,17 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 - Invite codes: 8 letters and digits, stored hashed, one use, 10 minutes, limited guesses. An invite creates a person. A new-phone code only adds a passkey to an existing person.
 - Magic link with sign-up off, through our own SMTP sender.
 - MCP uses Better Auth's OAuth provider. Every request checks that the person is still a member and the agent is still approved, so removing either takes effect at once.
+
+## MCP
+
+- `POST /mcp` answers Streamable HTTP requests with no session. Write tools are made from the same Zod inputs as the app's own changes, and go through the same runner.
+- A tool for people, permissions, confirming a receipt or undo is not registered at all, and the runner refuses those for an agent anyway.
+- Every write tool takes an optional `retryKey`. The same key gives the same change id, so a repeated call counts once.
+- Photos arrive as ChatGPT file parameters. The server only downloads them over https from `AGENT_FILE_HOSTS`, then draws them again as plain JPEGs.
+
+## Backup, restore and import
+
+- A backup is SQLite's own online copy, checked before it is kept. Photos never change, so all backups share one folder of them.
+- A restore is refused while anything has the database open. It gives the database a new id, which is how phones know that older data is right.
+- The Notion import replays the records through the normal changes, each at its real date, in one transaction. A trial run does the same on a copy and throws it away. Rows keep their Notion ids.
+- Old receipts are imported with the prices Notion has, and the rest of the total as one line named "Not itemised in Notion". Nothing is guessed.
