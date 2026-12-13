@@ -71,7 +71,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 ## The original plan
 
 - It is computed when read, never stored, so it cannot go stale and later edits cannot change it.
-- Shopping starts at the earliest tick or skip that was not undone, unticked or put back. If an item was typed in during the 10 minutes before that, shopping started with that item.
+- Shopping starts at the earliest tick or skip that was not undone, unticked or put back. If an item was added to an older list during the 10 minutes before that, shopping started with that item. A list that was all written in those 10 minutes is the plan.
 - The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
 - It depends only on the set of changes, so two phones that started offline agree.
 

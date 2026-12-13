@@ -1,0 +1,229 @@
+import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
+import { eq } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import { statusOf } from '../domain'
+import { read } from '../index'
+import { MINUTE, NOON, testHousehold } from './household.testing'
+
+const statusIn = (home: ReturnType<typeof testHousehold>, tripId: string, itemId: string) => statusOf(home.shopping(tripId).items.find((i) => i.id === itemId)!.marks)
+
+describe('sending the same change again', () => {
+  it('gives the first answer and does nothing twice', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const input = { tripId, itemId: randomUUID(), name: 'Milk' }
+    const id = randomUUID()
+    const first = home.tryRun(home.alex, 'addItem', input, { id })
+    expect(home.tryRun(home.alex, 'addItem', input, { id })).toEqual(first)
+    expect(home.shopping(tripId).items).toHaveLength(1)
+  })
+
+  it('refuses an id that was used for another change or by another person', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const input = { tripId, itemId: randomUUID(), name: 'Milk' }
+    const { id } = home.run(home.alex, 'addItem', input)
+    expect(home.tryRun(home.alex, 'addItem', { ...input, name: 'Bread' }, { id })).toMatchObject({ ok: false, code: 'id-reused' })
+    expect(home.tryRun(home.sam, 'addItem', input, { id })).toMatchObject({ ok: false, code: 'id-reused' })
+  })
+})
+
+describe('two people acting on one item', () => {
+  it.each([
+    ['the tick syncs first', ['tick', 'skip']],
+    ['the skip syncs first', ['skip', 'tick']],
+  ])('Purchased wins over Skip when %s', (_, order) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    for (const step of order) {
+      if (step === 'tick') home.run(home.alex, 'tickItem', { itemId, seen: [] }, { at: NOON + 5 * MINUTE })
+      else home.run(home.sam, 'skipItem', { itemId, seen: [] }, { at: NOON + 6 * MINUTE })
+    }
+    expect(statusIn(home, tripId, itemId)).toBe('purchased')
+  })
+
+  it('unticking removes only the tick that person saw', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    const mine = home.run(home.alex, 'tickItem', { itemId, seen: [] }).id
+    home.run(home.sam, 'tickItem', { itemId, seen: [] })
+    home.run(home.alex, 'clearItem', { itemId, seen: [mine] })
+    expect(statusIn(home, tripId, itemId)).toBe('purchased')
+  })
+
+  it('keeps an item that one person ticked while the other removed it', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    home.run(home.sam, 'removeItem', { itemId })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Milk'])
+  })
+
+  it('moves a late tick to the item that a duplicate was merged into', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const kept = home.addItem(tripId, 'Milk')
+    const copy = home.addItem(tripId, 'milk', {}, home.sam)
+    home.run(home.sam, 'mergeItems', { itemId: kept, otherId: copy })
+    home.run(home.alex, 'tickItem', { itemId: copy, seen: [] })
+    expect(home.shopping(tripId).items).toHaveLength(1)
+    expect(statusIn(home, tripId, kept)).toBe('purchased')
+  })
+})
+
+describe('undo', () => {
+  it('takes back my tick and brings back the skip it replaced', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    const skip = home.run(home.alex, 'skipItem', { itemId, seen: [] }).id
+    const tick = home.run(home.alex, 'tickItem', { itemId, seen: [skip] }).id
+    home.run(home.alex, 'undo', { mutationId: tick })
+    expect(statusIn(home, tripId, itemId)).toBe('skipped')
+  })
+
+  it('leaves a newer change by someone else and says whose it is', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk', { quotedCents: 500 })
+    const mine = home.run(home.alex, 'updateItem', { itemId, quotedCents: 600 }).id
+    home.run(home.sam, 'updateItem', { itemId, quotedCents: 700 })
+    expect(home.run(home.alex, 'undo', { mutationId: mine }).value).toEqual({ changedBy: 'Sam' })
+    expect(home.shopping(tripId).items[0]!.quotedCents).toBe(700)
+  })
+
+  it('never undoes another person’s change', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    const { id } = home.run(home.sam, 'tickItem', { itemId, seen: [] })
+    expect(home.tryRun(home.alex, 'undo', { mutationId: id })).toMatchObject({ ok: false, code: 'not-yours' })
+  })
+})
+
+describe('a value that someone else replaced', () => {
+  it('tells the first person and lets them put it back', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    const { rev } = home.run(home.alex, 'updateItem', { itemId, quotedCents: 600 })
+    home.run(home.sam, 'updateItem', { itemId, quotedCents: 700 })
+    const [notice] = read(home.db, home.alex, 'replacedSince', { rev })
+    expect(notice!.text).toBe('Sam changed the price of Milk')
+    home.run(home.alex, 'restoreValue', { seq: notice!.seq })
+    expect(home.shopping(tripId).items[0]!.quotedCents).toBe(600)
+  })
+})
+
+describe('the original plan', () => {
+  const summaryOf = (home: ReturnType<typeof testHousehold>, tripId: string) => {
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Milk', cents: 500 }, { name: 'Bread', cents: 400 }, { name: 'Gum', cents: 100 }] }))
+    return read(home.db, home.alex, 'tripSummary', { tripId }, home.now)
+  }
+
+  it.each([
+    ['the first tick syncs first', [0, 1]],
+    ['the first tick syncs last', [1, 0]],
+  ])('is the same when %s', (_, order) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk', { quotedCents: 500 })
+    const bread = home.addItem(tripId, 'Bread', { quotedCents: 400 })
+    home.setNow(NOON + 30 * MINUTE)
+    home.addItem(tripId, 'Gum', { quotedCents: 100 })
+    home.setNow(NOON + 60 * MINUTE)
+    const ticks = [
+      () => home.run(home.alex, 'tickItem', { itemId: milk, seen: [] }, { at: NOON + 5 * MINUTE }),
+      () => home.run(home.sam, 'tickItem', { itemId: bread, seen: [] }, { at: NOON + 40 * MINUTE }),
+    ]
+    for (const i of order) ticks[i]!()
+    expect(summaryOf(home, tripId).plannedCount).toBe(2)
+  })
+
+  it('leaves out an item added to the list just before the first tick', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk', { quotedCents: 500 })
+    home.setNow(NOON + 60 * MINUTE)
+    home.addItem(tripId, 'Gum', { quotedCents: 100 })
+    home.setNow(NOON + 62 * MINUTE)
+    home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    expect(summaryOf(home, tripId).plannedCount).toBe(1)
+  })
+
+  it('does not start from a tick that was taken back', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk', { quotedCents: 500 })
+    home.setNow(NOON + MINUTE)
+    const tick = home.run(home.alex, 'tickItem', { itemId: milk, seen: [] }).id
+    home.run(home.alex, 'clearItem', { itemId: milk, seen: [tick] })
+    home.setNow(NOON + 60 * MINUTE)
+    home.addItem(tripId, 'Bread', { quotedCents: 400 })
+    home.setNow(NOON + 120 * MINUTE)
+    home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    expect(summaryOf(home, tripId).plannedCount).toBe(2)
+  })
+
+  it('cannot start before the person had seen the list', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    home.setNow(NOON + 60 * MINUTE)
+    const { id } = home.run(home.alex, 'tickItem', { itemId, seen: [] }, { at: 0, seenAt: NOON + 30 * MINUTE })
+    expect(home.db.select().from(schema.itemMark).where(eq(schema.itemMark.id, id)).get()!.at).toBe(NOON + 30 * MINUTE)
+  })
+})
+
+describe('making the list from the dinners', () => {
+  it('adds up what two dinners need and follows a change of servings', () => {
+    const home = testHousehold()
+    const soup = home.addDinner('Tomato soup', [{ food: 'Tomatoes', amount: 800, unit: 'g' }])
+    const pasta = home.addDinner('Pasta', [{ food: 'Tomatoes', amount: 200, unit: 'g' }, { food: 'Spaghetti', amount: 250, unit: 'g' }])
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: soup }).value
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: pasta })
+    const tripId = home.addTrip()
+    const tomatoes = () => home.shopping(tripId).items.find((i) => i.name === 'Tomatoes')!
+    expect(tomatoes()).toMatchObject({ amount: 1000, unit: 'g', covers: 2 })
+    home.run(home.alex, 'setDayServings', { plannedId, servings: 4 })
+    expect(tomatoes().amount).toBe(1800)
+  })
+
+  it('does not bring back an item that a person removed, or change an amount they typed', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Pasta', [{ food: 'Tomatoes', amount: 200, unit: 'g' }, { food: 'Spaghetti', amount: 250, unit: 'g' }]) })
+    const tripId = home.addTrip()
+    const [tomatoes, spaghetti] = ['Tomatoes', 'Spaghetti'].map((n) => home.shopping(tripId).items.find((i) => i.name === n)!.id)
+    home.run(home.alex, 'removeItem', { itemId: tomatoes! })
+    home.run(home.alex, 'updateItem', { itemId: spaghetti!, amount: 900 })
+    home.run(home.alex, 'planDinner', { day: '2026-12-15', dinnerId: home.addDinner('Bolognese', [{ food: 'Spaghetti', amount: 250, unit: 'g' }]) })
+    home.run(home.alex, 'remakeList', { tripId })
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount, i.covers])).toEqual([['Spaghetti', 900, 2]])
+  })
+
+  it('says what is missing after a dinner is planned later', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Pasta', [{ food: 'Spaghetti', amount: 250, unit: 'g' }]) })
+    const [check] = home.shopping(tripId).checks
+    expect(check).toMatchObject({ kind: 'missing', title: 'Spaghetti missing', dinner: 'Pasta' })
+    home.run(home.alex, 'addMissing', { tripId, foods: check!.foods! })
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Spaghetti'])
+  })
+
+  it('asks about a staple and buys it only after "no"', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Pasta', [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }]) })
+    const tripId = home.addTrip()
+    const [ask] = home.shopping(tripId).checks
+    expect(ask).toMatchObject({ kind: 'ask', title: 'Still have olive oil?' })
+    expect(home.shopping(tripId).items).toEqual([])
+    home.run(home.alex, 'answerCheck', { tripId, key: ask!.key, answer: 'no' })
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Olive oil'])
+    expect(home.shopping(tripId).checks).toEqual([])
+  })
+})

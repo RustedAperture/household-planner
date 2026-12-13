@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { countOf, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, type Department } from '../domain'
+import type { Change, Reader, Row } from './change'
+import { liveMarks } from './marks'
+import { householdOf } from './periods'
+
+const { pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+
+export type PantryRow = Row<'pantryItem'>
+type MovementRow = typeof pantryMovement.$inferInsert
+
+export function pantryItems(db: Reader, householdId: string): PantryRow[] {
+  return db
+    .select()
+    .from(pantryItem)
+    .where(and(eq(pantryItem.householdId, householdId), isNull(pantryItem.removedAt)))
+    .orderBy(pantryItem.name)
+    .all()
+}
+
+export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.foodKeys.includes(food))
+
+/** Finds the pantry item for a food, or makes one. New names are remembered so cooking can find it later. */
+export function pantryItemFor(change: Change, name: string, department: string, alsoKnownAs: readonly string[] = []): PantryRow {
+  const keys = [...new Set([foodKey(name), ...alsoKnownAs])]
+  const items = pantryItems(change.db, change.householdId)
+  const found = keys.map((k) => findByFood(items, k)).find(Boolean)
+  if (found) {
+    change.update('pantryItem', found.id, { foodKeys: [...new Set([...found.foodKeys, ...keys])] })
+    return change.need('pantryItem', found.id)
+  }
+  const id = randomUUID()
+  change.insert('pantryItem', {
+    id,
+    name,
+    foodKeys: keys,
+    place: placeFor(department as Department),
+    trackBy: isStaple(name) ? 'level' : 'dinners',
+  })
+  return change.need('pantryItem', id)
+}
+
+/** Works the current stock out again from everything that happened to it. */
+export function refreshPantryItem(change: Change, pantryItemId: string) {
+  const movements = change.db
+    .select()
+    .from(pantryMovement)
+    .where(and(eq(pantryMovement.householdId, change.householdId), eq(pantryMovement.pantryItemId, pantryItemId)))
+    .all()
+  const checks = movements.filter((m) => m.kind !== 'cooked').map((m) => m.at)
+  change.db
+    .update(pantryItem)
+    .set({ ...replayStock(movements), checkedAt: checks.length > 0 ? Math.max(...checks) : null })
+    .where(and(eq(pantryItem.householdId, change.householdId), eq(pantryItem.id, pantryItemId)))
+    .run()
+}
+
+/** Sets what one cause did to the pantry. Null means it did nothing. The same cause never counts twice. */
+export function setMovement(change: Change, id: string, movement: Omit<MovementRow, 'householdId' | 'id'> | null) {
+  const where = and(eq(pantryMovement.householdId, change.householdId), eq(pantryMovement.id, id))
+  const before = change.db.select().from(pantryMovement).where(where).get()
+  if (!before && !movement) return
+  if (before) change.db.delete(pantryMovement).where(where).run()
+  if (movement) change.db.insert(pantryMovement).values({ ...movement, id, householdId: change.householdId }).run()
+  for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
+}
+
+function noon(db: Reader, householdId: string, day: string): number {
+  const { timeZone } = householdOf(db, householdId)
+  const guess = Date.parse(`${day}T12:00:00Z`)
+  const shown = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hour12: false }).format(guess)
+  return guess + (12 - Number(shown)) * 3_600_000
+}
+
+/** Lines on confirmed receipts. Drafts do not count for anything yet. */
+function confirmedLines(db: Reader, householdId: string, where: ReturnType<typeof eq>) {
+  return db
+    .select({ line: receiptLine, receipt })
+    .from(receiptLine)
+    .innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId)))
+    .where(and(eq(receiptLine.householdId, householdId), where, isNull(receiptLine.removedAt), isNull(receipt.removedAt), eq(receipt.status, 'confirmed')))
+    .all()
+}
+
+export const notOnReceiptKey = (itemId: string) => `not-on-receipt:${itemId}`
+
+/** A ticked item whose store's receipt is confirmed but does not list it. It adds nothing until someone says it was bought. */
+export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<'tripItem'>): boolean {
+  if (!item.storeId) return false
+  const isReceiptConfirmed = db
+    .select({ id: receipt.id })
+    .from(receipt)
+    .where(
+      and(
+        eq(receipt.householdId, householdId),
+        eq(receipt.tripId, item.tripId),
+        eq(receipt.storeId, item.storeId),
+        eq(receipt.status, 'confirmed'),
+        isNull(receipt.removedAt),
+      ),
+    )
+    .get()
+  if (!isReceiptConfirmed || confirmedLines(db, householdId, eq(receiptLine.tripItemId, item.id)).length > 0) return false
+  const answer = db
+    .select()
+    .from(checkAnswer)
+    .where(and(eq(checkAnswer.householdId, householdId), eq(checkAnswer.id, `${item.tripId}:${notOnReceiptKey(item.id)}`), isNull(checkAnswer.removedAt)))
+    .get()
+  return answer?.answer !== 'yes'
+}
+
+/**
+ * Works out what one list item put into the pantry: the confirmed receipt if it is on one, else the
+ * tick. Run after anything that touches the item, in any order, and the answer is the same.
+ */
+export function refreshItemStock(change: Change, itemId: string) {
+  const { db, householdId } = change
+  const item = change.need('tripItem', itemId)
+  if (item.mergedInto) {
+    setMovement(change, `item:${itemId}`, null)
+    return refreshItemStock(change, item.mergedInto)
+  }
+
+  const marks = liveMarks(db, householdId, item.tripId).get(itemId) ?? []
+  const isPurchased = statusOf(marks) === 'purchased'
+  if (isPurchased) linkSameFood(change, item)
+
+  const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
+  const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
+  if (!isBought || item.department === 'Household') return setMovement(change, `item:${itemId}`, null)
+
+  const ticks = marks.filter((m) => m.kind === 'purchased').map((m) => m.at)
+  const receipts = lines.map((l) => Math.min(noon(db, householdId, l.receipt.boughtOn), l.receipt.confirmedAt!))
+  const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
+  const target = pantryItemFor(change, item.name, item.department, needs.map((n) => n.food))
+  setMovement(change, `item:${itemId}`, {
+    pantryItemId: target.id,
+    kind: 'bought',
+    amount: coversOf(item, lines.map((l) => l.line)),
+    at: Math.min(...ticks, ...receipts),
+  })
+}
+
+/** How many dinners were really bought: twice the packs covers twice the dinners, unless someone typed a number. */
+function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
+  const planned = Math.max(1, item.covers)
+  if (lines.length === 0) return planned
+  const typed = lines.filter((l) => l.covers !== null)
+  if (typed.length > 0) return typed.reduce((sum, l) => sum + l.covers!, 0)
+  const wanted = countOf(item)
+  if (!wanted) return planned
+  return Math.max(1, Math.round((planned * lines.reduce((sum, l) => sum + l.count, 0)) / wanted))
+}
+
+/** A receipt line that nobody has matched is this item if the food is the same, so a late tick does not add it again. */
+function linkSameFood(change: Change, item: Row<'tripItem'>) {
+  const lines = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(
+    ({ line }) => !line.tripItemId && !line.isMatchChosen && line.foodKey === item.foodKey,
+  )
+  for (const { line } of lines) {
+    change.update('receiptLine', line.id, { tripItemId: item.id })
+    refreshLineStock(change, line.id)
+  }
+}
+
+/** A receipt line with no list item adds its own food. One with a list item counts through that item. */
+export function refreshLineStock(change: Change, lineId: string) {
+  const { db, householdId } = change
+  const [found] = confirmedLines(db, householdId, eq(receiptLine.id, lineId))
+  const category = found && change.find('budgetCategory', found.line.categoryId ?? found.receipt.categoryId)
+  const department = found ? guessDepartment(found.line.name) : 'Other'
+  if (!found || found.line.tripItemId || !category?.isFood || department === 'Household') return setMovement(change, `line:${lineId}`, null)
+  const target = pantryItemFor(change, found.line.name, department)
+  setMovement(change, `line:${lineId}`, {
+    pantryItemId: target.id,
+    kind: 'bought',
+    amount: found.line.covers ?? Math.max(1, Math.round(found.line.count)),
+    at: Math.min(noon(db, householdId, found.receipt.boughtOn), found.receipt.confirmedAt!),
+  })
+}
+
+/** Everything one receipt can have changed: its lines, the items they match, and ticked items at its store. */
+export function refreshReceiptStock(change: Change, receiptId: string, alsoItems: readonly string[] = []) {
+  const { db, householdId } = change
+  const row = change.need('receipt', receiptId)
+  const lines = db.select().from(receiptLine).where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.receiptId, receiptId))).all()
+  for (const line of lines) refreshLineStock(change, line.id)
+  const atStore = row.tripId
+    ? db.select({ id: tripItem.id }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.tripId, row.tripId), eq(tripItem.storeId, row.storeId))).all()
+    : []
+  const items = new Set([...alsoItems, ...lines.flatMap((l) => l.tripItemId ?? []), ...atStore.map((i) => i.id)])
+  for (const id of items) refreshItemStock(change, id)
+}
+
+export const foodCategories = (db: Reader, householdId: string): Set<string> =>
+  new Set(db.select({ id: budgetCategory.id }).from(budgetCategory).where(and(eq(budgetCategory.householdId, householdId), inArray(budgetCategory.isFood, [true]))).all().map((c) => c.id))

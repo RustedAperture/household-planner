@@ -1,0 +1,227 @@
+import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
+import { and, eq, isNull } from 'drizzle-orm'
+import { z } from 'zod'
+import { foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
+import { nextPosition, RuleError, type Change } from '../change'
+import { cents, day, id, name, note, periodKey } from '../inputs'
+import { loadPeriods } from '../periods'
+import { mutation } from '../runner'
+
+const { budgetAmount, payPeriodStart, paymentCard, receipt, preferredItem, store } = schema
+
+export const THEMES = ['Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Grey'] as const
+export const MODES = ['Match phone', 'Light', 'Dark'] as const
+
+/**
+ * Checks new period dates against the receipts already entered. If any would move, the person sees
+ * exactly which ones first, and their answer only counts for those.
+ */
+function moveReceipts(change: Change, periods: Periods, agreed: readonly string[]) {
+  const { db, householdId } = change
+  const moving = db
+    .select()
+    .from(receipt)
+    .where(and(eq(receipt.householdId, householdId), isNull(receipt.removedAt), eq(receipt.isPeriodChosen, false)))
+    .all()
+    .map((r) => ({ row: r, to: periods.containing(r.boughtOn) }))
+    .filter((m) => m.to !== m.row.period)
+  const isAgreed = moving.length === agreed.length && moving.every((m) => agreed.includes(m.row.id))
+  if (moving.length > 0 && !isAgreed) {
+    throw new RuleError('receipts-move', 'Some receipts would move to another pay period.', {
+      receipts: moving.map(({ row, to }) => ({
+        id: row.id,
+        title: `${change.need('store', row.storeId).name}, ${longDate(row.boughtOn)}`,
+        total: formatMoney(row.totalCents),
+        from: periods.get(row.period).label,
+        to: periods.get(to).label,
+      })),
+    })
+  }
+  for (const { row, to } of moving) change.update('receipt', row.id, { period: to })
+}
+
+const storedStarts = (change: Change) => change.db.select().from(payPeriodStart).where(eq(payPeriodStart.householdId, change.householdId)).all()
+
+export const settingsMutations = {
+  setHouseholdName: mutation({
+    area: 'settings',
+    input: z.object({ name }),
+    run: (change, input) => change.update('household', change.householdId, { name: input.name }),
+  }),
+
+  /** New amounts count from the chosen pay period, so past periods do not change. */
+  setBudgets: mutation({
+    area: 'settings',
+    input: z.object({ fromPeriod: periodKey, amounts: z.array(z.object({ categoryId: id, cents: cents.nullable() })).max(40) }),
+    run(change, { fromPeriod, amounts }) {
+      const { db, householdId } = change
+      for (const { categoryId, cents: value } of amounts) {
+        change.need('budgetCategory', categoryId)
+        const same = db.select().from(budgetAmount).where(and(eq(budgetAmount.householdId, householdId), eq(budgetAmount.categoryId, categoryId), eq(budgetAmount.fromPeriod, fromPeriod))).get()
+        if (same) change.update('budgetAmount', same.id, { cents: value })
+        else change.insert('budgetAmount', { id: randomUUID(), categoryId, fromPeriod, cents: value })
+      }
+    },
+  }),
+
+  addBudget: mutation({
+    area: 'settings',
+    input: z.object({ categoryId: id, name, cents: cents.nullable(), fromPeriod: periodKey }),
+    run(change, input) {
+      const { db, householdId } = change
+      const same = db.select().from(schema.budgetCategory).where(and(eq(schema.budgetCategory.householdId, householdId), isNull(schema.budgetCategory.removedAt))).all().find((c) => foodKey(c.name) === foodKey(input.name))
+      if (same) throw new RuleError('exists', `There is already a ${same.name} budget.`)
+      change.insert('budgetCategory', { id: input.categoryId, name: input.name, position: nextPosition(db, householdId, 'budgetCategory') })
+      if (input.cents !== null) change.insert('budgetAmount', { id: randomUUID(), categoryId: input.categoryId, fromPeriod: input.fromPeriod, cents: input.cents })
+    },
+  }),
+
+  removeBudget: mutation({
+    area: 'settings',
+    input: z.object({ categoryId: id }),
+    run(change, { categoryId }) {
+      if (change.need('budgetCategory', categoryId).isFood) throw new RuleError('needed', 'The grocery budget is used by shopping trips, so it has to stay.')
+      change.update('budgetCategory', categoryId, { removedAt: change.now })
+    },
+  }),
+
+  /** When periods usually start. Periods that already have receipts or their own date keep it. */
+  setUsualPeriods: mutation({
+    area: 'settings',
+    input: z.object({ firstDay: z.int().min(1).max(14), secondDay: z.int().min(2).max(28), isMovedByTrip: z.boolean(), moving: z.array(id).default([]) }),
+    run(change, input) {
+      if (input.secondDay <= input.firstDay) throw new RuleError('bad-dates', 'The second start has to be later in the month than the first.')
+      change.update('household', change.householdId, { firstPeriodDay: input.firstDay, secondPeriodDay: input.secondDay, isPeriodMovedByTrip: input.isMovedByTrip })
+      const next = loadPeriods(change.db, change.householdId)
+      for (const start of storedStarts(change)) {
+        if (!next.canStartOn(start.id, start.startsOn)) throw new RuleError('bad-dates', `${next.get(start.id).label} starts on ${longDate(start.startsOn)}, which does not fit those days. Change that date first.`)
+      }
+      moveReceipts(change, next, input.moving)
+    },
+  }),
+
+  setPeriodStarts: mutation({
+    area: 'settings',
+    input: z.object({ starts: z.array(z.object({ period: periodKey, startsOn: day })).min(1).max(12), moving: z.array(id).default([]) }),
+    run(change, { starts, moving }) {
+      const { db, householdId } = change
+      const before = loadPeriods(db, householdId)
+      for (const { period, startsOn } of starts) {
+        if (before.startOf(period) === startsOn) continue
+        const row = storedStarts(change).find((s) => s.id === period)
+        const value: Omit<PeriodStart, 'key'> = { startsOn, source: 'manual' }
+        if (row) change.update('payPeriodStart', period, value)
+        else change.insert('payPeriodStart', { id: period, ...value })
+      }
+      const after = loadPeriods(db, householdId)
+      for (const { period, startsOn } of starts) {
+        if (!after.canStartOn(period, startsOn)) throw new RuleError('bad-dates', `${after.get(period).label} has to start after the one before it and before the next one.`)
+      }
+      moveReceipts(change, after, moving)
+    },
+  }),
+
+  saveCard: mutation({
+    area: 'settings',
+    input: z.object({ cardId: id, name, isUsual: z.boolean().default(false) }),
+    run(change, input) {
+      const { db, householdId } = change
+      // Card numbers must never be stored, even by accident.
+      if (/(?:\d[ -]?){12,}/.test(input.name)) throw new RuleError('card-number', 'Use a name for the card, not its number.')
+      if (change.find('paymentCard', input.cardId)) change.update('paymentCard', input.cardId, { name: input.name })
+      else change.insert('paymentCard', { id: input.cardId, name: input.name, position: nextPosition(db, householdId, 'paymentCard') })
+      const cards = db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).all()
+      const isUsual = input.isUsual || cards.length === 1
+      if (isUsual) for (const card of cards) change.update('paymentCard', card.id, { isUsual: card.id === input.cardId })
+    },
+  }),
+
+  removeCard: mutation({
+    area: 'settings',
+    input: z.object({ cardId: id }),
+    run(change, { cardId }) {
+      change.update('paymentCard', cardId, { removedAt: change.now, isUsual: false })
+    },
+  }),
+
+  savePreferredItem: mutation({
+    area: 'settings',
+    input: z.object({
+      preferredItemId: id,
+      name,
+      prefer: z.array(name).max(30).default([]),
+      avoid: z.array(name).max(30).default([]),
+      isOnlyPreferred: z.boolean().default(false),
+      keepOnHand: z.int().min(0).max(50).default(0),
+    }),
+    run(change, { preferredItemId, ...input }) {
+      const row = change.find('preferredItem', preferredItemId)
+      const same = change.db.select().from(preferredItem).where(and(eq(preferredItem.householdId, change.householdId), eq(preferredItem.foodKey, foodKey(input.name)), isNull(preferredItem.removedAt))).get()
+      if (same && same.id !== preferredItemId) throw new RuleError('exists', `${same.name} is already in the list.`)
+      if (row) change.update('preferredItem', preferredItemId, { ...input, foodKey: foodKey(input.name) })
+      else change.insert('preferredItem', { id: preferredItemId, ...input, foodKey: foodKey(input.name) })
+    },
+  }),
+
+  removePreferredItem: mutation({
+    area: 'settings',
+    input: z.object({ preferredItemId: id }),
+    run(change, { preferredItemId }) {
+      const isUsed = change.db.select().from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), eq(schema.dinner.preferredItemId, preferredItemId), isNull(schema.dinner.removedAt))).get()
+      if (isUsed) throw new RuleError('needed', `The easy dinner ${isUsed.name} uses this. Remove the dinner first.`)
+      change.update('preferredItem', preferredItemId, { removedAt: change.now })
+    },
+  }),
+
+  saveStore: mutation({
+    area: 'settings',
+    input: z.object({ storeId: id, name, bestFor: z.string().trim().max(200).default(''), loyalty: z.string().trim().max(60).default('') }),
+    run(change, { storeId, ...input }) {
+      const { db, householdId } = change
+      const same = db.select().from(store).where(eq(store.householdId, householdId)).all().find((s) => foodKey(s.name) === foodKey(input.name) && s.id !== storeId)
+      if (same?.removedAt === null && same.isPreferred) throw new RuleError('exists', `${same.name} is already in the list.`)
+      // A store first seen on a receipt becomes a preferred one, so its receipts stay with it.
+      const target = same?.id ?? storeId
+      if (change.find('store', target)) change.update('store', target, { ...input, isPreferred: true, removedAt: null })
+      else change.insert('store', { id: target, ...input, position: nextPosition(db, householdId, 'store') })
+    },
+  }),
+
+  removeStore: mutation({
+    area: 'settings',
+    input: z.object({ storeId: id }),
+    run: (change, { storeId }) => change.update('store', storeId, { removedAt: change.now }),
+  }),
+
+  setWeeklyPlan: mutation({
+    area: 'settings',
+    input: z.object({
+      dinnersPerWeek: z.object({ Protein: z.int().min(0).max(7), 'Vegetarian protein': z.int().min(0).max(7), Vegetarian: z.int().min(0).max(7), Carb: z.int().min(0).max(7) }),
+      gymDays: z.array(z.enum(WEEK as unknown as [string, ...string[]])).max(7),
+      favouriteSources: z.array(name).max(100),
+    }),
+    run(change, input) {
+      if (Object.values(input.dinnersPerWeek).reduce((a, b) => a + b, 0) > 7) throw new RuleError('too-many', 'A week has seven dinners.')
+      change.update('household', change.householdId, input)
+    },
+  }),
+
+  setAgentNote: mutation({
+    area: 'settings',
+    input: z.object({ note }),
+    run: (change, input) => change.update('household', change.householdId, { agentNote: input.note }),
+  }),
+
+  setAgentAccess: mutation({
+    area: 'permissions',
+    input: z.object({ access: z.object({ dinners: z.boolean(), shopping: z.boolean(), receipts: z.boolean(), pantry: z.boolean(), settings: z.boolean() }) }),
+    run: (change, input) => change.update('household', change.householdId, { agentAccess: input.access }),
+  }),
+
+  setAppearance: mutation({
+    area: 'personal',
+    input: z.object({ theme: z.enum(THEMES), mode: z.enum(MODES) }),
+    run: (change, input) => change.update('member', change.actor.memberId, input),
+  }),
+}

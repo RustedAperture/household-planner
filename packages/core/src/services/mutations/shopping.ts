@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
+import { and, eq, isNull } from 'drizzle-orm'
+import { z } from 'zod'
+import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf } from '../../domain'
+import { RuleError, type Change, type Reader } from '../change'
+import { amount, cents, day, department, id, name, unit } from '../inputs'
+import { changeMarks, liveMarks } from '../marks'
+import { loadPeriods } from '../periods'
+import { mutation } from '../runner'
+import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
+import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds, tripItems } from '../trips'
+
+const { trip, tripItem, receipt, tripItemNeed } = schema
+
+const tripDates = { shopOn: day, firstDinner: day, lastDinner: day }
+
+function checkDates(input: { firstDinner: string; lastDinner: string }) {
+  if (input.lastDinner < input.firstDinner) throw new RuleError('bad-dates', 'The last dinner is before the first one.')
+}
+
+/** A trip close to a usual start date becomes the start of that pay period, unless that would move a receipt. */
+function movePeriodToTrip(change: Change, shopOn: string) {
+  const { db, householdId } = change
+  if (!change.need('household', householdId).isPeriodMovedByTrip) return
+  const periods = loadPeriods(db, householdId)
+  const key = periods.movedByTrip(shopOn)
+  if (!key) return
+  const usual = periods.startOf(key)
+  const [from, to] = usual < shopOn ? [usual, shopOn] : [shopOn, usual]
+  const wouldMove = db.select({ boughtOn: receipt.boughtOn }).from(receipt).where(and(eq(receipt.householdId, householdId), isNull(receipt.removedAt), eq(receipt.isPeriodChosen, false))).all().some((r) => from <= r.boughtOn && r.boughtOn < to)
+  if (!wouldMove) change.insert('payPeriodStart', { id: key, startsOn: shopOn, source: 'trip' })
+}
+
+function openTrip(change: Change, tripId: string) {
+  const row = change.need('trip', tripId)
+  if (row.removedAt !== null) throw new RuleError('not-found', 'That trip is no longer here.')
+  return row
+}
+
+const lastPosition = (db: Reader, householdId: string, tripId: string) => Math.max(0, ...tripItems(db, householdId, tripId).map((i) => i.position))
+
+const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
+  mutation({
+    area: 'shopping',
+    isOffline: true,
+    input: z.object({ itemId: id, seen: z.array(id).max(50) }),
+    run(change, { itemId, seen }) {
+      refreshItemStock(change, changeMarks(change, kind, itemId, seen))
+    },
+  })
+
+export const shoppingMutations = {
+  createTrip: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, ...tripDates }),
+    run(change, input) {
+      checkDates(input)
+      const { db, householdId } = change
+      const same = db.select().from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, input.shopOn), isNull(trip.removedAt))).get()
+      if (same) throw new RuleError('trip-exists', 'There is already a trip on that day.', { tripId: same.id })
+      change.insert('trip', { id: input.tripId, shopOn: input.shopOn, firstDinner: input.firstDinner, lastDinner: input.lastDinner, createdAt: change.now })
+      movePeriodToTrip(change, input.shopOn)
+      remakeList(change, change.need('trip', input.tripId))
+      return { tripId: input.tripId }
+    },
+  }),
+
+  updateTrip: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, ...tripDates }),
+    run(change, { tripId, ...dates }) {
+      checkDates(dates)
+      openTrip(change, tripId)
+      change.update('trip', tripId, dates)
+      movePeriodToTrip(change, dates.shopOn)
+    },
+  }),
+
+  remakeList: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id }),
+    run(change, { tripId }) {
+      remakeList(change, openTrip(change, tripId))
+    },
+  }),
+
+  finishTrip: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, isDone: z.boolean() }),
+    run(change, { tripId, isDone }) {
+      openTrip(change, tripId)
+      change.update('trip', tripId, { doneAt: isDone ? change.now : null })
+    },
+  }),
+
+  removeTrip: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id }),
+    run(change, { tripId }) {
+      openTrip(change, tripId)
+      const { db, householdId } = change
+      const isUsed =
+        liveMarks(db, householdId, tripId).size > 0 ||
+        db.select({ id: receipt.id }).from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt))).get()
+      if (isUsed) throw new RuleError('trip-used', 'This trip already has purchases or receipts, so it stays in your history.')
+      change.update('trip', tripId, { removedAt: change.now })
+    },
+  }),
+
+  addItem: mutation({
+    area: 'shopping',
+    isOffline: true,
+    input: z.object({
+      tripId: id,
+      itemId: id,
+      name,
+      amount: amount.optional(),
+      unit: unit.optional(),
+      storeId: id.nullish(),
+      department: department.optional(),
+      quotedCents: cents.nullish(),
+      priceSource: z.string().trim().max(200).optional(),
+      /** Planned dinners that need it. */
+      plannedIds: z.array(id).max(60).optional(),
+    }),
+    run(change, input) {
+      const { db, householdId } = change
+      openTrip(change, input.tripId)
+      const food = foodKey(input.name)
+      if (!food) throw new RuleError('bad-name', 'Give the item a name.')
+      const before = db.select({ department: tripItem.department }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).get()
+      const quantity = { amount: input.amount ?? null, unit: normalUnit(input.unit ?? '') }
+      change.insert('tripItem', {
+        id: input.itemId,
+        tripId: input.tripId,
+        name: input.name,
+        foodKey: food,
+        ...quantity,
+        storeId: input.storeId ?? null,
+        department: input.department ?? before?.department ?? guessDepartment(input.name),
+        quotedCents: input.quotedCents ?? null,
+        priceSource: input.priceSource ?? '',
+        covers: new Set(input.plannedIds).size,
+        addedBy: change.actor.userId,
+        createdAt: change.at,
+        position: lastPosition(db, householdId, input.tripId) + 1,
+      })
+      if (input.plannedIds?.length) setNeeds(change, input.itemId, { foodKey: food, needs: input.plannedIds.map((plannedId) => ({ plannedId, foodKey: food, amount: null, unit: '' })) })
+      return { itemId: input.itemId }
+    },
+  }),
+
+  tickItem: markMutation('tickItem'),
+  clearItem: markMutation('clearItem'),
+  skipItem: markMutation('skipItem'),
+
+  updateItem: mutation({
+    area: 'shopping',
+    input: z.object({
+      itemId: id,
+      name: name.optional(),
+      amount: amount.optional(),
+      unit: unit.optional(),
+      storeId: id.nullable().optional(),
+      department: department.optional(),
+      quotedCents: cents.nullable().optional(),
+      priceSource: z.string().trim().max(200).optional(),
+      covers: z.int().min(0).max(60).optional(),
+      isOptional: z.boolean().optional(),
+    }),
+    run(change, { itemId, ...patch }) {
+      const item = change.need('tripItem', itemId)
+      if (patch.storeId) change.need('store', patch.storeId)
+      change.update('tripItem', itemId, {
+        ...patch,
+        ...(patch.unit !== undefined && { unit: normalUnit(patch.unit) }),
+        ...(patch.name !== undefined && { foodKey: foodKey(patch.name) }),
+        // A typed price is the person's own, so the old source would be wrong.
+        ...(patch.quotedCents !== undefined && patch.quotedCents !== item.quotedCents && { priceSource: patch.priceSource ?? '' }),
+      })
+      refreshItemStock(change, itemId)
+    },
+  }),
+
+  swapItem: mutation({
+    area: 'shopping',
+    input: z.object({ itemId: id, name, quotedCents: cents.nullish(), storeId: id.nullish() }),
+    run(change, input) {
+      const item = change.need('tripItem', input.itemId)
+      change.update('tripItem', input.itemId, {
+        name: input.name,
+        foodKey: foodKey(input.name),
+        swappedFrom: item.swappedFrom ?? item.name,
+        quotedCents: input.quotedCents ?? null,
+        priceSource: '',
+        ...(input.storeId && { storeId: input.storeId }),
+      })
+      refreshItemStock(change, input.itemId)
+    },
+  }),
+
+  removeItem: mutation({
+    area: 'shopping',
+    input: z.object({ itemId: id }),
+    run(change, { itemId }) {
+      const item = change.need('tripItem', itemId)
+      const marks = liveMarks(change.db, change.householdId, item.tripId).get(itemId) ?? []
+      if (statusOf(marks) === 'purchased') throw new RuleError('is-purchased', 'This is already in the cart. Untick it first.')
+      change.update('tripItem', itemId, { removedAt: change.now })
+    },
+  }),
+
+  mergeItems: mutation({
+    area: 'shopping',
+    input: z.object({ itemId: id, otherId: id }),
+    run(change, { itemId, otherId }) {
+      const { db, householdId } = change
+      const [kept, other] = [change.need('tripItem', itemId), change.need('tripItem', otherId)]
+      if (itemId === otherId || kept.tripId !== other.tripId) throw new RuleError('cannot-merge', 'These two cannot be merged.')
+      if (kept.mergedInto || other.mergedInto) throw new RuleError('already-merged', 'Someone has already merged these.')
+      const needs = needsOf(db, householdId, [otherId])
+      // Two dinners that each need some add up. The same thing typed twice is still one thing.
+      const total = needs.length > 0 && needsOf(db, householdId, [itemId]).length > 0 ? addAmounts(kept, other) : null
+      for (const row of db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.mergedInto, otherId))).all()) change.update('tripItem', row.id, { mergedInto: itemId })
+      change.update('tripItem', otherId, { mergedInto: itemId })
+      change.update('tripItem', itemId, {
+        amount: total?.amount ?? kept.amount ?? other.amount,
+        unit: total?.unit ?? (kept.amount === null ? other.unit : kept.unit),
+        quotedCents: kept.quotedCents ?? other.quotedCents,
+        covers: Math.max(kept.covers, other.covers, new Set([...needs, ...needsOf(db, householdId, [itemId])].map((n) => n.plannedDinnerId)).size),
+      })
+      for (const need of needs) {
+        db.insert(tripItemNeed).values({ ...need, id: randomUUID(), tripItemId: itemId }).onConflictDoNothing().run()
+      }
+      refreshItemStock(change, otherId)
+    },
+  }),
+
+  answerCheck: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, key: z.string().min(1).max(300), answer: z.enum(['ignore', 'yes', 'no']) }),
+    run(change, { tripId, key, answer }) {
+      const { db, householdId } = change
+      const row = openTrip(change, tripId)
+      const answerId = `${tripId}:${key}`
+      if (change.find('checkAnswer', answerId)) change.update('checkAnswer', answerId, { answer, removedAt: null })
+      else change.insert('checkAnswer', { id: answerId, tripId, answer })
+
+      if (key.startsWith(askKey(''))) {
+        const food = key.slice(askKey('').length)
+        const asked = [...planTrip(db, householdId, row, change.now).plan.ask, ...compareList(db, householdId, row, change.now).needed].find((a) => a.foodKey === food)
+        if (answer !== 'ignore') {
+          const item = pantryItemFor(change, asked?.name ?? food, guessDepartment(food))
+          const isCounted = item.trackBy === 'dinners'
+          setMovement(change, `${isCounted ? 'count' : 'level'}:${change.mutationId}`, {
+            pantryItemId: item.id,
+            kind: isCounted ? 'counted' : 'level',
+            amount: isCounted && answer === 'yes' ? (asked?.covers ?? 1) : 0,
+            level: isCounted ? null : answer === 'yes' ? 'in' : 'out',
+            at: change.now,
+          })
+        }
+        if (answer === 'no') remakeList(change, row, new Set([food]))
+      }
+      if (key.startsWith(notOnReceiptKey(''))) {
+        const itemId = key.slice(notOnReceiptKey('').length)
+        if (change.find('tripItem', itemId)) refreshItemStock(change, itemId)
+      }
+    },
+  }),
+
+  addMissing: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, foods: z.array(z.string().max(200)).min(1).max(60) }),
+    run(change, { tripId, foods }) {
+      remakeList(change, openTrip(change, tripId), new Set(foods))
+    },
+  }),
+}

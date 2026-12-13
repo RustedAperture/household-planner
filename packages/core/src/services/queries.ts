@@ -1,0 +1,520 @@
+import { schema } from '@planner/database'
+import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { z } from 'zod'
+import {
+  addDays,
+  budgetShares,
+  dayIn,
+  dayRange,
+  daysBetween,
+  daysFrom,
+  foodKey,
+  formatAmount,
+  originalOf,
+  recipeForDay,
+  shiftPeriod,
+  stepText,
+  summarizeTrip,
+  tripTotals,
+  type DayChange,
+  type PeriodKey,
+} from '../domain'
+import { RuleError, type Actor, type Reader, type Row } from './change'
+import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
+import { day, id, periodKey } from './inputs'
+import { itemsBefore, shoppingStart } from './marks'
+import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
+import { pricesFor } from './prices'
+import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
+import { findByFood, foodCategories, pantryItems } from './stock'
+import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot, tripItems } from './trips'
+
+const { trip, receipt, dinner, plannedDinner, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+
+const PLAN_DAYS = 14
+
+interface Query<S extends z.ZodType = z.ZodType, R = unknown> {
+  input: S
+  run(db: Reader, actor: Actor, input: z.output<S>, now: number): R
+}
+const query = <S extends z.ZodType, R>(definition: Query<S, R>): Query<S, R> => definition
+
+const tripsOf = (db: Reader, householdId: string) => db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt))).orderBy(desc(trip.shopOn)).all()
+
+const receiptsWhere = (db: Reader, householdId: string, status: 'draft' | 'confirmed') =>
+  db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.status, status), isNull(receipt.removedAt))).orderBy(desc(receipt.boughtOn), desc(receipt.createdAt)).all()
+
+function toReview(db: Reader, householdId: string) {
+  const drafts = receiptsWhere(db, householdId, 'draft')
+  return { count: drafts.length, totalCents: drafts.reduce((sum, r) => sum + r.totalCents, 0) }
+}
+
+/** Confirmed spending that counts in one pay period, including later shares of split costs. */
+export function spending(db: Reader, householdId: string, period: PeriodKey) {
+  const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+  const shares: { categoryId: string; store: string; receiptId: string; cents: number; split: { name: string; share: number; of: number } | null }[] = []
+  for (const row of receiptsWhere(db, householdId, 'confirmed')) {
+    if (row.period > period) continue
+    for (const line of costedLines(db, row)) {
+      for (const share of budgetShares(line.cost.totalCents, row.period, line.splitPeriods)) {
+        if (share.period !== period) continue
+        shares.push({
+          categoryId: line.categoryId ?? row.categoryId,
+          store: stores.get(row.storeId)!,
+          receiptId: row.id,
+          cents: share.cents,
+          split: line.splitPeriods > 1 ? { name: line.name, share: share.share, of: line.splitPeriods } : null,
+        })
+      }
+    }
+  }
+  return shares
+}
+
+function budget(db: Reader, householdId: string, period: PeriodKey) {
+  const shares = spending(db, householdId, period)
+  return db
+    .select()
+    .from(budgetCategory)
+    .where(eq(budgetCategory.householdId, householdId))
+    .orderBy(asc(budgetCategory.position))
+    .all()
+    .map((c) => {
+      const mine = shares.filter((s) => s.categoryId === c.id)
+      const stores = [...Map.groupBy(mine, (s) => s.store)].map(([name, list]) => ({
+        name,
+        cents: list.reduce((sum, s) => sum + s.cents, 0),
+        receiptIds: [...new Set(list.map((s) => s.receiptId))],
+        splits: list.flatMap((s) => s.split ?? []),
+      }))
+      return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, limitCents: budgetFor(db, householdId, c.id, period), spentCents: mine.reduce((sum, s) => sum + s.cents, 0), stores }
+    })
+    .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null))
+}
+
+function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: ReturnType<typeof ratings>) {
+  const stock = d.type === 'Easy' ? findByFood(pantryItems(db, householdId), easyFood(db, householdId, d)) : undefined
+  return {
+    id: d.id,
+    name: d.name,
+    type: d.type,
+    source: d.source,
+    isOwn: d.isOwn,
+    photoId: d.photoId,
+    servings: d.servings,
+    rating: rated.get(d.id)?.rating ?? 0,
+    isFavourite: rated.get(d.id)?.isFavourite ?? false,
+    atHome: d.type === 'Easy' ? { count: stock?.dinnersLeft ?? 0, place: stock?.place ?? 'Freezer' } : null,
+  }
+}
+
+const easyFood = (db: Reader, householdId: string, d: DinnerRow) =>
+  (d.preferredItemId && db.select({ key: preferredItem.foodKey }).from(preferredItem).where(and(eq(preferredItem.householdId, householdId), eq(preferredItem.id, d.preferredItemId))).get()?.key) || foodKey(d.name)
+
+function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: DinnerRow | null, rated: ReturnType<typeof ratings>) {
+  return {
+    id: planned.id,
+    day: planned.day,
+    servings: planned.servings,
+    isCooked: planned.cookedAt !== null,
+    rating: planned.rating,
+    dinner: d ? dinnerCard(db, householdId, d, rated) : null,
+  }
+}
+
+const people = (db: Reader, householdId: string) => peopleOf(db, householdId).filter((p) => p.removedAt === null).map(({ userId, name, position }) => ({ userId, name, position }))
+
+export const queries = {
+  session: query({
+    input: z.object({}),
+    run(db, actor) {
+      const me = db.select().from(member).where(and(eq(member.householdId, actor.householdId), eq(member.id, actor.memberId))).get()!
+      return { memberId: me.id, userId: me.userId, name: me.name, position: me.position, theme: me.theme, mode: me.mode, householdId: actor.householdId, household: householdOf(db, actor.householdId).name, people: people(db, actor.householdId) }
+    },
+  }),
+
+  home: query({
+    /** Which 14 days to show: 0 holds today, -1 and 1 are the ones before and after. */
+    input: z.object({ page: z.coerce.number().int().min(-60).max(60).default(0) }),
+    run(db, { householdId }, { page }, now) {
+      const home = householdOf(db, householdId)
+      const today = dayIn(home.timeZone, now)
+      const trips = tripsOf(db, householdId)
+      const last = trips.find((t) => t.shopOn <= today)
+      // The 14 days start on shopping day. With no trip for a while, they still always hold today.
+      const start = last ? addDays(last.shopOn, Math.floor(daysBetween(last.shopOn, today) / PLAN_DAYS) * PLAN_DAYS) : today
+      const first = addDays(start, page * PLAN_DAYS)
+      const end = addDays(first, PLAN_DAYS - 1)
+      const rated = ratings(db, householdId)
+      const planned = plannedBetween(db, householdId, first, end)
+      const shopDays = new Set(trips.map((t) => t.shopOn))
+      const yesterday = plannedBetween(db, householdId, addDays(today, -1), addDays(today, -1))[0]
+      const period = loadPeriods(db, householdId).containing(today)
+      return {
+        today,
+        range: dayRange(first, end),
+        gymDays: home.gymDays,
+        days: daysFrom(first, PLAN_DAYS).map((d) => {
+          const on = planned.find((p) => p.planned.day === d)
+          return { day: d, isShoppingDay: shopDays.has(d), planned: on ? plannedCard(db, householdId, on.planned, on.dinner, rated) : null }
+        }),
+        askCooked: yesterday?.dinner && !yesterday.planned.cookedAt && !yesterday.planned.isCookedAnswered ? { plannedId: yesterday.planned.id, name: yesterday.dinner.name } : null,
+        left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents })),
+        toReview: toReview(db, householdId),
+      }
+    },
+  }),
+
+  dinners: query({
+    input: z.object({}),
+    run(db, { householdId }) {
+      const rated = ratings(db, householdId)
+      return db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().map((d) => dinnerCard(db, householdId, d, rated)).sort((a, b) => Number(b.type === 'Easy') - Number(a.type === 'Easy') || a.name.localeCompare(b.name))
+    },
+  }),
+
+  dinner: query({
+    input: z.object({ dinnerId: id.optional(), plannedId: id.optional() }).refine((i) => i.dinnerId ?? i.plannedId, 'Choose a dinner.'),
+    run(db, { householdId }, input, now) {
+      const planned = input.plannedId ? db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, input.plannedId))).get() : undefined
+      const dinnerId = planned?.dinnerId ?? input.dinnerId
+      const d = dinnerId ? db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, dinnerId))).get() : undefined
+      if (!d || (input.plannedId && !planned)) throw new RuleError('not-found', 'That dinner is no longer here.')
+
+      const recipe = planned ? recipeOn(planned, d) : { ...d.recipe, servings: d.servings }
+      const trips = planned ? tripsOf(db, householdId).filter((t) => t.doneAt === null && t.firstDinner <= planned.day && planned.day <= t.lastDinner) : []
+      const list = trips[0] ? listItems(db, householdId, trips[0].id) : []
+      const atHome = new Set(
+        (trips[0] ? compareList(db, householdId, trips[0], now) : planTrip(db, householdId, { firstDinner: planned?.day ?? '9999-01-01', lastDinner: planned?.day ?? '9999-01-01' }, now).plan).atHome
+          .filter((a) => a.plannedId === planned?.id)
+          .map((a) => a.foodKey),
+      )
+      const original = d.original ? { ...d.original.recipe, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.original!.servings })) } : null
+      const base = planned?.dayChange ? { ...d.recipe, ingredients: d.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.servings })) } : null
+      const history = db
+        .select()
+        .from(plannedDinner)
+        .where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.dinnerId, d.id), isNull(plannedDinner.removedAt)))
+        .orderBy(desc(plannedDinner.day))
+        .all()
+        .filter((p) => p.cookedAt !== null)
+      return {
+        rev: householdOf(db, householdId).rev,
+        dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId)), sourceUrl: d.sourceUrl, note: d.note },
+        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isChangedForDay: planned.dayChange !== null, isRemoved: planned.removedAt !== null } : null,
+        servings: recipe.servings,
+        ingredients: recipe.ingredients.map((i) => ({
+          ...i,
+          text: formatAmount(i),
+          was: originalOf(i, base) ?? originalOf(i, original),
+          isAtHome: atHome.has(foodKey(i.food)),
+          isOnList: list.some((l) => l.foodKey === foodKey(i.food) || l.dinners.some((n) => n.plannedId === planned?.id && hasNeed(db, householdId, l.id, n.plannedId, foodKey(i.food)))),
+        })),
+        steps: recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, recipe.ingredients) })),
+        isOnOpenList: trips.length > 0,
+        original: d.original ? { servings: d.original.servings, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })), steps: d.original.recipe.steps.map((s) => stepText(s.text, d.original!.recipe.ingredients)) } : null,
+        history: history.map((p) => ({ plannedId: p.id, day: p.day, rating: p.rating, note: p.note })),
+      }
+    },
+  }),
+
+  rating: query({
+    input: z.object({ plannedId: id }),
+    run(db, { householdId }, { plannedId }) {
+      const found = db.select({ planned: plannedDinner, dinner }).from(plannedDinner).innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId))).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, plannedId), isNull(plannedDinner.removedAt))).get()
+      if (!found) throw new RuleError('not-found', 'That dinner is no longer here.')
+      const foods = found.dinner.type === 'Easy' ? [easyFood(db, householdId, found.dinner)] : (found.planned.cooked?.recipe ?? found.dinner.recipe).ingredients.map((i) => foodKey(i.food))
+      const pantry = pantryItems(db, householdId)
+      const left = [...new Set(foods.flatMap((f) => findByFood(pantry, f) ?? []))].filter((i) => i.trackBy === 'dinners')
+      const { planned } = found
+      return {
+        plannedId,
+        dinnerId: found.dinner.id,
+        name: found.dinner.name,
+        isEasy: found.dinner.type === 'Easy',
+        isCooked: planned.cookedAt !== null,
+        rating: planned.rating,
+        isMakeAgain: planned.isMakeAgain,
+        note: planned.note,
+        photoId: planned.photoId,
+        left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })),
+      }
+    },
+  }),
+
+  pantry: query({
+    input: z.object({}),
+    run(db, { householdId }, _, now) {
+      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const dinners = plannedBetween(db, householdId, today, addDays(today, 60)).filter((p) => p.dinner && !p.planned.cookedAt)
+      return {
+        items: pantryItems(db, householdId)
+          .filter((i) => (i.trackBy === 'dinners' ? (i.dinnersLeft ?? 0) > 0 : i.level === 'in' || i.level === 'low'))
+          .map((i) => ({
+            id: i.id,
+            name: i.name,
+            place: i.place,
+            trackBy: i.trackBy,
+            dinnersLeft: i.dinnersLeft ?? 0,
+            level: i.level ?? 'in',
+            bestBefore: i.bestBefore,
+            isUseSoon: i.bestBefore !== null && daysBetween(today, i.bestBefore) <= 5,
+            note: i.note,
+            usedBy: dinners
+              .filter(({ planned, dinner: d }) => (d!.type === 'Easy' ? i.foodKeys.includes(easyFood(db, householdId, d!)) : recipeForDay(d!.recipe, planned.dayChange as DayChange | null).ingredients.some((g) => i.foodKeys.includes(foodKey(g.food)))))
+              .map(({ planned, dinner: d }) => ({ plannedId: planned.id, day: planned.day, name: d!.name })),
+          })),
+      }
+    },
+  }),
+
+  trips: query({
+    input: z.object({}),
+    run(db, { householdId }, _, now) {
+      const periods = loadPeriods(db, householdId)
+      const food = foodCategory(db, householdId)
+      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const all = tripsOf(db, householdId)
+      const card = (t: Row<'trip'>) => {
+        const items = listItems(db, householdId, t.id)
+        return { id: t.id, shopOn: t.shopOn, firstDinner: t.firstDinner, lastDinner: t.lastDinner, itemCount: items.length, ...tripTotals(items), budgetCents: food ? budgetFor(db, householdId, food.id, periods.containing(t.shopOn)) : null }
+      }
+      const last = all[0]
+      return {
+        today,
+        open: all.filter((t) => t.doneAt === null).map(card).reverse(),
+        earlier: all.filter((t) => t.doneAt !== null).map((t) => ({ id: t.id, shopOn: t.shopOn })),
+        next: last && last.shopOn >= addDays(today, -PLAN_DAYS) ? { shopOn: addDays(last.shopOn, PLAN_DAYS), firstDinner: addDays(last.lastDinner, 1), lastDinner: addDays(last.lastDinner, PLAN_DAYS) } : { shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, PLAN_DAYS - 1) },
+      }
+    },
+  }),
+
+  tripDinners: query({
+    input: z.object({ first: day, last: day }),
+    run(db, { householdId }, { first, last }) {
+      const planned = first <= last ? plannedBetween(db, householdId, first, last) : []
+      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', isEatingOut: !d })) }
+    },
+  }),
+
+  listChanges: query({
+    input: z.object({ tripId: id }),
+    run(db, { householdId }, { tripId }, now) {
+      const row = tripsOf(db, householdId).find((t) => t.id === tripId)
+      if (!row) throw new RuleError('not-found', 'That trip is no longer here.')
+      const { add, change, remove } = compareList(db, householdId, row, now)
+      return { add: add.map((a) => ({ name: a.name, text: formatAmount(a) })), change: change.map((c) => ({ name: c.name, from: formatAmount(c.from), to: formatAmount(c.to), isDinnersOnly: c.isDinnersOnly })), remove }
+    },
+  }),
+
+  shopping: query({
+    input: z.object({ tripId: id }),
+    run: (db, actor, { tripId }, now) => shoppingSnapshot(db, actor, tripId, now),
+  }),
+
+  receipts: query({
+    input: z.object({}),
+    run(db, { householdId }) {
+      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const categories = new Map(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).all().map((c) => [c.id, c.name]))
+      const card = (r: ReceiptRow) => {
+        const lines = linesOf(db, householdId, r.id)
+        return { id: r.id, store: stores.get(r.storeId)!, boughtOn: r.boughtOn, totalCents: r.totalCents, itemCount: lines.length, categories: [...new Set(lines.map((l) => categories.get(l.categoryId ?? r.categoryId)!))], isPhotoMissing: r.photoId === null, photoProblem: r.photoProblem, tripId: r.tripId }
+      }
+      const drafts = receiptsWhere(db, householdId, 'draft').map(card)
+      const confirmed = receiptsWhere(db, householdId, 'confirmed').map(card)
+      const waiting = new Set(drafts.map((r) => r.tripId))
+      return {
+        drafts,
+        confirmed,
+        summaries: tripsOf(db, householdId).filter((t) => confirmed.some((r) => r.tripId === t.id)).map((t) => ({ tripId: t.id, shopOn: t.shopOn, isReady: !waiting.has(t.id) })),
+      }
+    },
+  }),
+
+  receipt: query({
+    input: z.object({ receiptId: id }),
+    run(db, { householdId }, { receiptId }) {
+      const r = db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.id, receiptId), isNull(receipt.removedAt))).get()
+      if (!r) throw new RuleError('not-found', 'That receipt is no longer here.')
+      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const items = r.tripId ? tripItems(db, householdId, r.tripId).filter((i) => i.removedAt === null) : []
+      const byId = new Map(items.map((i) => [i.id, i]))
+      const periods = loadPeriods(db, householdId)
+      return {
+        id: r.id,
+        version: r.version,
+        status: r.status,
+        store: stores.get(r.storeId)!,
+        storeId: r.storeId,
+        boughtOn: r.boughtOn,
+        totalCents: r.totalCents,
+        taxCents: r.taxCents,
+        discountCents: r.discountCents,
+        differenceCents: differenceOf(db, r),
+        categoryId: r.categoryId,
+        period: periods.get(r.period),
+        periodChoices: [-2, -1, 0, 1, 2].map((n) => periods.get(shiftPeriod(r.period, n))),
+        cardId: r.cardId,
+        photoId: r.photoId,
+        photoProblem: r.photoProblem,
+        note: r.note,
+        tripId: r.tripId,
+        duplicates: duplicatesOf(db, r).map((d) => ({ id: d.id, store: stores.get(d.storeId)!, boughtOn: d.boughtOn, totalCents: d.totalCents, photoId: d.photoId, status: d.status, lines: linesOf(db, householdId, d.id).map((l) => ({ name: l.name, cents: l.cents })) })),
+        lines: costedLines(db, r).map((l) => {
+          const item = l.tripItemId ? byId.get(l.tripItemId) : undefined
+          return {
+            id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
+            cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: l.covers, splitPeriods: l.splitPeriods, totalCents: l.cost.totalCents,
+            item: item ? { id: item.id, name: item.name, quotedCents: item.quotedCents, storeId: item.storeId, store: item.storeId ? stores.get(item.storeId)! : null, text: formatAmount(item) } : null,
+          }
+        }),
+        items: items.map((i) => ({ id: i.id, name: i.name, store: i.storeId ? stores.get(i.storeId)! : null, text: formatAmount(i) })),
+        categories: db.select().from(budgetCategory).where(and(eq(budgetCategory.householdId, householdId), isNull(budgetCategory.removedAt))).orderBy(budgetCategory.position).all().map((c) => ({ id: c.id, name: c.name })),
+        cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name })),
+      }
+    },
+  }),
+
+  tripSummary: query({
+    input: z.object({ tripId: id }),
+    run(db, { householdId }, { tripId }) {
+      const row = tripsOf(db, householdId).find((t) => t.id === tripId)
+      if (!row) throw new RuleError('not-found', 'That trip is no longer here.')
+      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const food = foodCategories(db, householdId)
+      const start = shoppingStart(db, householdId, tripId)
+      const merged = new Map(db.select({ id: schema.tripItem.id, into: schema.tripItem.mergedInto }).from(schema.tripItem).where(and(eq(schema.tripItem.householdId, householdId), eq(schema.tripItem.tripId, tripId))).all().map((i) => [i.id, i.into]))
+      const planned = start === null ? tripItems(db, householdId, tripId).filter((i) => i.removedAt === null) : itemsBefore(db, householdId, tripId, start)
+      const onTrip = receiptsWhere(db, householdId, 'confirmed').filter((r) => r.tripId === tripId)
+      const lines = onTrip.flatMap((r) => costedLines(db, r).filter((l) => food.has(l.categoryId ?? r.categoryId)).map((l) => ({ ...l, store: stores.get(r.storeId)! })))
+      const ids = new Set(planned.map((p) => p.id))
+      // A line matched to the kept item also answers for the one that was merged into it.
+      const plannedId = (itemId: string | null) => (itemId === null || ids.has(itemId) ? itemId : ([...merged].find(([from, into]) => into === itemId && ids.has(from))?.[0] ?? itemId))
+      const summary = summarizeTrip(
+        planned.map((p) => ({ id: p.id, name: p.name, amount: p.amount, unit: p.unit, storeId: p.storeId, quotedCents: p.quotedCents })),
+        lines.map((l) => ({ id: l.id, name: l.name, store: l.store, cents: l.cost.cents, taxCents: l.cost.taxCents, count: l.count, itemId: plannedId(l.tripItemId), kind: l.kind, extraCount: l.extraCount })),
+      )
+      const splits = new Map(lines.map((l) => [l.id, { periods: l.splitPeriods, totalCents: l.cost.totalCents }]))
+      const periods = loadPeriods(db, householdId)
+      const category = foodCategory(db, householdId)
+      const firstPeriod = onTrip[0]?.period ?? periods.containing(row.shopOn)
+      return {
+        trip: { id: row.id, shopOn: row.shopOn },
+        budgetCents: category ? budgetFor(db, householdId, category.id, periods.containing(row.shopOn)) : null,
+        waiting: receiptsWhere(db, householdId, 'draft').filter((r) => r.tripId === tripId).length,
+        plannedCount: planned.length,
+        ...summary,
+        groups: summary.groups.map((g) => ({ ...g, entries: g.entries.map((e) => ({ ...e, split: e.lineId ? splits.get(e.lineId) : undefined })) })),
+        periods: Array.from({ length: 24 }, (_, i) => periods.get(shiftPeriod(firstPeriod, i)).label),
+      }
+    },
+  }),
+
+  budget: query({
+    input: z.object({ period: periodKey.optional() }),
+    run(db, { householdId }, input, now) {
+      const periods = loadPeriods(db, householdId)
+      const current = periods.containing(dayIn(householdOf(db, householdId).timeZone, now))
+      const period = input.period ?? current
+      return {
+        period: periods.get(period),
+        current,
+        previous: shiftPeriod(period, -1),
+        next: shiftPeriod(period, 1),
+        toReview: toReview(db, householdId),
+        categories: budget(db, householdId, period),
+        starts: [-1, 0, 1, 2].map((n) => periods.get(shiftPeriod(period, n))),
+      }
+    },
+  }),
+
+  settings: query({
+    input: z.object({}),
+    run(db, { householdId }, _, now) {
+      const home = householdOf(db, householdId)
+      const periods = loadPeriods(db, householdId)
+      const current = periods.containing(dayIn(home.timeZone, now))
+      const live = <T extends { removedAt: number | null }>(rows: T[]) => rows.filter((r) => r.removedAt === null)
+      const categories = live(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all())
+      return {
+        household: home.name,
+        timeZone: home.timeZone,
+        dinnersPerWeek: home.dinnersPerWeek,
+        gymDays: home.gymDays,
+        favouriteSources: home.favouriteSources,
+        agentNote: home.agentNote,
+        agentAccess: home.agentAccess,
+        periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay, isMovedByTrip: home.isPeriodMovedByTrip },
+        periods: [0, 1, 2, 3, 4].map((n) => periods.get(shiftPeriod(current, n))),
+        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, amounts: Object.fromEntries([0, 1, 2, 3, 4].map((n) => [shiftPeriod(current, n), budgetFor(db, householdId, c.id, shiftPeriod(current, n))])) })),
+        cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual })),
+        stores: live(db.select().from(store).where(and(eq(store.householdId, householdId), eq(store.isPreferred, true))).orderBy(store.position).all()).map((s) => ({ id: s.id, name: s.name, bestFor: s.bestFor, loyalty: s.loyalty })),
+        items: live(db.select().from(preferredItem).where(eq(preferredItem.householdId, householdId)).orderBy(preferredItem.name).all()).map((p) => ({ id: p.id, name: p.name, prefer: p.prefer, avoid: p.avoid, isOnlyPreferred: p.isOnlyPreferred, keepOnHand: p.keepOnHand })),
+      }
+    },
+  }),
+
+  householdPeople: query({
+    input: z.object({}),
+    run(db, actor) {
+      const members = db.select({ member, email: user.email }).from(member).innerJoin(user, eq(user.id, member.userId)).where(and(eq(member.householdId, actor.householdId), isNull(member.removedAt))).orderBy(member.position).all()
+      const userIds = members.map((m) => m.member.userId)
+      const sessions = db.select().from(session).where(and(inArray(session.userId, userIds), gt(session.expiresAt, new Date()))).orderBy(desc(session.updatedAt)).all()
+      return {
+        name: householdOf(db, actor.householdId).name,
+        people: members.map(({ member: m, email }) => ({ memberId: m.id, name: m.name, position: m.position, email, isMe: m.id === actor.memberId, devices: sessions.filter((s) => s.userId === m.userId).map((s) => ({ id: s.id, name: deviceName(s.userAgent), usedAt: s.updatedAt.getTime() })) })),
+      }
+    },
+  }),
+
+  agents: query({
+    input: z.object({}),
+    run(db, { householdId }) {
+      return db
+        .select({ userId: oauthConsent.userId, clientId: oauthClient.clientId, name: oauthClient.name, person: member.name, connectedAt: oauthConsent.createdAt })
+        .from(oauthConsent)
+        .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+        .innerJoin(member, eq(member.userId, oauthConsent.userId))
+        .where(and(eq(member.householdId, householdId), isNull(member.removedAt)))
+        .all()
+        .map((a) => ({ ...a, name: a.name ?? 'Agent', connectedAt: a.connectedAt.getTime() }))
+    },
+  }),
+
+  priceHistory: query({
+    input: z.object({ food: z.string().trim().min(1).max(120) }),
+    run: (db, { householdId }, { food }) => pricesFor(db, householdId, foodKey(food)),
+  }),
+
+  /** My values that someone else has replaced since a revision, so the app can say who and offer to put them back. */
+  replacedSince: query({
+    input: z.object({ rev: z.coerce.number().int().min(0) }),
+    run(db, actor, { rev }) {
+      const later = db.select().from(changeLog).where(and(eq(changeLog.householdId, actor.householdId), gt(changeLog.rev, rev), eq(changeLog.entity, 'tripItem'), inArray(changeLog.field, Object.keys(SHOWN_FIELDS)))).orderBy(asc(changeLog.seq)).limit(200).all()
+      return later.flatMap((c) => {
+        if (c.userId === actor.userId) return []
+        const mine = db.select().from(changeLog).where(and(eq(changeLog.householdId, actor.householdId), eq(changeLog.entity, c.entity), eq(changeLog.entityId, c.entityId), eq(changeLog.field, c.field))).orderBy(desc(changeLog.seq)).all().find((o) => o.seq < c.seq)
+        if (mine?.userId !== actor.userId) return []
+        const item = db.select({ name: schema.tripItem.name }).from(schema.tripItem).where(and(eq(schema.tripItem.householdId, actor.householdId), eq(schema.tripItem.id, c.entityId))).get()
+        const who = peopleOf(db, actor.householdId).find((p) => p.userId === c.userId)?.name ?? 'Someone'
+        return [{ seq: c.seq, text: `${who} changed the ${SHOWN_FIELDS[c.field]} of ${item?.name ?? 'an item'}` }]
+      })
+    },
+  }),
+}
+
+const SHOWN_FIELDS: Record<string, string> = { amount: 'amount', quotedCents: 'price', storeId: 'store', name: 'name', covers: 'dinners', department: 'department' }
+
+function hasNeed(db: Reader, householdId: string, itemId: string, plannedId: string, food: string): boolean {
+  const { tripItemNeed } = schema
+  return db.select({ id: tripItemNeed.id }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId), eq(tripItemNeed.plannedDinnerId, plannedId), eq(tripItemNeed.foodKey, food))).get() !== undefined
+}
+
+function deviceName(userAgent: string | null): string {
+  const known: [RegExp, string][] = [[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, 'Android phone'], [/Macintosh/, 'Mac'], [/Windows/, 'Windows computer'], [/Linux/, 'Linux computer']]
+  return known.find(([pattern]) => pattern.test(userAgent ?? ''))?.[1] ?? 'Another device'
+}
+
+export type QueryName = keyof typeof queries
+export type QueryResult<N extends QueryName> = ReturnType<(typeof queries)[N]['run']>

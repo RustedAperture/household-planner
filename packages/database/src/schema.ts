@@ -153,6 +153,8 @@ export const budgetCategory = sqliteTable(
     id: text('id').notNull(),
     name: text('name').notNull(),
     position: integer('position').notNull(),
+    /** Food goes into the pantry and counts in the trip summary. Cat litter and gifts do not. */
+    isFood: bool('is_food').notNull().default(false),
     removedAt: time('removed_at'),
   },
   (t) => [key(t)],
@@ -251,8 +253,6 @@ export const dinner = sqliteTable(
     /** Kept the first time the dinner is changed, so the household can always see it. */
     original: json<{ recipe: RecipeDocument; servings: number }>('original'),
     note: text('note').notNull().default(''),
-    /** Goes up with every edit. An edit made from an older version is refused instead of overwriting. */
-    version: integer('version').notNull().default(1),
     photoId: text('photo_id'),
     /** For an easy dinner: the item that holds its brands and how many to keep. */
     preferredItemId: text('preferred_item_id'),

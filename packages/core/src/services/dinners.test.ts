@@ -1,0 +1,94 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { read } from '../index'
+import { DAY, NOON, testHousehold } from './household.testing'
+
+type Home = ReturnType<typeof testHousehold>
+const dinnerOn = (home: Home, plannedId: string) => read(home.db, home.alex, 'dinner', { plannedId }, home.now)
+
+/** Sends back the recipe as the edit screen shows it, with one amount changed. */
+function edit(home: Home, plannedId: string, scope: 'all' | 'day', amount: number, seenRev?: number) {
+  const { dinner, ingredients, servings, rev } = dinnerOn(home, plannedId)
+  const recipe = { ingredients: ingredients.map((i) => ({ id: i.id, food: i.food, unit: i.unit, amount: i.food === 'Rice' ? amount : i.amount })), steps: [] }
+  return home.tryRun(home.alex, 'editRecipe', { dinnerId: dinner.id, plannedId, scope, servings, recipe, seenRev: seenRev ?? rev })
+}
+
+function plannedTwice() {
+  const home = testHousehold()
+  const dinnerId = home.addDinner('Curry', [{ food: 'Rice', amount: 200, unit: 'g' }, { food: 'Chickpeas', amount: 1, unit: 'can' }])
+  const [first, second] = ['2026-12-13', '2026-12-20'].map((day) => home.run(home.alex, 'planDinner', { day, dinnerId }).value.plannedId as string)
+  return { home, dinnerId, first: first!, second: second! }
+}
+const riceOn = (home: Home, plannedId: string) => dinnerOn(home, plannedId).ingredients.find((i) => i.food === 'Rice')!.amount
+
+describe('editing a dinner', () => {
+  it('can change one day or every day, and a one-day change stays', () => {
+    const { home, first, second } = plannedTwice()
+    edit(home, first, 'day', 300)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 200])
+    edit(home, second, 'all', 250)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 250])
+  })
+
+  it('keeps the first recipe as the original', () => {
+    const { home, first } = plannedTwice()
+    edit(home, first, 'all', 250)
+    edit(home, first, 'all', 275)
+    expect(dinnerOn(home, first).original!.ingredients[0]).toMatchObject({ food: 'Rice', amount: 200 })
+  })
+
+  it('does not change a dinner that is already cooked', () => {
+    const { home, first, second } = plannedTwice()
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: first })
+    edit(home, second, 'all', 250)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([200, 250])
+  })
+
+  it('is refused when someone else changed it after it was opened', () => {
+    const { home, first, dinnerId } = plannedTwice()
+    const { rev } = dinnerOn(home, first)
+    home.run(home.sam, 'editRecipe', { dinnerId, scope: 'all', servings: 2, recipe: { ingredients: [{ food: 'Rice', amount: 500, unit: 'g' }], steps: [] }, seenRev: rev })
+    expect(edit(home, first, 'all', 250, rev)).toMatchObject({ ok: false, code: 'changed-since', details: { who: 'Sam' } })
+  })
+})
+
+describe('the 14-day plan', () => {
+  it('starts on the last shopping day', () => {
+    const home = testHousehold()
+    home.addTrip('2026-12-12')
+    home.setNow(NOON + 15 * DAY)
+    const plan = read(home.db, home.alex, 'home', {}, home.now)
+    expect([plan.days[0]!.day, plan.days[13]!.day, plan.days[0]!.isShoppingDay]).toEqual(['2026-12-12', '2026-12-25', true])
+  })
+
+  it('moving a dinner onto another day swaps the two', () => {
+    const { home, first } = plannedTwice()
+    const soup = home.addDinner('Soup', [])
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: soup })
+    home.run(home.alex, 'moveDinner', { plannedId: first, toDay: '2026-12-14' })
+    const days = read(home.db, home.alex, 'tripDinners', { first: '2026-12-13', last: '2026-12-14' }, home.now).dinners
+    expect(days.map((d) => d.name)).toEqual(['Soup', 'Curry'])
+  })
+
+  it('asks once about a dinner that was not marked cooked', () => {
+    const { home, first } = plannedTwice()
+    home.setNow(NOON + 13 * DAY)
+    const asked = () => read(home.db, home.alex, 'home', {}, home.now).askCooked
+    expect(asked()).toEqual({ plannedId: first, name: 'Curry' })
+    home.run(home.alex, 'answerNotCooked', { plannedId: first })
+    expect(asked()).toBeNull()
+  })
+})
+
+describe('easy dinners', () => {
+  it('count what is at home and go on the list when fewer are left than wanted', () => {
+    const home = testHousehold()
+    const dinnerId = randomUUID()
+    home.run(home.alex, 'addEasyDinner', { dinnerId, name: 'Frozen pizza', keepOnHand: 2, atHome: 2 })
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId })
+    const tripId = home.addTrip()
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Frozen pizza', 1]])
+    expect(read(home.db, home.alex, 'dinners', {}, home.now)[0]!.atHome).toEqual({ count: 2, place: 'Freezer' })
+  })
+})

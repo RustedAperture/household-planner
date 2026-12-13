@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1c6418b8-7dbe-4ee1-bc4b-6940a8ea2557",
+  "id": "4a455da2-bfb8-4d44-8b10-9aff13497561",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "budget_amount": {
@@ -126,6 +126,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "is_food": {
+          "name": "is_food",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "removed_at": {
           "name": "removed_at",
@@ -475,14 +483,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
         },
         "photo_id": {
           "name": "photo_id",

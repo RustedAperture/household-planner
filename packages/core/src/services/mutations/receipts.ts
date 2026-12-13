@@ -1,0 +1,294 @@
+import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
+import { and, eq, isNull } from 'drizzle-orm'
+import { z } from 'zod'
+import { daysBetween, foodKey, formatMoney, normalUnit, suggestKind, suggestMatch } from '../../domain'
+import { nextPosition, RuleError, type Change } from '../change'
+import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
+import { foodCategory, loadPeriods } from '../periods'
+import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
+import { mutation } from '../runner'
+import { refreshReceiptStock } from '../stock'
+import { tripItems } from '../trips'
+
+const { trip, payPeriodStart, paymentCard, productAlias } = schema
+
+/** A receipt this close to a shopping day belongs to that trip. */
+const TRIP_DAYS = 2
+
+const lineInput = z.object({
+  id: id.optional(),
+  rawText: z.string().trim().max(200).default(''),
+  name,
+  isNameUnsure: z.boolean().default(false),
+  count: z.number().positive().max(999).default(1),
+  amount: amount.default(null),
+  unit: unit.default(''),
+  weightGrams: z.int().positive().max(100_000).nullable().default(null),
+  unitPriceCents: cents.nullable().default(null),
+  cents: signedCents,
+  isTaxed: z.boolean().default(false),
+  categoryId: id.nullish(),
+})
+
+function draft(change: Change, receiptId: string, version?: number): ReceiptRow {
+  const row = change.need('receipt', receiptId)
+  if (row.removedAt !== null) throw new RuleError('not-found', 'That receipt was removed.')
+  if (row.status === 'confirmed' && change.actor.agentId) throw new RuleError('is-confirmed', 'This receipt is confirmed. Only a person can correct it.')
+  if (version !== undefined && version !== row.version) throw new RuleError('changed-since', 'This receipt changed after you opened it. Check it again.')
+  return row
+}
+
+const bump = (change: Change, row: ReceiptRow) => change.update('receipt', row.id, { version: change.need('receipt', row.id).version + 1 })
+
+/** The number the period was given. A period keeps its dates once a receipt uses it. */
+function keepPeriod(change: Change, period: string) {
+  const { db, householdId } = change
+  const isStored = db.select().from(payPeriodStart).where(and(eq(payPeriodStart.householdId, householdId), eq(payPeriodStart.id, period))).get()
+  if (!isStored) change.insert('payPeriodStart', { id: period, startsOn: loadPeriods(db, householdId).startOf(period), source: 'usual' })
+}
+
+/** Works out what a line is and which list item it bought, unless a person already chose. */
+function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
+  if (line.isMatchChosen) return
+  const items = row.tripId ? tripItems(change.db, change.householdId, row.tripId).filter((i) => i.removedAt === null) : []
+  const match = suggestMatch(line, row.storeId, items)
+  const item = items.find((i) => i.id === match?.id) ?? null
+  change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: item?.swappedFrom ? 'substitution' : suggestKind(line, item) })
+}
+
+function checkReceipt(change: Change, row: ReceiptRow) {
+  const { db } = change
+  if (linesOf(db, row.householdId, row.id).length === 0) throw new RuleError('no-items', 'Add at least one item before you confirm.')
+  const difference = differenceOf(db, row)
+  if (difference !== 0) {
+    throw new RuleError('does-not-add-up', `The items are ${formatMoney(Math.abs(difference))} ${difference > 0 ? 'less' : 'more'} than the total.`, { differenceCents: difference })
+  }
+  const [copy] = duplicatesOf(db, row)
+  if (copy) throw new RuleError('maybe-duplicate', 'This looks like a receipt you already have.', { receiptId: copy.id })
+}
+
+export const receiptMutations = {
+  /** Creates a receipt to review, or replaces what one says. A confirmed receipt must still add up afterwards. */
+  saveReceipt: mutation({
+    area: 'receipts',
+    input: z.object({
+      receiptId: id,
+      version: z.int().optional(),
+      store: name,
+      boughtOn: day,
+      totalCents: cents,
+      taxCents: cents.default(0),
+      discountCents: cents.default(0),
+      lines: z.array(lineInput).max(300),
+      categoryId: id.nullish(),
+      cardId: id.nullish(),
+      tripId: id.nullish(),
+      note: note.optional(),
+      photoId: id.nullish(),
+      photoProblem: z.string().trim().max(300).optional(),
+    }),
+    run(change, input) {
+      const { db, householdId } = change
+      const before = change.find('receipt', input.receiptId)
+      if (before) draft(change, before.id, input.version)
+
+      let storeId = storeNamed(db, householdId, input.store)?.id
+      if (!storeId) {
+        storeId = randomUUID()
+        change.insert('store', { id: storeId, name: input.store, position: nextPosition(db, householdId, 'store'), isPreferred: false })
+      }
+      const nearby = db
+        .select()
+        .from(trip)
+        .where(and(eq(trip.householdId, householdId), isNull(trip.removedAt)))
+        .all()
+        .map((t) => ({ id: t.id, distance: Math.abs(daysBetween(t.shopOn, input.boughtOn)) }))
+        .filter((t) => t.distance <= TRIP_DAYS)
+        .sort((a, b) => a.distance - b.distance)[0]
+      const usualCard = db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), eq(paymentCard.isUsual, true), isNull(paymentCard.removedAt))).get()
+      const categoryId = input.categoryId ?? before?.categoryId ?? foodCategory(db, householdId)?.id
+      if (!categoryId) throw new RuleError('no-budget', 'Add a budget in Settings first.')
+
+      const fields = {
+        storeId,
+        boughtOn: input.boughtOn,
+        totalCents: input.totalCents,
+        taxCents: input.taxCents,
+        discountCents: input.discountCents,
+        categoryId,
+        tripId: input.tripId !== undefined ? input.tripId : before && before.boughtOn === input.boughtOn ? before.tripId : (nearby?.id ?? null),
+        period: before && (before.isPeriodChosen || before.boughtOn === input.boughtOn) ? before.period : loadPeriods(db, householdId).containing(input.boughtOn),
+        cardId: input.cardId !== undefined ? input.cardId : before ? before.cardId : (usualCard?.id ?? null),
+        ...(input.note !== undefined && { note: input.note }),
+        ...(input.photoId !== undefined && { photoId: input.photoId }),
+        ...(input.photoProblem !== undefined && { photoProblem: input.photoProblem }),
+      }
+      if (before) change.update('receipt', before.id, fields)
+      else change.insert('receipt', { id: input.receiptId, ...fields, notDuplicateOf: [], createdAt: change.now })
+
+      const aliases = aliasesFor(db, householdId, storeId)
+      const old = new Map(before ? linesOf(db, householdId, before.id).map((l) => [l.id, l]) : [])
+      const touched = [...old.values()].flatMap((l) => l.tripItemId ?? [])
+      const kept = new Set<string>()
+      input.lines.forEach((line, position) => {
+        const known = line.rawText ? aliases.get(rawKey(line.rawText)) : undefined
+        const existing = line.id ? old.get(line.id) : undefined
+        const lineName = known && !existing ? known : line.name
+        const values = {
+          position,
+          rawText: line.rawText,
+          name: lineName,
+          foodKey: foodKey(lineName),
+          isNameUnsure: known ? false : line.isNameUnsure,
+          count: line.count,
+          amount: line.amount,
+          unit: normalUnit(line.unit),
+          weightGrams: line.weightGrams,
+          unitPriceCents: line.unitPriceCents,
+          cents: line.cents,
+          isTaxed: line.isTaxed,
+          ...(line.categoryId !== undefined && { categoryId: line.categoryId }),
+        }
+        const lineId = existing?.id ?? randomUUID()
+        kept.add(lineId)
+        if (existing) change.update('receiptLine', lineId, values)
+        else change.insert('receiptLine', { id: lineId, receiptId: input.receiptId, kind: 'unplanned', ...values })
+      })
+      for (const line of old.values()) if (!kept.has(line.id)) change.update('receiptLine', line.id, { removedAt: change.now })
+
+      const row = change.need('receipt', input.receiptId)
+      for (const line of linesOf(db, householdId, row.id)) matchLine(change, line, row)
+      if (before) bump(change, row)
+      if (row.status === 'confirmed') {
+        checkReceipt(change, row)
+        keepPeriod(change, row.period)
+      }
+      refreshReceiptStock(change, row.id, touched)
+      return { receiptId: row.id, differenceCents: differenceOf(db, row), possibleDuplicates: duplicatesOf(db, row).map((d) => d.id), isPhotoMissing: !row.photoId }
+    },
+  }),
+
+  updateReceipt: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, categoryId: id.optional(), period: periodKey.optional(), cardId: id.nullable().optional(), note: note.optional(), photoId: id.optional(), tripId: id.nullable().optional() }),
+    run(change, { receiptId, ...patch }) {
+      const row = draft(change, receiptId)
+      const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
+      change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }) })
+      if (patch.tripId !== undefined) {
+        for (const line of linesOf(change.db, change.householdId, receiptId)) {
+          change.update('receiptLine', line.id, { isMatchChosen: false })
+          matchLine(change, { ...line, isMatchChosen: false }, change.need('receipt', receiptId))
+        }
+      }
+      if (row.status === 'confirmed') keepPeriod(change, change.need('receipt', receiptId).period)
+      refreshReceiptStock(change, receiptId, touched)
+    },
+  }),
+
+  /** Details of one line that do not change what the receipt adds up to. */
+  updateReceiptLine: mutation({
+    area: 'receipts',
+    input: z.object({
+      lineId: id,
+      name: name.optional(),
+      categoryId: id.nullable().optional(),
+      tripItemId: id.nullable().optional(),
+      kind: z.enum(['planned', 'substitution', 'stock-up', 'unplanned']).optional(),
+      covers: z.int().min(0).max(99).nullable().optional(),
+      splitPeriods: z.int().min(1).max(24).optional(),
+    }),
+    run(change, { lineId, ...patch }) {
+      const line = change.need('receiptLine', lineId)
+      const row = draft(change, line.receiptId)
+      const isMatching = patch.tripItemId !== undefined || patch.kind !== undefined
+      const tripItemId = patch.kind === 'unplanned' ? null : patch.tripItemId === undefined ? line.tripItemId : patch.tripItemId
+      const item = tripItemId ? change.need('tripItem', tripItemId) : null
+      change.update('receiptLine', lineId, {
+        ...patch,
+        ...(patch.name && { foodKey: foodKey(patch.name), isNameUnsure: false }),
+        ...(isMatching && {
+          tripItemId,
+          isMatchChosen: true,
+          extraCount: null,
+          kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? suggestKind(line, item) : item ? 'substitution' : 'unplanned'),
+        }),
+      })
+      bump(change, row)
+      refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
+    },
+  }),
+
+  /** The person says what a store's short text means. It is remembered for that store. */
+  confirmName: mutation({
+    area: 'receipts',
+    input: z.object({ lineId: id, name }),
+    run(change, input) {
+      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to confirm what receipt text means.')
+      const { db, householdId } = change
+      const line = change.need('receiptLine', input.lineId)
+      const row = draft(change, line.receiptId)
+      change.update('receiptLine', line.id, { name: input.name, foodKey: foodKey(input.name), isNameUnsure: false })
+      if (line.rawText) {
+        const rawText = rawKey(line.rawText)
+        const alias = db.select().from(productAlias).where(and(eq(productAlias.householdId, householdId), eq(productAlias.storeId, row.storeId), eq(productAlias.rawText, rawText), isNull(productAlias.removedAt))).get()
+        if (alias) change.update('productAlias', alias.id, { name: input.name })
+        else change.insert('productAlias', { id: randomUUID(), storeId: row.storeId, rawText, name: input.name })
+      }
+      matchLine(change, change.need('receiptLine', line.id), row)
+      bump(change, row)
+      refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
+    },
+  }),
+
+  notDuplicate: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, otherId: id }),
+    run(change, { receiptId, otherId }) {
+      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to say these are two receipts.')
+      const row = draft(change, receiptId)
+      change.need('receipt', otherId)
+      change.update('receipt', receiptId, { notDuplicateOf: [...row.notDuplicateOf, otherId] })
+    },
+  }),
+
+  confirmReceipt: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, version: z.int() }),
+    run(change, { receiptId, version }) {
+      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to confirm a receipt before it counts.')
+      const row = draft(change, receiptId, version)
+      if (row.status === 'confirmed') return
+      checkReceipt(change, row)
+      change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })
+      keepPeriod(change, row.period)
+      refreshReceiptStock(change, receiptId)
+    },
+  }),
+
+  removeReceipt: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id }),
+    run(change, { receiptId }) {
+      if (change.actor.agentId && change.need('receipt', receiptId).status === 'confirmed') throw new RuleError('is-confirmed', 'Only a person can remove a confirmed receipt.')
+      change.update('receipt', receiptId, { removedAt: change.now })
+      refreshReceiptStock(change, receiptId)
+    },
+  }),
+
+  /** Which of the bought units were extra, when more was bought than planned. */
+  pickExtras: mutation({
+    area: 'receipts',
+    input: z.object({ extras: z.array(z.object({ lineId: id, extraCount: z.number().min(0).max(999) })).min(1).max(60) }),
+    run(change, { extras }) {
+      for (const { lineId, extraCount } of extras) {
+        const line = change.need('receiptLine', lineId)
+        draft(change, line.receiptId)
+        if (extraCount > line.count) throw new RuleError('too-many', 'That is more than were bought.')
+        change.update('receiptLine', lineId, { extraCount })
+      }
+    },
+  }),
+}
+

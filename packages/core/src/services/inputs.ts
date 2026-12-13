@@ -1,0 +1,15 @@
+import { z } from 'zod'
+import { DEPARTMENTS, isDay, isPeriodKey } from '../domain'
+
+export const id = z.uuid()
+export const day = z.string().refine(isDay, 'Use a real date, written YYYY-MM-DD.')
+export const periodKey = z.string().refine(isPeriodKey, 'Use a pay period such as 2026-12-1.')
+export const name = z.string().trim().min(1).max(120)
+export const note = z.string().trim().max(4000)
+export const cents = z.int().min(0).max(100_000_00)
+export const signedCents = z.int().min(-100_000_00).max(100_000_00)
+export const amount = z.number().positive().max(100_000).nullable()
+export const unit = z.string().trim().max(40)
+export const servings = z.number().min(0.5).max(50)
+export const department = z.enum(DEPARTMENTS)
+export const webAddress = z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)])

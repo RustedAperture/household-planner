@@ -15,6 +15,7 @@ CREATE TABLE `budget_category` (
 	`id` text NOT NULL,
 	`name` text NOT NULL,
 	`position` integer NOT NULL,
+	`is_food` integer DEFAULT false NOT NULL,
 	`removed_at` integer,
 	PRIMARY KEY(`household_id`, `id`),
 	FOREIGN KEY (`household_id`) REFERENCES `household`(`id`) ON UPDATE no action ON DELETE no action
@@ -65,7 +66,6 @@ CREATE TABLE `dinner` (
 	`recipe` text NOT NULL,
 	`original` text,
 	`note` text DEFAULT '' NOT NULL,
-	`version` integer DEFAULT 1 NOT NULL,
 	`photo_id` text,
 	`preferred_item_id` text,
 	`import_id` text,

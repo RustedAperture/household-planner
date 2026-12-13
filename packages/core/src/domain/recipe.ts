@@ -124,3 +124,39 @@ export function originalOf(ingredient: Ingredient, original: Recipe | null): str
   if (foodKey(before.food) !== foodKey(ingredient.food)) return before.food
   return isEqual([before.amount, before.unit], [ingredient.amount, ingredient.unit]) ? null : formatAmount(before)
 }
+
+/**
+ * Puts what a person typed onto the stored recipe. Only details they changed are converted back to
+ * the stored number of servings, so the rest keep their exact amounts.
+ */
+export function editRecipe(stored: Recipe, shown: Recipe, edited: Recipe, shownServings: number, storedServings: number): Recipe {
+  const change = changeForDay(shown, edited)
+  const back = <T extends { amount?: number | null }>(i: T): T => (i.amount ? { ...i, amount: (i.amount * storedServings) / shownServings } : i)
+  return recipeForDay(stored, {
+    ...change,
+    ...(change.ingredients && { ingredients: Object.fromEntries(Object.entries(change.ingredients).map(([id, i]) => [id, i && back(i)])) }),
+    ...(change.addedIngredients && { addedIngredients: change.addedIngredients.map(back) }),
+  })
+}
+
+/** Forgets one-day details that were just changed for every date, so the new value shows on that day too. */
+export function dropEdited(day: DayChange, change: DayChange): DayChange {
+  const drop = <T extends object>(from: Record<string, T | null> = {}, edits: Record<string, object | null> = {}) =>
+    Object.fromEntries(
+      Object.entries(from).flatMap(([id, detail]): [string, T | null][] => {
+        const edit = edits[id]
+        if (edit === undefined) return [[id, detail]]
+        if (edit === null || detail === null) return []
+        const left = Object.entries(detail).filter(([field]) => !(field in edit))
+        return left.length > 0 ? [[id, Object.fromEntries(left) as T]] : []
+      }),
+    )
+  const ingredients = drop(day.ingredients, change.ingredients)
+  const steps = drop(day.steps, change.steps)
+  return {
+    ...(Object.keys(ingredients).length > 0 && { ingredients }),
+    ...(day.addedIngredients && { addedIngredients: day.addedIngredients }),
+    ...(Object.keys(steps).length > 0 && { steps }),
+    ...(day.addedSteps && { addedSteps: day.addedSteps }),
+  }
+}

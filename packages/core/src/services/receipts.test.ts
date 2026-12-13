@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { read, type MutationInputs } from '../index'
+import { DAY, NOON, testHousehold } from './household.testing'
+
+type Home = ReturnType<typeof testHousehold>
+const budgetOf = (home: Home, period?: string) => read(home.db, home.alex, 'budget', period ? { period } : {}, home.now).categories
+
+describe('what a receipt adds to the pantry', () => {
+  const steps = {
+    tick: (home: Home, itemId: string) => home.run(home.alex, 'tickItem', { itemId, seen: [] }),
+    confirm: (home: Home, _: string, receiptId: string) => home.confirm(receiptId),
+  }
+
+  it.each([
+    ['before', ['tick', 'confirm']],
+    ['after', ['confirm', 'tick']],
+  ] as const)('counts an item once when it is ticked %s the receipt is confirmed', (_, order) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Chicken thighs', { amount: 2, unit: 'packs' })
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: 'Chicken thighs', count: 2, cents: 2000 }] })
+    for (const step of order) steps[step](home, itemId, receiptId)
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
+  })
+
+  it.each([
+    ['cooked, then synced', ['cook', 'tick']],
+    ['synced, then cooked', ['tick', 'cook']],
+  ])('ends with the same stock when shopping was %s', (_, order) => {
+    const home = testHousehold()
+    const dinnerId = home.addDinner('Curry', [{ food: 'Chicken thighs', amount: 500, unit: 'g' }])
+    const plan = ['2026-12-13', '2026-12-14'].map((day) => home.run(home.alex, 'planDinner', { day, dinnerId }).value.plannedId as string)
+    const tripId = home.addTrip()
+    const [item] = home.shopping(tripId).items
+    home.run(home.alex, 'setPantryStock', { pantryItemId: home.run(home.alex, 'addPantryItem', { name: 'Chicken thighs' }).value.pantryItemId, dinnersLeft: 1 })
+    home.setNow(NOON + 12.5 * DAY)
+    for (const step of order) {
+      if (step === 'cook') home.run(home.alex, 'markCooked', { plannedId: plan[0]! })
+      else home.run(home.sam, 'tickItem', { itemId: item!.id, seen: [] }, { at: NOON + 11 * DAY })
+    }
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 2 })
+  })
+
+  it('takes a dinner out when it is cooked and puts it back when that is undone', () => {
+    const home = testHousehold()
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Chicken thighs', dinnersLeft: 3 }).value
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-01', dinnerId: home.addDinner('Curry', [{ food: 'chicken thighs', amount: 500, unit: 'g' }]) }).value
+    home.run(home.alex, 'markCooked', { plannedId })
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 2 })
+    home.run(home.alex, 'undoCooked', { plannedId })
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 3 })
+    expect(pantryItemId).toBeTruthy()
+  })
+
+  it('adds nothing for a ticked item that is not on the confirmed receipt, until someone says it was bought', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.run(home.alex, 'saveStore', { storeId: randomUUID(), name: 'Corner Market' })
+    const storeId = read(home.db, home.alex, 'settings', {}, home.now).stores[0]!.id
+    const itemId = home.addItem(tripId, 'Salmon', { storeId })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Milk', cents: 500 }] }))
+    expect(home.pantry()).toEqual({ Milk: 'in' })
+    const check = home.shopping(tripId).checks.find((c) => c.kind === 'not-on-receipt')!
+    home.run(home.alex, 'answerCheck', { tripId, key: check.key, answer: 'yes' })
+    expect(home.pantry()).toEqual({ Milk: 'in', Salmon: 1 })
+  })
+})
+
+describe('confirming a receipt', () => {
+  it('is refused until the items add up', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ totalCents: 1000, lines: [{ name: 'Milk', cents: 900 }] })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version: 1 })).toMatchObject({ ok: false, code: 'does-not-add-up', details: { differenceCents: 100 } })
+    expect(budgetOf(home).flatMap((c) => c.stores)).toEqual([])
+  })
+
+  it('is refused for a likely copy until a person says they are two receipts', () => {
+    const home = testHousehold()
+    const lines = [{ name: 'Milk', cents: 900 }]
+    const first = home.addReceipt({ lines })
+    home.confirm(first)
+    const second = home.addReceipt({ lines })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId: second, version: 1 })).toMatchObject({ ok: false, code: 'maybe-duplicate', details: { receiptId: first } })
+    home.run(home.alex, 'notDuplicate', { receiptId: second, otherId: first })
+    home.confirm(second)
+  })
+
+  it('is refused when the receipt changed after it was opened', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ lines: [{ name: 'Milk', cents: 900 }] })
+    const { version, lines } = read(home.db, home.alex, 'receipt', { receiptId }, home.now)
+    home.run(home.sam, 'updateReceiptLine', { lineId: lines[0]!.id, splitPeriods: 2 })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
+  it('remembers what a store’s short text means', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ lines: [{ rawText: 'ORG PNT BTR', name: 'ORG PNT BTR', isNameUnsure: true, cents: 900 }] })
+    const [line] = read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines
+    home.run(home.alex, 'confirmName', { lineId: line!.id, name: 'Peanut butter' })
+    const next = home.addReceipt({ boughtOn: '2026-12-20', lines: [{ rawText: 'org pnt btr', name: '?', isNameUnsure: true, cents: 950 }] })
+    expect(read(home.db, home.alex, 'receipt', { receiptId: next }, home.now).lines[0]).toMatchObject({ name: 'Peanut butter', isNameUnsure: false })
+  })
+})
+
+describe('budget totals', () => {
+  it('share a split line over later pay periods and follow the receipt’s category and tax', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    const petId = randomUUID()
+    home.run(home.alex, 'addBudget', { categoryId: petId, name: 'Pets', cents: 50_00, fromPeriod: '2026-12-1' })
+    const receiptId = home.addReceipt({ boughtOn: '2026-12-05', taxCents: 130, lines: [{ name: 'Rice', cents: 900 }, { name: 'Pet food', cents: 1000, isTaxed: true, categoryId: petId }] })
+    const pet = read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[1]!
+    home.run(home.alex, 'updateReceiptLine', { lineId: pet.id, splitPeriods: 3 })
+    home.confirm(receiptId)
+    const spent = (period: string) => budgetOf(home, period).map((c) => [c.name, c.spentCents])
+    expect(spent('2026-12-1')).toEqual([['Groceries', 900], ['Pets', 377]])
+    expect(spent('2026-12-2')).toEqual([['Groceries', 0], ['Pets', 377]])
+    expect(spent('2027-01-1')).toEqual([['Groceries', 0], ['Pets', 376]])
+    expect(spent('2027-01-2')).toEqual([['Groceries', 0], ['Pets', 0]])
+  })
+
+  it('change only after a person agrees to exactly the receipts that would move', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ boughtOn: '2026-12-13', lines: [{ name: 'Rice', cents: 900 }] })
+    home.confirm(receiptId)
+    const input: MutationInputs['setPeriodStarts'] = { starts: [{ period: '2026-12-2', startsOn: '2026-12-12' }] }
+    const refused = home.tryRun(home.alex, 'setPeriodStarts', input)
+    expect(refused).toMatchObject({ ok: false, code: 'receipts-move', details: { receipts: [{ id: receiptId }] } })
+    expect(budgetOf(home, '2026-12-1')[0]!.spentCents).toBe(900)
+    home.run(home.alex, 'setPeriodStarts', { ...input, moving: [receiptId] })
+    expect(budgetOf(home, '2026-12-2')[0]!.spentCents).toBe(900)
+  })
+})
