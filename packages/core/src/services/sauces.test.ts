@@ -117,9 +117,9 @@ describe('undoing "Used up" on a batch', () => {
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Peanuts', 100]])
   })
 
-  it('still buys the ingredients when the other person also says it is gone', () => {
+  it.each([3, 4])('still buys the ingredients when the other person also says %d dinners of it are gone', (atHome) => {
     const { home } = wings(1)
-    const { pantryItemId } = stock(home, 'Peanut sauce', 4).value
+    const { pantryItemId } = stock(home, 'Peanut sauce', atHome).value
     const tripId = home.addTrip()
     home.setNow(NOON + DAY)
     const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })

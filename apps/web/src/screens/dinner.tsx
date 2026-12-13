@@ -28,8 +28,9 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
   const isSauce = data.batch !== null
   const [tab, setTab] = useState(startsWithSteps && data.steps.length > 0 ? 'Steps' : 'Ingredients')
   const [servings, setServings] = useState(data.servings)
-  const [open, setOpen] = useState<'original' | 'plan' | 'remove' | 'sauces' | 'note' | null>(null)
-  const [batchId, setBatchId] = useState<string | null>(null)
+  const [open, setOpen] = useState<'original' | 'plan' | 'remove' | 'sauces' | 'note' | 'batch' | null>(null)
+  // Kept until the batch is saved, so tapping again after a lost answer counts it once.
+  const [batchId, setBatchId] = useState(() => crypto.randomUUID())
   const timers = useTimers()
   const setDayServings = useChange('setDayServings')
   const cooked = useChange('markCooked')
@@ -126,8 +127,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
 
       <Footer>
         {isSauce ? <Button icon={CookingPot} disabled={makeBatch.isBusy} onClick={async () => {
-          const id = crypto.randomUUID()
-          if (await makeBatch.run({ batchId: id, sauceId: dinner.id })) setBatchId(id)
+          if (await makeBatch.run({ batchId, sauceId: dinner.id })) setOpen('batch')
         }}>Made a batch</Button>
           : !planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
           : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
@@ -148,7 +148,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
       {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} isSauce={isSauce} onClose={() => setOpen(null)} />}
       {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={sauces.map((s) => s.id)} onClose={() => setOpen(null)} />}
       {open === 'note' && planned && <NoteSheet plannedId={planned.id} day={planned.day} note={planned.note} onClose={() => setOpen(null)} />}
-      {batchId && <BatchSheet batchId={batchId} onClose={() => setBatchId(null)} />}
+      {open === 'batch' && <BatchSheet batchId={batchId} onClose={() => { setOpen(null); setBatchId(crypto.randomUUID()) }} />}
     </Screen>
   )
 }

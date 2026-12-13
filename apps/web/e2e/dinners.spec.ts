@@ -194,6 +194,25 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   expect(app.read('sauces')[0]!.dinnersLeft).toBe(2)
 })
 
+test('a batch whose answer was lost is counted once when the person taps again', async ({ app, browser }) => {
+  const sauceId = randomUUID()
+  app.run('addSauce', { sauceId, name: 'Cashew cream', makes: 2, recipe: { ingredients: [], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/dinner?id=${sauceId}`)
+  await page.route('**/api/change', async (route) => {
+    await route.fetch()
+    await route.abort()
+  }, { times: 1 })
+  await button(page, 'Made a batch').click()
+  await expect(page.getByText(/No signal/)).toBeVisible()
+  await button(page, 'Made a batch').click()
+  const sheet = page.getByRole('dialog', { name: 'Cashew cream made' })
+  await expect(sheet.getByRole('group', { name: 'Cashew cream' })).toContainText('2')
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await button(page, 'Made a batch').click()
+  await expect(sheet.getByRole('group', { name: 'Cashew cream' })).toContainText('4')
+})
+
 test('saving a batch or a rating keeps what the other person counted meanwhile', async ({ app, browser }) => {
   const { today } = app.read('home')
   const sauceId = randomUUID()
