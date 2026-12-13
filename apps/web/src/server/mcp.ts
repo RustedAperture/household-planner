@@ -98,7 +98,7 @@ const WRITES: Record<string, Write> = {
   set_budgets: { name: 'setBudgets', about: 'Change budget amounts from one pay period on.' },
 }
 
-const retryKey = z.string().min(8).max(100).optional().describe('Any new text for this change. Send the same one again if you did not get an answer, so it never happens twice.')
+const retryKey = z.string().min(8).max(100).describe('Any new text for this change. Send the same one again if you did not get an answer, so it never happens twice.')
 
 /** The same key always gives the same id, so a repeated call finds the first one's records. */
 function idFrom(...parts: string[]): string {
@@ -119,8 +119,8 @@ async function attempt(run: () => CallToolResult | Promise<CallToolResult>): Pro
   }
 }
 
-function write(actor: Actor, tool: Write, { retryKey: key, ...input }: Record<string, unknown> & { retryKey?: string }): CallToolResult {
-  const makeId = (part: string) => (key ? idFrom(actor.agentId!, key, part) : randomUUID())
+function write(actor: Actor, tool: Write, { retryKey: key, ...input }: Record<string, unknown> & { retryKey: string }): CallToolResult {
+  const makeId = (part: string) => idFrom(actor.agentId!, key, part)
   if (tool.newId) input[tool.newId] ??= makeId('record')
   const result = apply(actor, { id: makeId('change'), name: tool.name, input })
   if (!result.ok) return refused(result.message, result.details)
@@ -168,7 +168,7 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 
   if (!photo && !imageBase64) return refused('Send the photo, or its base64 text.')
   const { agentAccess } = read(db(), actor, 'settings', {})
   if (!(receiptId ? agentAccess.receipts : agentAccess.dinners)) return refused('The household has not allowed agents to change this. A person can turn it on in Settings, Agent.')
-  const attach = (input: Record<string, unknown>) => apply(actor, { id: randomUUID(), name: receiptId ? 'updateReceipt' : 'updateDinner', input: { ...(receiptId ? { receiptId } : { dinnerId }), ...input } })
+  const attach = (input: Record<string, unknown>, changeId: string = randomUUID()) => apply(actor, { id: changeId, name: receiptId ? 'updateReceipt' : 'updateDinner', input: { ...(receiptId ? { receiptId } : { dinnerId }), ...input } })
   // Asks first whether this record may change at all, so a refused call stores nothing.
   const allowed = attach({})
   if (!allowed.ok) return refused(allowed.message)
@@ -176,7 +176,8 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 
     // The same file for the same record keeps its id, so a repeated call adds nothing. Its download address may have expired by then.
     const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? dinnerId!, photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
     if (!isPhotoSaved(actor, photoId)) await savePhoto(actor, photoId, receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
-    const result = attach({ photoId })
+    // The same change id too, so a late repeat cannot replace a newer photo.
+    const result = attach({ photoId }, idFrom(photoId, 'attach'))
     return result.ok ? said({ done: true, photoId }) : refused(result.message)
   } catch (error) {
     if (receiptId) attach({ photoProblem: 'The agent could not send this receipt’s photo.' })

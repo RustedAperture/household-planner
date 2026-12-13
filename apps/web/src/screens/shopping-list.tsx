@@ -129,7 +129,9 @@ function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>, touchedAt: 
   const shown = useSteady(items, touchedAt)
   const live = new Map(items.map((i) => [i.id, i]))
   const known = new Set(shown.map((i) => i.id))
-  return [...shown.map((i) => live.get(i.id) ?? i), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))]
+  // A new department or store also moves a row, so those wait too.
+  const inPlace = (i: ListItem) => ({ ...(live.get(i.id) ?? i), department: i.department, storeId: i.storeId })
+  return [...shown.map(inPlace), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))]
 }
 
 /** Says when someone else replaced a value I set, with a way to put mine back. */

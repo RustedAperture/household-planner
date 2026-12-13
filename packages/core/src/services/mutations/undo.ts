@@ -8,6 +8,7 @@ import { peopleOf } from '../trips'
 import { recipeOn } from '../dinners'
 import { mutation } from '../runner'
 import { updateLists } from './dinners'
+import { relabelLines } from './receipts'
 import { refreshItemStock, refreshReceiptStock } from '../stock'
 
 const { changeLog, mutationLog } = schema
@@ -72,7 +73,10 @@ export const undoMutations = {
         }
         touched.add(`${entity}|${c.entityId}`)
       }
-      if (marks) touched.add(`tripItem|${marks.itemId}`)
+      if (marks) {
+        touched.add(`tripItem|${marks.itemId}`)
+        relabelLines(change, change.need('tripItem', marks.itemId).tripId)
+      }
       db.update(mutationLog).set({ undoneBy: change.mutationId }).where(and(eq(mutationLog.householdId, householdId), eq(mutationLog.id, mutationId))).run()
       refresh(change, touched)
       return { changedBy: changedBy ? nameOf(change, changedBy) : null }

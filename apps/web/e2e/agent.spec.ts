@@ -36,7 +36,7 @@ async function connect(app: App, page: Page, approve: (page: Page) => Promise<vo
   return {
     client,
     async call(name: string, args: Record<string, unknown> = {}) {
-      const result = await client.callTool({ name, arguments: args })
+      const result = await client.callTool({ name, arguments: { retryKey: randomUUID(), ...args } })
       const text = (result.content as { text: string }[])[0]!.text
       return { isError: result.isError === true, value: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text }
     },

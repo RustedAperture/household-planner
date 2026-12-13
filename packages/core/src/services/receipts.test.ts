@@ -103,6 +103,16 @@ describe('what a receipt adds to the pantry', () => {
     expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)).toEqual(['no-quote'])
   })
 
+  it('adds the dinners a person typed on one line to what the other line makes', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.addItem(tripId, 'Chicken thighs')
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: 'Chicken thighs', cents: 1000 }, { name: 'Chicken thighs', cents: 3000 }] })
+    home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[1]!.id, covers: 3 })
+    home.confirm(receiptId)
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 4 })
+  })
+
   it('keeps the food when the item on a confirmed receipt is merged into another', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -186,6 +196,22 @@ describe('confirming a receipt', () => {
     expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now)).toMatchObject({ plannedCents: 300, groups: [{ kind: 'substitution', cents: 100 }] })
   })
 
+  it.each([
+    ['before', ['tick', 'confirm']],
+    ['after', ['confirm', 'tick']],
+  ])('calls a purchase the same when its tick syncs %s the receipt is confirmed', (_, order) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Olive oil', { amount: 500, unit: 'mL' })
+    home.setNow(NOON + DAY)
+    home.run(home.sam, 'updateItem', { itemId, amount: 3, unit: 'L' })
+    for (const step of order) {
+      if (step === 'tick') home.run(home.alex, 'tickItem', { itemId, seen: [] }, { at: NOON + DAY / 2 })
+      else home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Olive oil', amount: 3, unit: 'L', cents: 4000 }] }))
+    }
+    expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)).toEqual(['stock-up'])
+  })
+
   it('compares with the plan from before shopping, not with a later edit', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -217,6 +243,13 @@ describe('confirming a receipt', () => {
 })
 
 describe('a pay period moved by a trip', () => {
+  it('stays with the first trip, also when that one is on the usual day', () => {
+    const home = testHousehold()
+    home.addTrip('2026-12-14')
+    home.addTrip('2026-12-15')
+    expect(home.db.select().from(schema.payPeriodStart).all()).toEqual([])
+  })
+
   it.each([
     ['moves', (home: Home, tripId: string) => home.run(home.alex, 'updateTrip', { tripId, shopOn: '2026-12-23', firstDinner: '2026-12-24', lastDinner: '2026-12-30' })],
     ['is deleted', (home: Home, tripId: string) => home.run(home.alex, 'removeTrip', { tripId })],

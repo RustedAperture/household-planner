@@ -124,7 +124,7 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 
 - `POST /mcp` answers Streamable HTTP requests with no session. Write tools are made from the same Zod inputs as the app's own changes, and go through the same runner.
 - A tool for people, permissions, confirming a receipt or undo is not registered at all, and the runner refuses those for an agent anyway.
-- Every write tool takes an optional `retryKey`. The same key gives the same change id, so a repeated call counts once.
+- Every write tool needs a `retryKey`. The same key gives the same change id, so a repeated call counts once.
 - Photos arrive as ChatGPT file parameters. The server only downloads them over https from `AGENT_FILE_HOSTS`, then draws them again as plain JPEGs.
 
 ## Backup, restore and import

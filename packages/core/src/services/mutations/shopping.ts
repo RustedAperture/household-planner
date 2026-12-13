@@ -9,6 +9,7 @@ import { changeMarks, keepTrip, liveMarks } from '../marks'
 import { loadPeriods } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
+import { bump, relabelLines } from './receipts'
 import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds, tripItems } from '../trips'
 
 const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
@@ -31,7 +32,11 @@ function movePeriodToTrip(change: Change, shopOn: string) {
   if (!change.need('household', householdId).isPeriodMovedByTrip) return
   const periods = loadPeriods(db, householdId)
   const key = periods.movedByTrip(shopOn)
-  if (key && !wouldMoveReceipt(change, periods.startOf(key), shopOn)) change.insert('payPeriodStart', { id: key, startsOn: shopOn, source: 'trip' })
+  if (!key) return
+  const start = periods.startOf(key)
+  // The first trip near a date wins, also when it was already on that date and so moved nothing.
+  const isTaken = db.select({ id: trip.id }).from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, start), isNull(trip.removedAt))).get()
+  if (!isTaken && !wouldMoveReceipt(change, start, shopOn)) change.insert('payPeriodStart', { id: key, startsOn: shopOn, source: 'trip' })
 }
 
 /** A pay period that started on this trip's day goes back to its usual start when the trip moves or is deleted. */
@@ -67,6 +72,7 @@ const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
     input: z.object({ itemId: id, seen: z.array(id).max(50) }),
     run(change, { itemId, seen }) {
       refreshItemStock(change, changeMarks(change, kind, itemId, seen))
+      relabelLines(change, change.need('tripItem', itemId).tripId)
     },
   })
 
@@ -258,7 +264,10 @@ export const shoppingMutations = {
       for (const need of needs) {
         db.insert(tripItemNeed).values({ ...need, id: randomUUID(), tripItemId: itemId }).onConflictDoNothing().run()
       }
-      for (const line of db.select().from(receiptLine).where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.tripItemId, otherId))).all()) change.update('receiptLine', line.id, { tripItemId: itemId })
+      for (const line of db.select().from(receiptLine).where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.tripItemId, otherId))).all()) {
+        change.update('receiptLine', line.id, { tripItemId: itemId })
+        bump(change, change.need('receipt', line.receiptId))
+      }
       refreshItemStock(change, otherId)
     },
   }),

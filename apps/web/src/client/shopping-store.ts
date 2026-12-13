@@ -76,7 +76,7 @@ export class ShoppingStore {
   /** Reads what is saved on the phone. The screen only ever shows things that are already saved. */
   private async load() {
     const memberId = savedMember()
-    if (!memberId) return this.set({ isLoaded: true })
+    if (!memberId) return this.set({ isLoaded: true, view: null, waiting: [], refused: [] })
     const tx = (await savedData()).transaction(['lists', 'changes', 'refused'])
     const key: [string, string] = [memberId, this.tripId]
     const [list, changes, refused] = await Promise.all([tx.objectStore('lists').get(key), tx.objectStore('changes').index('byList').getAll(key), tx.objectStore('refused').index('byList').getAll(key)])
@@ -161,6 +161,8 @@ export class ShoppingStore {
       return this.set({ connection: status === 401 ? 'signed-out' : 'offline' })
     }
 
+    // This person may have been removed or signed out while the answer was on its way. Then nothing may be saved again.
+    if (savedMember() !== memberId) return this.load()
     const results = new Map(answer.results.map((r) => [r.id, r.result]))
     const tx = db.transaction(['lists', 'changes', 'refused'], 'readwrite', { durability: 'strict' })
     for (const { order, change } of waiting) {

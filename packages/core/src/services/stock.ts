@@ -197,11 +197,11 @@ export function refreshItemStock(change: Change, itemId: string) {
 function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
   const planned = Math.max(1, item.covers)
   if (lines.length === 0) return planned
-  const typed = lines.filter((l) => l.covers !== null)
-  if (typed.length > 0) return typed.reduce((sum, l) => sum + l.covers!, 0)
+  const typed = lines.reduce((sum, l) => sum + (l.covers ?? 0), 0)
+  const untyped = lines.filter((l) => l.covers === null)
+  if (untyped.length === 0) return typed
   const wanted = countOf(item)
-  if (!wanted) return planned
-  return Math.max(1, Math.round((planned * lines.reduce((sum, l) => sum + l.count, 0)) / wanted))
+  return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
 }
 
 /** A receipt line that nobody has matched is this item if the food is the same, so a late tick does not add it again. */

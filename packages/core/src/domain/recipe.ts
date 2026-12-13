@@ -27,6 +27,9 @@ export interface DayChange {
   addedSteps?: Step[]
 }
 
+/** "2 minutes" next to "eggs" is never two eggs. */
+const NEVER_LINKED = /^(second|sec|minute|min|hour|hr|day|degree|cm|inch)$/
+
 const TOKEN = /\{i:([^}]+)\}/g
 
 export function scaleIngredients(ingredients: readonly Ingredient[], from: number, to: number): Ingredient[] {
@@ -50,7 +53,7 @@ export function linkStep(text: string, ingredients: readonly Ingredient[]): stri
   const linked = [...text.matchAll(TOKEN)].map((t) => [t.index, t.index + t[0].length] as const)
   return text.replace(pattern, (match, offset: number) => {
     if (linked.some(([start, end]) => start <= offset && offset < end)) return match
-    const after = foodWords(text.slice(offset + match.length).split(/\s+/).slice(0, 5).join(' '))
+    const after = foodWords(text.slice(offset + match.length).split(/[.;!?]/)[0]!.split(/\s+/).slice(0, 5).join(' '))
     const [bare] = new RegExp(`^${NUMBER_PATTERN}`).exec(match)!
     const isSame = (i: Ingredient, amount: Amount) =>
       i.amount !== null && amount.amount !== null && Math.abs(i.amount - amount.amount) < 0.001 && i.unit === amount.unit
@@ -62,6 +65,7 @@ export function linkStep(text: string, ingredients: readonly Ingredient[]): stri
 
     // "2 eggs" has no unit, so the word after the number is the food itself.
     const words = foodWords(match.slice(bare.length)).concat(after)
+    if (words[0] && NEVER_LINKED.test(words[0])) return match
     const unitless = ingredients.filter((i) => isSame(i, { amount: parseNumber(bare), unit: '' }) && named(i, words.slice(0, 2)))
     return unitless.length === 1 ? `{i:${unitless[0]!.id}}${match.slice(bare.length)}` : match
   })

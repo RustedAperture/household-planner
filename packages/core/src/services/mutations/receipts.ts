@@ -12,7 +12,7 @@ import { mutation } from '../runner'
 import { refreshReceiptStock } from '../stock'
 import { itemsOnList, type TripItemRow } from '../trips'
 
-const { trip, payPeriodStart, paymentCard, productAlias } = schema
+const { trip, payPeriodStart, paymentCard, productAlias, receipt, receiptLine } = schema
 
 /** A receipt this close to a shopping day belongs to that trip. */
 const TRIP_DAYS = 2
@@ -40,7 +40,7 @@ function draft(change: Change, receiptId: string, version?: number): ReceiptRow 
   return row
 }
 
-const bump = (change: Change, row: ReceiptRow) => change.update('receipt', row.id, { version: change.need('receipt', row.id).version + 1 })
+export const bump = (change: Change, row: ReceiptRow) => change.update('receipt', row.id, { version: change.need('receipt', row.id).version + 1 })
 
 /** The number the period was given. A period keeps its dates once a receipt uses it. */
 function keepPeriod(change: Change, period: string) {
@@ -64,6 +64,13 @@ function kindOf(change: Change, line: LineRow, item: TripItemRow | null): LineRo
   const planned = originalPlan(change.db, change.householdId, item.tripId)?.find((i) => i.id === item.id)
   const isSwapped = item.swappedFrom !== null && planned?.foodKey !== item.foodKey
   return isSwapped ? 'substitution' : suggestKind(line, planned ?? item)
+}
+
+/** A tick that syncs after the receipt can change when shopping started, and so what the original plan was. */
+export function relabelLines(change: Change, tripId: string) {
+  const { db, householdId } = change
+  const rows = db.select({ line: receiptLine }).from(receiptLine).innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId))).where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt), eq(receiptLine.isMatchChosen, false))).all()
+  for (const { line } of rows) if (line.tripItemId) change.update('receiptLine', line.id, { kind: kindOf(change, line, change.need('tripItem', line.tripItemId)) })
 }
 
 function checkReceipt(change: Change, row: ReceiptRow) {

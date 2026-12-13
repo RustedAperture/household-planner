@@ -67,6 +67,8 @@ describe('linking typed steps', () => {
     ['Whisk 2 eggs, then rest 2 minutes.', 'Whisk {i:egg} eggs, then rest 2 minutes.'],
     ['Bake at 300 degrees in a 30 cm pan.', 'Bake at 300 degrees in a 30 cm pan.'],
     ['Simmer 30 minutes with 150 g butter.', 'Simmer 30 minutes with 150 g butter.'],
+    ['Cook 2 minutes. Eggs should be set.', 'Cook 2 minutes. Eggs should be set.'],
+    ['Cook 2 minutes, eggs last.', 'Cook 2 minutes, eggs last.'],
   ])('%s', (typed, linked) => {
     expect(linkStep(typed, pasta.ingredients)).toBe(linked)
     expect(stepText(linked, pasta.ingredients)).toBe(typed)

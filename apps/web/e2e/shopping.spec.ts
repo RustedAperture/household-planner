@@ -293,3 +293,47 @@ test('signing out asks first when changes are not saved yet', async ({ app, brow
   await page.unroute('**/api/shopping/sync')
   await expect.poll(() => app.list(tripId)[0]!.marks.length, { timeout: 25_000 }).toBe(1)
 })
+
+test('a removed phone stays empty when an answer was still on its way', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk'])
+  const { page } = await app.phone(browser, 'sam')
+  await openList(page, tripId)
+  let letGo = () => {}
+  const held = new Promise<void>((resolve) => (letGo = resolve))
+  let isHeld = false
+  await page.route('**/api/shopping/sync', async (route) => {
+    const response = await route.fetch()
+    isHeld = true
+    await held
+    await route.fulfill({ response }).catch(() => {})
+  })
+  await box(page, 'Milk').click()
+  await expect.poll(() => isHeld).toBe(true)
+  app.run('removeMember', { memberId: app.sam.memberId })
+  // Turning the screen on again is what makes the app ask the server who it is.
+  await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByText(/You are not in this household any more/)).toBeVisible()
+  letGo()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('planner')
+    open.onsuccess = () => {
+      const count = open.result.transaction('lists').objectStore('lists').count()
+      count.onsuccess = () => resolve(count.result)
+    }
+  }))).toBe(0)
+})
+
+test('a row does not move under a finger when the other phone changes its department', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk', 'Bread'])
+  const { page } = await app.phone(browser, 'alex')
+  await openList(page, tripId)
+  const before = (await box(page, 'Milk').boundingBox())!.y
+  const touching = await page.evaluate(() => window.setInterval(() => document.querySelector('main')!.dispatchEvent(new Event('pointerdown', { bubbles: true })), 100))
+  const bread = app.list(tripId).find((i) => i.name === 'Bread')!
+  app.run('updateItem', { itemId: bread.id, department: 'Household', quotedCents: 999 }, app.sam)
+  await expect(page.getByText('$9.99')).toBeVisible()
+  expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
+  await page.evaluate((timer) => clearInterval(timer), touching)
+  await expect(page.getByRole('region', { name: 'Household' })).toBeVisible()
+})
