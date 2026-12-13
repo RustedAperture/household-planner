@@ -1,3 +1,152 @@
 'use client'
-export const PickDinner = () => null
-export const Dinners = () => null
+
+import type { QueryResult } from '@planner/core'
+import { foodKey, longDate, shortDate } from '@planner/core/domain'
+import { ArrowLeftRight, Plus, Star, X } from 'lucide-react'
+import { useState } from 'react'
+import { undo, useChange, useRead } from '@/client/api'
+import { go, Link, useRoute } from '@/client/router'
+import { toast } from '@/client/toast'
+import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, Top, Waiting } from '@/components/parts'
+import { Button, Card, Chips, SearchField, Sheet } from '@/components/ui'
+import { DatePick } from './trips'
+
+type DinnerCard = QueryResult<'dinners'>[number]
+
+const FILTERS = ['All', 'Easy', 'Favourites', 'Protein', 'Vegetarian', 'Carb', 'Our own'] as const
+type Filter = (typeof FILTERS)[number]
+
+const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
+  All: () => true,
+  Easy: (d) => d.type === 'Easy',
+  Favourites: (d) => d.isFavourite,
+  Protein: (d) => d.type === 'Protein' || d.type === 'Vegetarian protein',
+  Vegetarian: (d) => d.type === 'Vegetarian' || d.type === 'Vegetarian protein',
+  Carb: (d) => d.type === 'Carb',
+  'Our own': (d) => d.isOwn && d.type !== 'Easy',
+}
+
+function Finder({ dinners, onPick }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void }) {
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<Filter>('All')
+  const words = foodKey(search).split(' ').filter(Boolean)
+  const shown = dinners.filter((d) => isIn[filter](d) && words.every((w) => foodKey(`${d.name} ${d.source}`).includes(w)))
+  return (
+    <>
+      <SearchField label="Search dinners" value={search} onChange={setSearch} />
+      <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
+      <ul className="divide-y">
+        {shown.map((d) => (
+          <li key={d.id}>
+            {onPick ? (
+              <button type="button" onClick={() => onPick(d)} className="flex min-h-19 w-full items-center gap-3 py-2 text-left"><DinnerLine dinner={d} /></button>
+            ) : (
+              <Link href={`/dinner?id=${d.id}`} className="flex min-h-19 items-center gap-3 py-2 text-inherit no-underline"><DinnerLine dinner={d} /></Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {shown.length === 0 && <Empty>{dinners.length === 0 ? 'No dinners yet.' : 'No dinner matches.'}</Empty>}
+    </>
+  )
+}
+
+function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
+  return (
+    <>
+      <Photo id={d.photoId} alt="" className="size-15" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium">{d.name}</span>
+        <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : d.source || 'Our own'}</span>
+      </span>
+      {d.rating > 0 && <span aria-label={`${d.rating} out of 5`} role="img" className="flex items-center gap-1 text-[15px] font-semibold"><Star aria-hidden size={16} className="fill-star text-star-line" />{d.rating}</span>}
+      <DinnerTag type={d.type} />
+    </>
+  )
+}
+
+export function Dinners() {
+  const { data, error, refetch } = useRead('dinners')
+  return (
+    <Screen>
+      <Head group="Home" at="Dinners" />
+      {data ? (
+        <Body className="gap-3.5">
+          <Finder dinners={data} />
+          <Button look="outline" icon={Plus} href="/dinners/new">Add a dinner</Button>
+        </Body>
+      ) : <Waiting error={error} onRetry={refetch} />}
+      <Nav at="Home" />
+    </Screen>
+  )
+}
+
+export function PickDinner() {
+  const day = useRoute().get('day')
+  const dinners = useRead('dinners')
+  const home = useRead('home')
+  const days = useRead('tripDinners', { first: day ?? '', last: day ?? '' }, { isOn: day !== undefined })
+  const plan = useChange('planDinner')
+  const eatOut = useChange('planEatingOut')
+  const clear = useChange('clearDay')
+  const move = useChange('moveDinner')
+  const [isMoving, setIsMoving] = useState(false)
+  if (!day) return <Waiting error={new Error('Choose a day first.')} />
+
+  const now = days.data?.dinners[0]
+  const isBusy = plan.isBusy || eatOut.isBusy || clear.isBusy || move.isBusy
+  const then = (done: { id: string } | null, text: string, canUndo = true) => {
+    if (!done) return
+    history.back()
+    toast(text, canUndo ? { label: 'Undo', run: () => void undo(done.id) } : undefined)
+  }
+  return (
+    <Screen>
+      <Top title={home.data?.today === day ? 'Tonight' : longDate(day)} parent={`/?day=${day}`} />
+      {dinners.data && days.data ? (
+        <Body className="gap-3.5">
+          {now && (
+            <Card className="gap-3.5 p-4">
+              <p className="text-[17px] font-semibold">{now.name}</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button look="outline" size="small" icon={ArrowLeftRight} disabled={isBusy} onClick={() => setIsMoving(true)}>Move</Button>
+                <Button look="outline" size="small" icon={X} disabled={isBusy} onClick={async () => then(await clear.run({ day }), 'Cleared')}>Clear</Button>
+              </div>
+            </Card>
+          )}
+          <Finder dinners={dinners.data} onPick={(d) => !isBusy && void plan.run({ day, dinnerId: d.id }).then((done) => then(done, `${d.name} planned`))} />
+          <Button look="outline" disabled={isBusy} onClick={async () => then(await eatOut.run({ day }), 'Eating out planned')}>Eating out</Button>
+        </Body>
+      ) : <Waiting error={dinners.error ?? days.error} onRetry={() => void dinners.refetch()} />}
+      {isMoving && now && <MoveSheet name={now.name} from={day} isBusy={isBusy} onClose={() => setIsMoving(false)} onMove={async (toDay) => then(await move.run({ plannedId: now.plannedId, toDay }), `Moved to ${shortDate(toDay)}`, false)} />}
+    </Screen>
+  )
+}
+
+function MoveSheet({ name, from, isBusy, onClose, onMove }: { name: string; from: string; isBusy: boolean; onClose: () => void; onMove: (day: string) => void }) {
+  const [day, setDay] = useState(from)
+  const { data } = useRead('tripDinners', { first: day, last: day })
+  const other = day !== from ? data?.dinners[0] : undefined
+  return (
+    <Sheet title={`Move ${name}`} isOpen onClose={onClose}>
+      <div className="flex items-center gap-3"><span className="flex-1 font-medium">To</span><DatePick label="New day" value={day} onChange={setDay} /></div>
+      {other && <p className="text-muted-foreground">{other.name} moves to {shortDate(from)}.</p>}
+      <Button disabled={isBusy || day === from} onClick={() => onMove(day)}>Move</Button>
+    </Sheet>
+  )
+}
+
+/** Puts a dinner from the list onto a day. */
+export function PlanSheet({ dinnerId, today, onClose }: { dinnerId: string; today: string; onClose: () => void }) {
+  const [day, setDay] = useState(today)
+  const { data } = useRead('tripDinners', { first: day, last: day })
+  const plan = useChange('planDinner')
+  const other = data?.dinners[0]
+  return (
+    <Sheet title="Plan this dinner" isOpen onClose={onClose}>
+      <div className="flex items-center gap-3"><span className="flex-1 font-medium">Day</span><DatePick label="Day" value={day} onChange={setDay} /></div>
+      {other && <p className="text-muted-foreground">This replaces {other.name}.</p>}
+      <Button disabled={plan.isBusy} onClick={async () => { if (await plan.run({ day, dinnerId })) go(`/?day=${day}`) }}>Plan it</Button>
+    </Sheet>
+  )
+}

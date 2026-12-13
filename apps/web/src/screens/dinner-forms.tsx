@@ -1,3 +1,245 @@
 'use client'
-export const NewDinner = () => null
-export const EditDinner = () => null
+
+import type { QueryResult } from '@planner/core'
+import { formatAmount, monthDay, parseAmount, stepText, type Ingredient } from '@planner/core/domain'
+import { Clock, Pencil, Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import { useChange, useRead } from '@/client/api'
+import { go, useRoute } from '@/client/router'
+import { Body, Footer, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea } from '@/components/ui'
+
+interface IngredientRow {
+  key: string
+  id?: string
+  amount: string
+  food: string
+  isOptional?: boolean
+  was?: string | null
+  /** What the amount was before typing, kept so an untouched amount is not rounded. */
+  exact?: { text: string; amount: number | null; unit: string }
+}
+
+interface StepRow {
+  key: string
+  id?: string
+  /** The saved text, with its linked amounts. Typing replaces it. */
+  linked?: string
+  typed?: string
+  minutes: string
+}
+
+const newKey = () => crypto.randomUUID()
+const isFilled = (row: IngredientRow) => row.food.trim() !== ''
+
+const amountOf = (row: IngredientRow) => (row.exact && row.exact.text === row.amount ? { amount: row.exact.amount, unit: row.exact.unit } : parseAmount(row.amount))
+const toIngredients = (rows: IngredientRow[]): Ingredient[] => rows.filter(isFilled).map((r) => ({ id: r.id ?? r.key, food: r.food.trim(), ...amountOf(r), ...(r.isOptional && { isOptional: true }) }))
+const shownText = (step: StepRow, ingredients: Ingredient[]) => step.typed ?? stepText(step.linked ?? '', ingredients)
+
+function toRecipe(rows: IngredientRow[], steps: StepRow[]) {
+  return {
+    ingredients: toIngredients(rows),
+    steps: steps.flatMap((s) => {
+      const text = (s.typed ?? s.linked ?? '').trim()
+      return text ? [{ id: s.id ?? s.key, text, minutes: Number(s.minutes) > 0 ? Number(s.minutes) : null }] : []
+    }),
+  }
+}
+
+function IngredientFields({ rows, onChange }: { rows: IngredientRow[]; onChange: (rows: IngredientRow[]) => void }) {
+  const edit = (key: string, patch: Partial<IngredientRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  return (
+    <>
+      {rows.map((r) => (
+        <div key={r.key} className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <Input aria-label={`Amount of ${r.food || 'ingredient'}`} placeholder="Amount" value={r.amount} isMissing={isFilled(r) && r.amount.trim() === '' && !r.isOptional} onChange={(e) => edit(r.key, { amount: e.target.value })} className="w-24 shrink-0" />
+            <Input aria-label="Ingredient" placeholder="Ingredient" value={r.food} onChange={(e) => edit(r.key, { food: e.target.value })} className="min-w-0" />
+            <IconButton icon={X} label={`Remove ${r.food || 'ingredient'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => onChange(rows.filter((o) => o.key !== r.key))} />
+          </div>
+          {r.was && <span className="text-sm text-warning-foreground">Was {r.was.toLowerCase()}</span>}
+        </div>
+      ))}
+      <Button look="outline" size="small" icon={Plus} onClick={() => onChange([...rows, { key: newKey(), amount: '', food: '' }])}>Add ingredient</Button>
+    </>
+  )
+}
+
+function StepFields({ steps, ingredients, onChange }: { steps: StepRow[]; ingredients: Ingredient[]; onChange: (steps: StepRow[]) => void }) {
+  const edit = (key: string, patch: Partial<StepRow>) => onChange(steps.map((s) => (s.key === key ? { ...s, ...patch } : s)))
+  return (
+    <>
+      {steps.map((s, i) => (
+        <div key={s.key} className="flex items-start gap-2.5">
+          <span aria-hidden className="w-4 pt-3 font-semibold text-muted-foreground">{i + 1}</span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <TextArea aria-label={`Step ${i + 1}`} value={shownText(s, ingredients)} onChange={(e) => edit(s.key, { typed: e.target.value })} />
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Clock aria-hidden size={16} />
+              <Input type="number" inputMode="decimal" min={0} step="any" aria-label={`Timer for step ${i + 1}, in minutes`} placeholder="–" value={s.minutes} onChange={(e) => edit(s.key, { minutes: e.target.value })} className="h-11 w-20" />
+              minute timer
+            </label>
+          </div>
+          <IconButton icon={X} label={`Remove step ${i + 1}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => onChange(steps.filter((o) => o.key !== s.key))} />
+        </div>
+      ))}
+      <Button look="outline" size="small" icon={Plus} onClick={() => onChange([...steps, { key: newKey(), minutes: '' }])}>Add step</Button>
+    </>
+  )
+}
+
+const TYPES = ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb'] as const
+type RecipeType = (typeof TYPES)[number]
+const typeOptions = TYPES.map((t) => ({ value: t, label: t }))
+
+export function NewDinner() {
+  const [kind, setKind] = useState<'easy' | 'steps'>('steps')
+  return (
+    <Screen>
+      <Top title="Add a dinner" parent="/dinners" />
+      <div role="radiogroup" aria-label="Kind" className="grid grid-cols-2 gap-2.5 px-5 pt-1 pb-[22px]">
+        {([['easy', 'Easy', Clock], ['steps', 'With steps', Pencil]] as const).map(([value, label, Icon]) => (
+          <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={cn('flex h-21 flex-col items-center justify-center gap-2 rounded-xl text-[15px] font-medium', kind === value ? 'border-[1.5px] border-link bg-primary-soft text-link' : 'border bg-card')}>
+            <Icon aria-hidden size={22} />
+            {label}
+          </button>
+        ))}
+      </div>
+      {kind === 'easy' ? <EasyForm /> : <RecipeForm />}
+    </Screen>
+  )
+}
+
+function EasyForm() {
+  const [dinnerId] = useState(newKey)
+  const [name, setName] = useState('')
+  const [brands, setBrands] = useState('')
+  const [keepOnHand, setKeepOnHand] = useState(1)
+  const [atHome, setAtHome] = useState(0)
+  const [photoId, setPhotoId] = useState<string | null>(null)
+  const add = useChange('addEasyDinner')
+  return (
+    <form className="flex flex-1 flex-col" onSubmit={async (event) => {
+      event.preventDefault()
+      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, photoId })) go('/dinners', { isReplacing: true })
+    }}>
+      <Body className="gap-[22px]">
+        <Field label="Name"><Input required maxLength={120} placeholder="Frozen pizza" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Brands"><Input value={brands} onChange={(e) => setBrands(e.target.value)} /></Field>
+        <StepperRow label="Keep on hand" value={keepOnHand} max={20} onChange={setKeepOnHand} />
+        <StepperRow label="At home now" value={atHome} max={50} onChange={setAtHome} />
+        {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+        <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+      </Body>
+      <Footer><Button type="submit" disabled={add.isBusy}>Save dinner</Button></Footer>
+    </form>
+  )
+}
+
+function RecipeForm() {
+  const [dinnerId] = useState(newKey)
+  const [name, setName] = useState('')
+  const [type, setType] = useState<RecipeType>('Protein')
+  const [servings, setServings] = useState('2')
+  const [source, setSource] = useState('')
+  const [sourceUrl, setSourceUrl] = useState('')
+  const [rows, setRows] = useState<IngredientRow[]>(() => [{ key: newKey(), amount: '', food: '' }])
+  const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
+  const [photoId, setPhotoId] = useState<string | null>(null)
+  const add = useChange('addDinner')
+  return (
+    <form className="flex flex-1 flex-col" onSubmit={async (event) => {
+      event.preventDefault()
+      if (await add.run({ dinnerId, name, type, servings: Number(servings), source, sourceUrl, photoId, recipe: toRecipe(rows, steps) })) go(`/dinner?id=${dinnerId}`, { isReplacing: true })
+    }}>
+      <Body className="gap-[22px]">
+        <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
+          <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
+        </div>
+        <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
+        <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
+          <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>
+        </div>
+        {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+        <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+      </Body>
+      <Footer><Button type="submit" disabled={add.isBusy}>Save dinner</Button></Footer>
+    </form>
+  )
+}
+
+export function EditDinner() {
+  const { get } = useRoute()
+  const { data, error, refetch } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') })
+  // The form keeps what it opened with, so a change from the other phone cannot wipe out typing.
+  const [opened, setOpened] = useState<QueryResult<'dinner'>>()
+  if (data && !opened) setOpened(data)
+  if (!opened) return <Screen><Top title="Edit dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
+  return <EditForm data={opened} />
+}
+
+function EditForm({ data }: { data: QueryResult<'dinner'> }) {
+  const { dinner, planned } = data
+  const isEasy = dinner.type === 'Easy'
+  const parent = planned ? `/dinner?planned=${planned.id}` : `/dinner?id=${dinner.id}`
+  const [rows, setRows] = useState<IngredientRow[]>(() => data.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: formatAmount(i), isOptional: i.isOptional, was: i.was, exact: { text: formatAmount(i), amount: i.amount, unit: i.unit } })))
+  const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
+  const [about, setAbout] = useState({ name: dinner.name, type: dinner.type as RecipeType, source: dinner.source, sourceUrl: dinner.sourceUrl, note: dinner.note })
+  const [photoId, setPhotoId] = useState(dinner.photoId)
+  const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
+  const editRecipe = useChange('editRecipe')
+  const update = useChange('updateDinner')
+  const isBusy = editRecipe.isBusy || update.isBusy
+
+  const save = async (scope: 'all' | 'day', isOverwriting = false) => {
+    if (scope === 'all') {
+      const { type, ...rest } = about
+      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(!isEasy && { type }), photoId }))) return
+    }
+    if (!isEasy) {
+      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe: toRecipe(rows, steps), seenRev: data.rev, isOverwriting }, {
+        onRefused(refusal) {
+          if (refusal.code !== 'changed-since' || isOverwriting) return false
+          setConflict({ scope, message: refusal.message })
+          return true
+        },
+      })
+      if (!done) return
+    }
+    history.state?.plannerDepth ? history.back() : go(parent, { isReplacing: true })
+  }
+
+  return (
+    <Screen>
+      <Top title="Edit dinner" parent={parent} />
+      <Body>
+        {!isEasy && (
+          <>
+            <Section title="Ingredients" side={<span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>
+            <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
+          </>
+        )}
+        <Section title="About" className="gap-4">
+          <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
+          {!isEasy && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
+            <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>
+          </div>
+          <Field label="Note"><TextArea value={about.note} onChange={(e) => setAbout({ ...about, note: e.target.value })} /></Field>
+          {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
+          <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+        </Section>
+      </Body>
+      <Footer>
+        <Button disabled={isBusy} onClick={() => void save('all')}>{planned ? 'Save for all dates' : 'Save'}</Button>
+        {planned && !planned.isCooked && !isEasy && <Button look="outline" disabled={isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
+      </Footer>
+      {conflict && <Confirm title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void save(conflict.scope, true)} />}
+    </Screen>
+  )
+}

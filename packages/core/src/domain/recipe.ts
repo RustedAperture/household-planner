@@ -47,7 +47,9 @@ export function stepText(text: string, ingredients: readonly Ingredient[]): stri
  */
 export function linkStep(text: string, ingredients: readonly Ingredient[]): string {
   const pattern = new RegExp(`(?<![\\w{:.])${NUMBER_PATTERN}(?:\\s*[A-Za-z]+)?`, 'g')
+  const linked = [...text.matchAll(TOKEN)].map((t) => [t.index, t.index + t[0].length] as const)
   return text.replace(pattern, (match, offset: number) => {
+    if (linked.some(([start, end]) => start <= offset && offset < end)) return match
     const after = foodWords(text.slice(offset + match.length).split(/\s+/).slice(0, 5).join(' '))
     const [bare] = new RegExp(`^${NUMBER_PATTERN}`).exec(match)!
     const isSame = (i: Ingredient, amount: Amount) =>
