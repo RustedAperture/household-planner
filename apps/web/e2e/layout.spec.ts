@@ -86,8 +86,38 @@ test('a pop-up stays above the keyboard, and the page behind it stays still', as
     window.visualViewport!.dispatchEvent(new Event('resize'))
   }, height - 336)
   await expect.poll(() => bottomOf(page, 'Next')).toBeLessThanOrEqual(height - 336)
+
+  // It can also slide the page up for the keyboard, and then count only what is left as the window's height.
+  await page.evaluate((all) => {
+    const say = (on: object, name: string, value: number) => Object.defineProperty(on, name, { configurable: true, value })
+    say(window, 'innerHeight', all - 333)
+    say(window.visualViewport!, 'offsetTop', 333)
+    say(window.visualViewport!, 'height', all - 333 - 80)
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  }, height)
+  await expect.poll(() => bottomOf(page, 'Next')).toBeLessThanOrEqual(height - 80)
   await swipe(page, page.getByRole('dialog').getByRole('heading'), 60)
   expect(await frame(page).evaluate((el) => el.scrollTop)).toBe(top)
+})
+
+test('folding an iPhone cannot leave the page with no height', async ({ demo, browser }) => {
+  const { page, context } = await demo.phone(browser, 'alex')
+  const settings = () => page.locator('meta[name=viewport]').evaluateAll((all) => all.map((meta) => meta.getAttribute('content')).join())
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  expect(await settings()).toContain('interactive-widget=resizes-content')
+
+  await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
+  await page.reload()
+  await page.getByRole('link', { name: 'Budget' }).click()
+  await expect(page.getByRole('link', { name: 'Budget' })).toHaveAttribute('aria-current', 'page')
+  expect(await settings()).toBe('width=device-width, initial-scale=1, viewport-fit=cover')
+
+  const height = await frame(page).evaluate((el) => el.clientHeight)
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: -33554432 })
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  })
+  expect(await frame(page).evaluate((el) => el.clientHeight)).toBe(height)
 })
 
 test('nothing sits under the clock a folding iPhone draws beside the page', async ({ demo, browser }) => {

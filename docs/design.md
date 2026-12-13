@@ -83,6 +83,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 - Only `[data-frame]` scrolls. The window never does, so the bars stay where they are whatever the browser's own bars and the keyboard do.
 - `--keyboard` is how much of the page the keyboard covers. Android makes the page shorter by itself, so there it is 0. On an iPhone it is measured.
+- A folding iPhone can report a height of 0 or -33554432 after it is opened or closed, and taps then stop landing. Two things prevent it, and both are needed: `interactive-widget` is taken off on an iPhone, and `html` and `body` are as tall as the window. Nothing here can imitate a real fold, so try it on the phone after changing either.
 - Two sizes change the layout: `wide` (800 px) has two columns, and `desk` (1100 px) has the menu on the left.
 - Everything a swipe does, a button does too.
 - An own accent colour is stored as typed. The shades for text, buttons and bars are worked out from it, each with enough contrast.

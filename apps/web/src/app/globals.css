@@ -67,6 +67,11 @@
       --side: 14rem;
     }
   }
+  /* Everything on a page is fixed, so it would be 0 tall. Folding an iPhone can then give the window a height of -33554432, where no tap lands. */
+  html,
+  body {
+    height: 100%;
+  }
   body {
     background: var(--background);
     color: var(--foreground);
