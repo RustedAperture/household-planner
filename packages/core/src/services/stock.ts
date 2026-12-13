@@ -100,6 +100,15 @@ export const countMovement = (mutationId: string) => `count:${mutationId}`
 export const levelMovement = (mutationId: string) => `level:${mutationId}`
 export const cookMovement = (plannedId: string, itemId: string) => `cook:${plannedId}:${itemId}`
 
+/** The pantry items behind a dinner's foods, with what was bought instead of the ones someone swapped. */
+export function itemsUsed(db: Reader, planned: Row<'plannedDinner'>, foods: readonly string[], items: readonly PantryRow[]): Set<PantryRow> {
+  const swapped = standIns(db, planned.householdId).filter((s) => s.plannedId === planned.id)
+  return new Set(foods.flatMap((food) => {
+    const standIn = swapped.find((s) => s.food === food)
+    return (standIn ? items.find((i) => i.id === standIn.pantryItemId) : findByFood(items, food)) ?? []
+  }))
+}
+
 /**
  * Takes one dinner off each counted item a cooked dinner used. It is written down even when none is
  * left, because a purchase made before it may still be waiting on someone's phone.
@@ -108,12 +117,7 @@ export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items:
   const dinner = change.need('dinner', planned.dinnerId!)
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
   const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
-  const swapped = standIns(change.db, change.householdId).filter((s) => s.plannedId === planned.id)
-  const used = [...own, ...sauceFoods(planned)].flatMap((food) => {
-    const standIn = swapped.find((s) => s.food === food)
-    return (standIn ? items.find((i) => i.id === standIn.pantryItemId) : findByFood(items, food)) ?? []
-  })
-  for (const item of new Set(used)) {
+  for (const item of itemsUsed(change.db, planned, [...own, ...sauceFoods(planned)], items)) {
     if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
   }
 }
@@ -161,7 +165,13 @@ function takeCookedSince(change: Change, pantryItemId: string, at: number) {
   const item = change.need('pantryItem', pantryItemId)
   for (const planned of db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), gte(plannedDinner.cookedAt, at))).all()) {
     const isTaken = db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.id, cookMovement(planned.id, item.id)))).get()
-    if (!isTaken) takeCooked(change, planned, [item])
+    if (isTaken) continue
+    // Cooked before the phone with the swap had a signal, so the first food was taken instead.
+    for (const s of standIns(db, householdId).filter((s) => s.plannedId === planned.id && s.pantryItemId === item.id)) {
+      const first = findByFood(pantryItems(db, householdId), s.food)
+      if (first) setMovement(change, cookMovement(planned.id, first.id), null)
+    }
+    takeCooked(change, planned, [item])
   }
   for (const batch of db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), isNull(sauceBatch.removedAt), gte(sauceBatch.madeAt, at))).all()) takeBatch(change, batch, [item])
 }

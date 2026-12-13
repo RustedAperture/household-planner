@@ -198,7 +198,7 @@ function Ingredients({ list, isSplit }: { list: DinnerData['ingredients']; isSpl
     <Rows>
       {list.map((i) => (
         <Row key={i.id} className="min-h-12 gap-2">
-          <span className="font-medium">{i.food}</span>
+          <span className="font-medium">{i.boughtInstead ? `${i.boughtInstead} instead of ${i.food.toLowerCase()}` : i.food}</span>
           {i.was && <span className="text-sm text-muted-foreground line-through"><span className="sr-only">was </span>{i.was}</span>}
           {isSplit && !i.isOnList && !i.isAtHome && !i.isOptional && <Badge look="warning">Not on list</Badge>}
           <span className="flex-1 text-right text-[15px] text-muted-foreground">{[formatAmount(i), i.isOptional && 'optional'].filter(Boolean).join(', ')}</span>

@@ -293,6 +293,7 @@ export const shoppingMutations = {
         amount: total?.amount ?? kept.amount ?? other.amount,
         unit: total?.unit ?? (kept.amount === null ? other.unit : kept.unit),
         quotedCents: kept.quotedCents ?? other.quotedCents,
+        swappedFrom: kept.swappedFrom ?? other.swappedFrom,
         covers: Math.max(kept.covers, other.covers, new Set([...needs, ...needsOf(db, householdId, [itemId])].map((n) => n.plannedDinnerId)).size),
       })
       for (const need of needs) {

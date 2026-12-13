@@ -127,7 +127,9 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
 
   /** What is in the cart was meant for the dinners it names. Only other dinners can need more. */
   const moreThan = (cart: readonly TripItemRow[], want: NeededItem): NeededItem | undefined => {
-    const named = new Set(needs.filter((n) => cart.some((i) => i.id === n.tripItemId)).map((n) => n.plannedDinnerId))
+    const days = db.select({ id: plannedDinner.id }).from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), inArray(plannedDinner.id, needs.map((n) => n.plannedDinnerId)))).orderBy(plannedDinner.day).all()
+    // Someone can buy for fewer dinners than it names. The earliest ones get it.
+    const named = new Set(cart.flatMap((i) => days.filter((d) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === d.id)).slice(0, Math.max(1, i.covers))).map((d) => d.id))
     const others = dinners.filter((d) => !named.has(d.plannedId) && d.ingredients.some((g) => foodKey(g.food) === want.foodKey)).sort((a, b) => a.day.localeCompare(b.day))
     // What is at home goes to the earliest of them.
     const short = others.slice(Math.max(0, others.length - want.needs.length))

@@ -28,7 +28,7 @@ import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
-import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, pantryItems, sauceFoods } from './stock'
+import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
@@ -254,7 +254,9 @@ export const queries = {
           .filter((a) => a.plannedId === planned?.id)
           .map((a) => a.foodKey),
       )
-      for (const s of standIns(db, householdId)) if (s.plannedId === planned?.id && atHome.has(foodKey(s.name))) atHome.add(s.food)
+      const swapped = standIns(db, householdId).filter((s) => s.plannedId === planned?.id)
+      for (const s of swapped) if (atHome.has(foodKey(s.name))) atHome.add(s.food)
+      const boughtInstead = (food: string) => swapped.find((s) => s.food === foodKey(food))?.name ?? null
       const original = d.original ? { ...d.original.recipe, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.original!.servings })) } : null
       const base = planned?.dayChange ? { ...d.recipe, ingredients: d.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.servings })) } : null
       const history = db
@@ -283,7 +285,7 @@ export const queries = {
           name: s.name,
           makes: s.makes,
           isFresh: s.isFresh,
-          ingredients: s.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i), was: null, isAtHome: atHome.has(foodKey(i.food)), isOnList: isOnList(foodKey(i.food)) })),
+          ingredients: s.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i), was: null, boughtInstead: boughtInstead(i.food), isAtHome: atHome.has(foodKey(i.food)), isOnList: isOnList(foodKey(i.food)) })),
           steps: s.recipe.steps.map((step) => ({ ...step, shown: stepText(step.text, s.recipe.ingredients) })),
         })),
         planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isChangedForDay: planned.dayChange !== null, isRemoved: planned.removedAt !== null, note: planned.planNote } : null,
@@ -292,6 +294,7 @@ export const queries = {
           ...i,
           text: formatAmount(i),
           was: originalOf(i, base) ?? originalOf(i, original),
+          boughtInstead: boughtInstead(i.food),
           isAtHome: atHome.has(foodKey(i.food)),
           isOnList: isOnList(foodKey(i.food)),
         })),
@@ -311,7 +314,7 @@ export const queries = {
       const own = found.dinner.type === 'Easy' ? [easyFood(db, householdId, found.dinner)] : (found.planned.cooked?.recipe ?? found.dinner.recipe).ingredients.map((i) => foodKey(i.food))
       const foods = [...own, ...sauceFoods(found.planned)]
       const pantry = pantryItems(db, householdId)
-      const left = [...new Set(foods.flatMap((f) => findByFood(pantry, f) ?? []))].filter((i) => i.trackBy === 'dinners')
+      const left = [...itemsUsed(db, found.planned, foods, pantry)].filter((i) => i.trackBy === 'dinners')
       const { planned } = found
       return {
         plannedId,

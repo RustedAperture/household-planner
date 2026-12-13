@@ -395,13 +395,54 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'swapItem', { itemId, name: 'Beef' })
     home.run(home.alex, 'tickItem', { itemId, seen: [] })
     expect(home.pantry()).toEqual({ Beef: 1 })
-    expect(read(home.db, home.alex, 'dinner', { plannedId: curry }, home.now).ingredients[0]!.isAtHome).toBe(true)
+    expect(read(home.db, home.alex, 'dinner', { plannedId: curry }, home.now).ingredients[0]).toMatchObject({ isAtHome: true, boughtInstead: 'Beef' })
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
     planOn('2026-12-14', 'Chicken soup')
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Chicken'] })
     home.setNow(NOON + 12 * DAY)
     home.run(home.alex, 'markCooked', { plannedId: curry })
     expect(home.pantry()).toEqual({})
+  })
+
+  it('keeps a swap when its row is merged into one that was not swapped', () => {
+    const home = testHousehold()
+    const planOn = (day: string, food: string) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner(`${food} night`, [{ food }]) })
+    planOn('2026-12-13', 'Beef')
+    planOn('2026-12-14', 'Chicken')
+    const tripId = home.addTrip()
+    const [beef, chicken] = ['Beef', 'Chicken'].map((name) => home.shopping(tripId).items.find((i) => i.name === name)!.id)
+    home.run(home.alex, 'swapItem', { itemId: chicken!, name: 'Beef' })
+    home.run(home.alex, 'mergeItems', { itemId: beef!, otherId: chicken! })
+    home.run(home.alex, 'tickItem', { itemId: beef!, seen: [] })
+    expect(home.pantry()).toEqual({ Beef: 2 })
+    planOn('2026-12-15', 'Chicken')
+    expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Chicken'] })
+  })
+
+  it('offers the rest when someone bought for fewer dinners than need it', () => {
+    const home = testHousehold()
+    for (const day of ['2026-12-13', '2026-12-14']) home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner('Stew', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    home.run(home.alex, 'updateItem', { itemId, covers: 1 })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.remake(tripId)
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Beef', 1000], ['Beef', 500]])
+  })
+
+  it('takes a swapped food off once when its tick syncs after the cooking', () => {
+    const home = testHousehold()
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Curry', [{ food: 'Chicken' }]) }).value
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    home.run(home.alex, 'swapItem', { itemId, name: 'Beef' })
+    home.run(home.alex, 'addPantryItem', { name: 'Chicken', dinnersLeft: 1 })
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId })
+    home.setNow(NOON + 13 * DAY)
+    home.run(home.sam, 'tickItem', { itemId, seen: [] }, { at: NOON + 11 * DAY })
+    expect(home.pantry()).toEqual({ Chicken: 1 })
+    expect(read(home.db, home.alex, 'rating', { plannedId }, home.now).left).toMatchObject([{ name: 'Beef', dinnersLeft: 0 }])
   })
 
   it('does not offer the first food again when someone takes a swapped one off', () => {
