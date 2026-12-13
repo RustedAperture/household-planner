@@ -395,10 +395,10 @@ export const queries = {
         planned.map((p) => ({ id: p.id, name: p.name, amount: p.amount, unit: p.unit, storeId: p.storeId, quotedCents: p.quotedCents })),
         lines.map((l) => ({ id: l.id, name: l.name, store: l.store, cents: l.cost.cents, taxCents: l.cost.taxCents, count: l.count, itemId: plannedId(l.tripItemId), kind: l.kind, extraCount: l.extraCount })),
       )
-      const splits = new Map(lines.map((l) => [l.id, { periods: l.splitPeriods, totalCents: l.cost.totalCents }]))
+      const periodOf = new Map(onTrip.map((r) => [r.id, r.period]))
+      const splits = new Map(lines.map((l) => [l.id, { periods: l.splitPeriods, totalCents: l.cost.totalCents, firstPeriod: periodOf.get(l.receiptId)! }]))
       const periods = loadPeriods(db, householdId)
       const category = foodCategory(db, householdId)
-      const firstPeriod = onTrip[0]?.period ?? periods.containing(row.shopOn)
       return {
         trip: { id: row.id, shopOn: row.shopOn },
         budgetCents: category ? budgetFor(db, householdId, category.id, periods.containing(row.shopOn)) : null,
@@ -406,7 +406,6 @@ export const queries = {
         plannedCount: planned.length,
         ...summary,
         groups: summary.groups.map((g) => ({ ...g, entries: g.entries.map((e) => ({ ...e, split: e.lineId ? splits.get(e.lineId) : undefined })) })),
-        periods: Array.from({ length: 24 }, (_, i) => periods.get(shiftPeriod(firstPeriod, i)).label),
       }
     },
   }),
@@ -472,7 +471,7 @@ export const queries = {
     input: z.object({}),
     run(db, { householdId }) {
       return db
-        .select({ userId: oauthConsent.userId, clientId: oauthClient.clientId, name: oauthClient.name, person: member.name, connectedAt: oauthConsent.createdAt })
+        .select({ userId: member.userId, clientId: oauthClient.clientId, name: oauthClient.name, person: member.name, connectedAt: oauthConsent.createdAt })
         .from(oauthConsent)
         .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
         .innerJoin(member, eq(member.userId, oauthConsent.userId))

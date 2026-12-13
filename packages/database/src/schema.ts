@@ -26,7 +26,7 @@ export const household = sqliteTable('household', {
   firstPeriodDay: integer('first_period_day').notNull().default(1),
   secondPeriodDay: integer('second_period_day').notNull().default(14),
   isPeriodMovedByTrip: bool('is_period_moved_by_trip').notNull().default(true),
-  dinnersPerWeek: json<Record<string, number>>('dinners_per_week').notNull(),
+  dinnersPerWeek: json<Record<'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb', number>>('dinners_per_week').notNull(),
   gymDays: json<string[]>('gym_days').notNull(),
   favouriteSources: json<string[]>('favourite_sources').notNull(),
   agentAccess: json<AgentAccess>('agent_access').notNull(),

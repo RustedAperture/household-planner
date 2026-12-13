@@ -65,15 +65,48 @@ export function makeDemo(db: Database, now = Date.now()) {
   const pizza = randomUUID()
   run('addEasyDinner', { dinnerId: pizza, name: 'Frozen pizza', brands: ['Oven King'], keepOnHand: 1, atHome: 2 })
 
-  // The last two weeks: cooked and rated.
-  const shopBefore = addDays(today, -15)
-  dinners.slice(0, 5).forEach((dinnerId, i) => {
-    const day = addDays(shopBefore, i + 2)
-    const then = now - (13 - i) * DAY
-    const { plannedId } = run('planDinner', { day, dinnerId }, then)
+  const priceList = (tripId: string, at: number) => {
+    for (const item of read(db, alex, 'shopping', { tripId }, at).items) {
+      const [store, cents] = PRICES[item.name] ?? [0, null]
+      run('updateItem', { itemId: item.id, storeId: stores[store]!, quotedCents: cents }, at)
+    }
+  }
+  const receipt = (store: string, boughtOn: string, lines: MutationInputs['saveReceipt']['lines'], extra: Partial<MutationInputs['saveReceipt']> = {}, at = now) => {
+    const receiptId = randomUUID()
+    const taxCents = extra.taxCents ?? 0
+    run('saveReceipt', { receiptId, store, boughtOn, lines, totalCents: lines.reduce((sum, l) => sum + l.cents, 0) + taxCents, ...extra }, at)
+    return receiptId
+  }
+  const confirm = (receiptId: string, at = now) => run('confirmReceipt', { receiptId, version: read(db, alex, 'receipt', { receiptId }, at).version }, at)
+
+  // The last trip: five dinners cooked and rated, with its receipts. One receipt still needs a look.
+  const lastShop = addDays(today, -14)
+  const lastDay = now - 14 * DAY
+  const cookedIds = dinners.slice(0, 5).map((dinnerId, i): string => run('planDinner', { day: addDays(lastShop, i + 1), dinnerId }, lastDay).plannedId)
+  run('planDinner', { day: addDays(today, -1), dinnerId: dinners[5]! }, lastDay)
+  const lastTrip = randomUUID()
+  run('createTrip', { tripId: lastTrip, shopOn: lastShop, firstDinner: addDays(lastShop, 1), lastDinner: addDays(today, -1) }, lastDay)
+  priceList(lastTrip, lastDay)
+  run('addItem', { tripId: lastTrip, itemId: randomUUID(), name: 'Olive oil', amount: 500, unit: 'mL', storeId: stores[0], quotedCents: 8_99 }, lastDay)
+  run('addItem', { tripId: lastTrip, itemId: randomUUID(), name: 'Potato chips', amount: 2, unit: '', storeId: stores[2], quotedCents: 5_98 }, lastDay)
+  const inStore = lastDay + 60 * 60_000
+  const lastItems = read(db, alex, 'shopping', { tripId: lastTrip }, inStore).items
+  lastItems.forEach((item, i) => run('tickItem', { itemId: item.id, seen: [] }, inStore, i % 2 === 0 ? alex : sam))
+  const linesAt = (store: number, skip: string[] = []) =>
+    lastItems.filter((i) => i.storeId === stores[store] && i.quotedCents !== null && !skip.includes(i.name)).map((i, n) => ({ name: i.name, cents: i.quotedCents! + [0, -40, 0, 25][n % 4]! }))
+  const bulk = receipt('Corner Market', lastShop, [...linesAt(0, ['Olive oil', 'Parmesan']), { name: 'Olive oil', amount: 3, unit: 'L', cents: 36_00 }, { name: 'Grana Padano', cents: 11_99 }, { name: 'Salted potato chips', cents: 1_99 }, { name: 'Salted potato chips', cents: 1_99 }, { name: 'Oranges', cents: 3_59 }], {}, inStore)
+  const bulkLines = read(db, alex, 'receipt', { receiptId: bulk }, inStore).lines
+  run('updateReceiptLine', { lineId: bulkLines.find((l) => l.name === 'Olive oil')!.id, splitPeriods: 4 }, inStore)
+  run('updateReceiptLine', { lineId: bulkLines.find((l) => l.name === 'Grana Padano')!.id, tripItemId: lastItems.find((i) => i.name === 'Parmesan')!.id, kind: 'substitution' }, inStore)
+  confirm(bulk, inStore)
+  confirm(receipt('Green Grocer', lastShop, linesAt(1), {}, inStore), inStore)
+  receipt('Value Foods', lastShop, [...linesAt(2, ['Potato chips']), { name: 'Barbecue potato chips', cents: 2_99 }, { name: 'Ketchup potato chips', cents: 2_99 }], {}, inStore)
+  cookedIds.forEach((plannedId, i) => {
+    const then = lastDay + (i + 1) * DAY
     run('markCooked', { plannedId }, then)
     run('rateDinner', { plannedId, rating: [4, 5, 3, 4, 4][i]!, isMakeAgain: i !== 2, note: i === 0 ? 'Both enjoyed it.' : '' }, then)
   })
+  run('finishTrip', { tripId: lastTrip, isDone: true }, lastDay + DAY)
 
   // This trip: shopping today, dinners for the next 13 days.
   ;[0, 2, 1, 3, 5, 4, 6, 7, 9, 8].forEach((index, i) => run('planDinner', { day: addDays(today, i + 1), dinnerId: dinners[index]! }))
@@ -83,27 +116,14 @@ export function makeDemo(db: Database, now = Date.now()) {
 
   const tripId = randomUUID()
   run('createTrip', { tripId, shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, 13) })
-  for (const item of read(db, alex, 'shopping', { tripId }, now).items) {
-    const [store, cents] = PRICES[item.name] ?? [0, null]
-    run('updateItem', { itemId: item.id, storeId: stores[store]!, quotedCents: cents })
-  }
+  priceList(tripId, now)
   const extras: [string, number, number | null][] = [['Milk', 0, 500], ['Bread', 0, null], ['Eggs', 2, 499], ['Potato chips', 2, 299]]
   for (const [name, store, quotedCents] of extras) run('addItem', { tripId, itemId: randomUUID(), name, storeId: stores[store], quotedCents }, now, sam)
 
-  // Receipts: one confirmed with a split cost, two to review.
-  const receipt = (store: string, boughtOn: string, lines: MutationInputs['saveReceipt']['lines'], extra: Partial<MutationInputs['saveReceipt']> = {}) => {
-    const receiptId = randomUUID()
-    const taxCents = extra.taxCents ?? 0
-    run('saveReceipt', { receiptId, store, boughtOn, lines, totalCents: lines.reduce((sum, l) => sum + l.cents, 0) + taxCents, tripId: null, ...extra })
-    return receiptId
-  }
-  const confirm = (receiptId: string) => run('confirmReceipt', { receiptId, version: read(db, alex, 'receipt', { receiptId }, now).version })
-  const bulk = receipt('Corner Market', today, [{ name: 'Olive oil', count: 1, amount: 3, unit: 'L', cents: 36_00 }, { name: 'Oranges', cents: 3_59 }])
-  run('updateReceiptLine', { lineId: read(db, alex, 'receipt', { receiptId: bulk }, now).lines[0]!.id, splitPeriods: 4 })
-  confirm(bulk)
-  confirm(receipt('Book Nook', today, [{ name: 'Board game', cents: 24_99, isTaxed: true }], { categoryId: leisure, taxCents: 3_25 }))
-  receipt('Green Grocer', today, [{ rawText: 'BBQ CHKN SNK', name: 'Barbecue chicken snack', isNameUnsure: true, cents: 1_69, isTaxed: true }, { name: 'Pears', cents: 2_52 }, { name: 'Frozen berries', cents: 3_99 }], { taxCents: 22 })
-  receipt('Value Foods', today, [{ name: 'Pet food', cents: 18_50, isTaxed: true, categoryId: pets }], { taxCents: 2_41 })
+  // Other receipts from today, which belong to no trip.
+  confirm(receipt('Book Nook', today, [{ name: 'Board game', cents: 24_99, isTaxed: true }], { tripId: null, categoryId: leisure, taxCents: 3_25 }))
+  receipt('Green Grocer', today, [{ rawText: 'BBQ CHKN SNK', name: 'Barbecue chicken snack', isNameUnsure: true, cents: 1_69, isTaxed: true }, { name: 'Pears', cents: 2_52 }, { name: 'Frozen berries', cents: 3_99 }], { tripId: null, taxCents: 22 })
+  receipt('Value Foods', today, [{ name: 'Pet food', cents: 18_50, isTaxed: true, categoryId: pets }], { tripId: null, taxCents: 2_41 })
 
   const codes = [alex, sam].map((p, i) => ({ name: ['Alex', 'Sam'][i]!, code: makePhoneCode(db, `${['alex', 'sam'][i]}@example.com`, now, DAY).code, userId: p.userId }))
   return { householdId, tripId, codes, period }

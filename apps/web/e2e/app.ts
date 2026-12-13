@@ -6,9 +6,10 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName } from '@planner/core'
+import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName, type QueryName } from '@planner/core'
 import { migrateDatabase, openDatabase, type Database } from '@planner/database'
 import { SMTPServer } from 'smtp-server'
+import { makeDemo } from '../../../packages/cli/src/demo'
 
 const web = path.resolve(import.meta.dirname, '..')
 const migrations = path.resolve(web, '../../packages/database/migrations')
@@ -36,15 +37,20 @@ export class App {
     this.url = `http://localhost:${port}`
   }
 
-  static async start() {
+  static async start(isDemo = false) {
     if (!existsSync(server)) throw new Error('Run "pnpm build" first.')
     const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort())
     app.db = openDatabase(path.join(app.folder, 'planner.db'))
     migrateDatabase(app.db, migrations)
-    const { code } = createHousehold(app.db, { name: 'Maple house', timeZone: 'America/Toronto' })
-    const join = (invite: string, name: string) => actorFor(app.db, redeemInvite(app.db, invite, { userId: randomUUID(), name, email: `${name.toLowerCase()}@example.com` }))!
-    app.alex = join(code, 'Alex')
-    app.sam = join(app.run('createInvite', {}).code, 'Sam')
+    if (isDemo) {
+      const { codes } = makeDemo(app.db)
+      ;[app.alex, app.sam] = codes.map((c) => actorFor(app.db, c.userId)!) as [Actor, Actor]
+    } else {
+      const { code } = createHousehold(app.db, { name: 'Maple house', timeZone: 'America/Toronto' })
+      const join = (invite: string, name: string) => actorFor(app.db, redeemInvite(app.db, invite, { userId: randomUUID(), name, email: `${name.toLowerCase()}@example.com` }))!
+      app.alex = join(code, 'Alex')
+      app.sam = join(app.run('createInvite', {}).code, 'Sam')
+    }
     app.mailServer = new SMTPServer({
       authOptional: true,
       disabledCommands: ['STARTTLS'],
@@ -94,6 +100,8 @@ export class App {
     return tripId
   }
 
+  read = <N extends QueryName>(name: N, input: Record<string, unknown> = {}) => read(this.db, this.alex, name, input)
+
   list = (tripId: string) => read(this.db, this.alex, 'shopping', { tripId }).items
 
   async phone(browser: Browser, name: 'alex' | 'sam'): Promise<{ page: Page; context: BrowserContext }> {
@@ -121,7 +129,12 @@ export async function waitUntilSaved(page: Page) {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
 }
 
-export const test = base.extend<{ app: App }>({
+export const test = base.extend<{ app: App; demo: App }>({
+  demo: async ({}, use) => {
+    const app = await App.start(true)
+    await use(app)
+    await app.stop()
+  },
   app: async ({}, use) => {
     const app = await App.start()
     await use(app)

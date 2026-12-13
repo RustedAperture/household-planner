@@ -88,7 +88,8 @@ export function summarizeTrip(planned: readonly SummaryItem[], lines: readonly S
       })
     }
 
-    const missing = isCounted ? Math.max(0, wanted - bought) : 0
+    const paid = matched.reduce((sum, l) => sum + l.cents, 0)
+    const missing = isCounted && isPartBought(paid, quoted, bought / wanted) ? wanted - bought : 0
     const kept = matched.map((l) => l.count - extras.get(l.id)!)
     const quotes = allocate(quoted, [...kept, missing])
     if (quotes.at(-1) !== 0) add('not-bought', -quotes.at(-1)!, { name: item.name, itemId: item.id })
@@ -117,6 +118,12 @@ export function summarizeTrip(planned: readonly SummaryItem[], lines: readonly S
     choices,
   }
 }
+
+/**
+ * One pack of 6 tortillas is one thing on a receipt but 6 on the list. So buying fewer only means some
+ * were left out when the price is also closer to a part than to the whole.
+ */
+const isPartBought = (paid: Cents, quoted: Cents, share: number): boolean => share < 1 && Math.abs(paid - quoted * share) < Math.abs(paid - quoted)
 
 /** Uses the person's picks when they add up to the extra count. Otherwise suggests the last ones bought. */
 function pickExtras(lines: readonly SummaryLine[], extra: number): Map<string, number> {

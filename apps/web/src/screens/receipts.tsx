@@ -1,3 +1,270 @@
 'use client'
-export const Receipts = () => null
-export const ReviewReceipt = () => null
+
+import type { QueryResult } from '@planner/core'
+import { budgetShares, formatAmount, formatMoney, monthDay, periodLabel, type LineKind } from '@planner/core/domain'
+import { ChevronRight, Plus, ReceiptText } from 'lucide-react'
+import { useState } from 'react'
+import { undo, useChange, useRead } from '@/client/api'
+import { back, go, Link, useRoute } from '@/client/router'
+import { toast } from '@/client/toast'
+import { Body, Empty, Footer, Head, Nav, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Button, Card, ChooseRow, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
+
+type ReceiptCard = QueryResult<'receipts'>['drafts'][number]
+export type ReceiptData = QueryResult<'receipt'>
+type Line = ReceiptData['lines'][number]
+
+const RECENT = 12
+
+export function Receipts() {
+  const { data, error, refetch } = useRead('receipts')
+  const [isAllShown, setIsAllShown] = useState(false)
+  if (!data) return <Screen><Head group="Trip" at="Receipts" /><Waiting error={error} onRetry={refetch} /><Nav at="Trip" /></Screen>
+  const [latest, ...older] = data.summaries
+  return (
+    <Screen>
+      <Head group="Trip" at="Receipts" />
+      <Body>
+        {data.drafts.length > 0 && <Section title="To review"><ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} /></Section>}
+        {data.confirmed.length > 0 && (
+          <Section title="Confirmed" side={latest && <Link href={`/summary?trip=${latest.tripId}`} className="-my-3 flex h-11 items-center gap-0.5 text-[15px] font-medium text-link no-underline">Trip summary<ChevronRight aria-hidden size={16} /></Link>}>
+            <ReceiptRows receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
+            {!isAllShown && data.confirmed.length > RECENT && <Button look="outline" onClick={() => setIsAllShown(true)}>Show all {data.confirmed.length}</Button>}
+          </Section>
+        )}
+        {data.drafts.length + data.confirmed.length === 0 && <Empty>No receipts yet. Send photos to your agent, or type one in.</Empty>}
+        <Button look="outline" icon={Plus} href="/receipt/edit">Type in a receipt</Button>
+        {older.length > 0 && <Section title="Earlier summaries"><Rows>{older.map((s) => <Row key={s.tripId} href={`/summary?trip=${s.tripId}`}><span className="flex-1 font-medium">{monthDay(s.shopOn)} trip</span><Forward /></Row>)}</Rows></Section>}
+      </Body>
+      <Nav at="Trip" />
+    </Screen>
+  )
+}
+
+function ReceiptRows({ receipts, sub, isDraft }: { receipts: ReceiptCard[]; isDraft?: boolean; sub: (receipt: ReceiptCard) => string }) {
+  const update = useChange('updateReceipt')
+  return (
+    <Rows>
+      {receipts.map((r) => (
+        <div key={r.id} className="py-1">
+          <Row href={`/receipt?id=${r.id}`} className="min-h-15">
+            <Words title={r.store} sub={sub(r)} className="py-0" />
+            <span className="money font-medium">{formatMoney(r.totalCents)}</span>
+            <Forward />
+          </Row>
+          {isDraft && r.isPhotoMissing && <PhotoButton kind="receipt" size="small" label="Add missing photo" className="mb-3 w-full" onPhoto={(photoId) => void update.run({ receiptId: r.id, photoId })} />}
+        </div>
+      ))}
+    </Rows>
+  )
+}
+
+export function ReviewReceipt() {
+  const receiptId = useRoute().get('id') ?? ''
+  const { data, error, refetch } = useRead('receipt', { receiptId })
+  if (!data) return <Screen><Top title="Receipt" parent="/receipts" /><Waiting error={error} onRetry={refetch} /></Screen>
+  return <Review data={data} />
+}
+
+function Review({ data }: { data: ReceiptData }) {
+  const [openLine, setOpenLine] = useState<string>()
+  const [isPhotoOpen, setIsPhotoOpen] = useState(false)
+  const [isRemoving, setIsRemoving] = useState(false)
+  const update = useChange('updateReceipt')
+  const confirm = useChange('confirmReceipt')
+  const remove = useChange('removeReceipt')
+  const isConfirmed = data.status === 'confirmed'
+  const isOnStoreList = (l: Line) => l.item !== null && (l.item.storeId === null || l.item.storeId === data.storeId)
+  const settled = data.lines.filter((l) => !l.isNameUnsure)
+  const onList = settled.filter(isOnStoreList)
+  const others = settled.filter((l) => !isOnStoreList(l))
+  const open = data.lines.find((l) => l.id === openLine)
+  const set = (patch: Partial<Parameters<typeof update.run>[0]>) => void update.run({ receiptId: data.id, ...patch })
+
+  return (
+    <Screen>
+      <Top title={`${data.store}, ${monthDay(data.boughtOn)}`} parent="/receipts" />
+      <Body>
+        <div className="flex items-center gap-4">
+          {data.photoId ? (
+            <button type="button" aria-label="View receipt photo" onClick={() => setIsPhotoOpen(true)}><Photo id={data.photoId} alt="" className="h-29 w-22" /></button>
+          ) : (
+            <span aria-hidden className="flex h-29 w-22 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-control text-muted-foreground"><ReceiptText size={24} /></span>
+          )}
+          <div className="flex flex-1 flex-col items-start gap-1">
+            <p className="money text-[32px] leading-tight font-semibold tracking-[-0.02em]">{formatMoney(data.totalCents)}</p>
+            <p className="text-[15px] text-muted-foreground">{formatMoney(data.taxCents)} tax{data.discountCents > 0 && `, ${formatMoney(data.discountCents)} off`}{isConfirmed && ', confirmed'}</p>
+            {!data.photoId && <PhotoButton kind="receipt" size="small" label="Add missing photo" onPhoto={(photoId) => set({ photoId })} />}
+          </div>
+        </div>
+        {!data.photoId && data.photoProblem && <p className="rounded-xl bg-warning px-4 py-3 text-[15px] text-warning-foreground">{data.photoProblem}</p>}
+        {data.note && <p className="text-muted-foreground">{data.note}</p>}
+
+        {data.differenceCents !== 0 && (
+          <div role="status" className="flex items-center gap-3 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
+            <span className="flex-1 font-medium">The items are {formatMoney(Math.abs(data.differenceCents))} {data.differenceCents > 0 ? 'less' : 'more'} than the total.</span>
+            <Button look="outline" size="small" href={`/receipt/edit?id=${data.id}`}>Fix</Button>
+          </div>
+        )}
+        {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
+
+        {data.lines.some((l) => l.isNameUnsure) && (
+          <Section title="Is this right?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} />)}</Section>
+        )}
+        {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
+        {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
+
+        <Section title="Where it counts">
+          <Rows>
+            <ChooseRow label="Category for all items" value={data.categoryId} options={data.categories.map((c) => ({ value: c.id, label: c.name }))} onChange={(categoryId) => set({ categoryId })} />
+            <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
+            {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
+          </Rows>
+        </Section>
+        <Button look="danger" onClick={() => setIsRemoving(true)}>Remove receipt</Button>
+      </Body>
+      <Footer>
+        <div className="flex gap-2.5">
+          <Button look="outline" href={`/receipt/edit?id=${data.id}`} className={isConfirmed ? 'flex-1' : ''}>Edit</Button>
+          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || data.differenceCents !== 0 || data.duplicates.length > 0} onClick={async () => {
+            if (await confirm.run({ receiptId: data.id, version: data.version })) back('/receipts')
+          }}>Confirm</Button>}
+        </div>
+      </Footer>
+      {open && <LineSheet key={open.id} line={open} receipt={data} onClose={() => setOpenLine(undefined)} />}
+      {isPhotoOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsPhotoOpen(false)}><img src={`/api/photos/${data.photoId}`} alt={`Receipt from ${data.store}`} className="w-full rounded-[10px]" /></Sheet>}
+      {isRemoving && <Confirm title="Remove this receipt?" text={isConfirmed ? 'Its costs leave your budget.' : undefined} action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setIsRemoving(false)} onConfirm={async () => { if (await remove.run({ receiptId: data.id })) back('/receipts') }} />}
+    </Screen>
+  )
+}
+
+function LineRows({ lines, storeId, onOpen }: { lines: Line[]; storeId: string; onOpen: (lineId: string) => void }) {
+  return (
+    <Rows>
+      {lines.map((l) => {
+        const planned = l.item && l.item.storeId !== null && l.item.storeId !== storeId && `Planned at ${l.item.store}`
+        const sub = [
+          l.count > 1 && `${l.count}`,
+          formatAmount(l),
+          l.kind === 'substitution' && l.item ? `instead of ${l.item.name.toLowerCase()}` : l.item?.quotedCents && l.item.quotedCents !== l.cents ? `Quoted ${formatMoney(l.item.quotedCents)}` : null,
+          planned,
+          l.splitPeriods > 1 && `Split over ${l.splitPeriods} pay periods`,
+        ].filter(Boolean).join(', ')
+        return (
+          <Row key={l.id} onClick={() => onOpen(l.id)} className="gap-2">
+            <Words title={l.name} sub={sub} />
+            <span className="money font-medium">{formatMoney(l.cents)}</span>
+            <Forward />
+          </Row>
+        )
+      })}
+    </Rows>
+  )
+}
+
+function NameCheck({ line }: { line: Line }) {
+  const [isChanging, setIsChanging] = useState(false)
+  const [name, setName] = useState(line.name)
+  const confirm = useChange('confirmName')
+  return (
+    <Card className="gap-3.5 p-4">
+      <div className="flex flex-col gap-1">
+        {line.rawText && <span className="font-mono text-[15px] font-medium text-muted-foreground">{line.rawText}</span>}
+        <span className="flex items-center gap-3"><span className="flex-1 text-[17px] font-semibold">{line.name}</span><span className="money font-medium">{formatMoney(line.cents)}</span></span>
+      </div>
+      {isChanging ? (
+        <form className="flex gap-2.5" onSubmit={(event) => { event.preventDefault(); void confirm.run({ lineId: line.id, name }) }}>
+          <Input autoFocus required maxLength={120} aria-label="What is it?" value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1" />
+          <Button type="submit" disabled={confirm.isBusy}>Save</Button>
+        </form>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button look="outline" size="small" onClick={() => setIsChanging(true)}>Change</Button>
+          <Button size="small" disabled={confirm.isBusy} onClick={() => void confirm.run({ lineId: line.id, name: line.name })}>{line.rawText ? 'Yes, remember' : 'Yes'}</Button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function Duplicate({ receiptId, copy }: { receiptId: string; copy: ReceiptData['duplicates'][number] }) {
+  const keep = useChange('notDuplicate')
+  const remove = useChange('removeReceipt')
+  return (
+    <Section title="Do you already have this one?">
+      <Card className="gap-3.5 p-4">
+        <Link href={`/receipt?id=${copy.id}`} className="flex gap-3.5 text-inherit no-underline">
+          <Photo id={copy.photoId} alt="" className="h-20 w-15" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium">{copy.store}, {monthDay(copy.boughtOn)}</span>
+            <span className="money text-[15px]">{formatMoney(copy.totalCents)}</span>
+            <span className="line-clamp-2 text-sm text-muted-foreground">{copy.lines.map((l) => l.name).join(', ')}</span>
+          </span>
+          <span className="self-center"><Forward /></span>
+        </Link>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button look="outline" size="small" disabled={keep.isBusy} onClick={() => void keep.run({ receiptId, otherId: copy.id })}>No, keep both</Button>
+          <Button size="small" disabled={remove.isBusy} onClick={async () => {
+            const done = await remove.run({ receiptId })
+            if (!done) return
+            back('/receipts')
+            toast('Receipt removed', { label: 'Undo', run: () => void undo(done.id) })
+          }}>Yes, remove this</Button>
+        </div>
+      </Card>
+    </Section>
+  )
+}
+
+const KINDS: { value: LineKind; label: string }[] = [
+  { value: 'planned', label: 'As planned' },
+  { value: 'substitution', label: 'Bought instead' },
+  { value: 'stock-up', label: 'Stock-up' },
+]
+
+function LineSheet({ line, receipt, onClose }: { line: Line; receipt: ReceiptData; onClose: () => void }) {
+  const update = useChange('updateReceiptLine')
+  const [name, setName] = useState(line.name)
+  const [covers, setCovers] = useState(line.covers === null ? '' : String(line.covers))
+  const [isSplitting, setIsSplitting] = useState(false)
+  const set = (patch: Partial<Parameters<typeof update.run>[0]>) => update.run({ lineId: line.id, ...patch })
+  if (isSplitting) return <SplitSheet line={{ lineId: line.id, name: line.name, totalCents: line.totalCents, periods: line.splitPeriods }} firstPeriod={receipt.period.key} onClose={onClose} />
+  return (
+    <Sheet title={line.name} sub={<>{formatMoney(line.cents)}{line.totalCents !== line.cents && `, ${formatMoney(line.totalCents)} after tax and discounts`}{line.rawText && <span className="block font-mono text-sm">{line.rawText}</span>}</>} isOpen onClose={onClose}>
+      <Field label="Name"><Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== line.name && void set({ name })} /></Field>
+      <Rows>
+        <ChooseRow label="Category" value={line.categoryId ?? ''} options={[{ value: '', label: `${receipt.categories.find((c) => c.id === receipt.categoryId)?.name ?? 'Receipt'}, like the rest` }, ...receipt.categories.filter((c) => c.id !== receipt.categoryId).map((c) => ({ value: c.id, label: c.name }))]} onChange={(categoryId) => void set({ categoryId: categoryId || null })} />
+        {receipt.tripId && <ChooseRow label="On your list" value={line.item?.id ?? ''} options={[{ value: '', label: 'Not on the list' }, ...receipt.items.map((i) => ({ value: i.id, label: i.store ? `${i.name}, ${i.store}` : i.name }))]} onChange={(tripItemId) => void set({ tripItemId: tripItemId || null })} />}
+        {line.item && <ChooseRow label="Bought" value={line.kind === 'unplanned' ? 'planned' : line.kind} options={KINDS} onChange={(kind) => void set({ kind })} />}
+      </Rows>
+      <Field label="Dinners it makes" hint="For the pantry count. Leave empty to use the list."><Input type="number" inputMode="numeric" min={0} max={99} placeholder="From the list" value={covers} onChange={(e) => setCovers(e.target.value)} onBlur={() => {
+        const next = covers === '' ? null : Math.min(99, Math.max(0, Math.round(Number(covers))))
+        if (next !== line.covers) void set({ covers: next })
+      }} /></Field>
+      {line.totalCents > 0 && <Button look="outline" onClick={() => setIsSplitting(true)}>{line.splitPeriods > 1 ? `Split over ${line.splitPeriods} pay periods` : 'Split over pay periods'}</Button>}
+    </Sheet>
+  )
+}
+
+/** Spreads one big cost over several pay periods. The receipt itself keeps its full cost. */
+export function SplitSheet({ line, firstPeriod, onClose }: { line: { lineId: string; name: string; totalCents: number; periods: number }; firstPeriod: string; onClose: () => void }) {
+  const [periods, setPeriods] = useState(line.periods > 1 ? line.periods : 2)
+  const update = useChange('updateReceiptLine')
+  const save = async (splitPeriods: number) => {
+    if (await update.run({ lineId: line.lineId, splitPeriods })) onClose()
+  }
+  return (
+    <Sheet title={line.name} sub={<span className="money font-medium">{formatMoney(line.totalCents)}</span>} isOpen onClose={onClose}>
+      <StepperRow label="Pay periods" value={periods} min={2} max={24} onChange={setPeriods} />
+      <Rows className="max-h-[45dvh] overflow-y-auto">
+        {budgetShares(line.totalCents, firstPeriod, periods).map((s) => (
+          <Row key={s.period} className="min-h-[50px]"><span className="flex-1">{periodLabel(s.period)}</span><span className="money font-medium">{formatMoney(s.cents)}</span></Row>
+        ))}
+      </Rows>
+      <Button disabled={update.isBusy} onClick={() => void save(periods)}>Split cost</Button>
+      {line.periods > 1 && <Button look="outline" disabled={update.isBusy} onClick={() => void save(1)}>Don’t split</Button>}
+    </Sheet>
+  )
+}
+
+export const openReceipt = (receiptId: string) => go(`/receipt?id=${receiptId}`, { isReplacing: true })

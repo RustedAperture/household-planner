@@ -67,6 +67,11 @@ test('part of an item bought leaves the rest as not bought', () => {
   expect([cents(summary, 'price'), cents(summary, 'not-bought')]).toEqual([-50, -500])
 })
 
+test('one pack of six tortillas is the whole item, not a sixth of it', () => {
+  const summary = summarizeTrip([item('t', 'Corn tortillas', 6, '', 350)], [line('x', 'Corn tortillas', 375, 't')])
+  expect([cents(summary, 'price'), cents(summary, 'not-bought')]).toEqual([25, 0])
+})
+
 test('one receipt line of four splits its own price between planned and extra', () => {
   const summary = summarizeTrip([plan[0]!], [line('c', 'Chips', 1001, 'chips', { count: 4 })])
   expect([cents(summary, 'extra'), cents(summary, 'price')]).toEqual([500, 501 - 598])
