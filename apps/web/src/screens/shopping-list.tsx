@@ -110,10 +110,13 @@ function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>) {
   const touchedAt = useRef(0)
   const [shown, setShown] = useState<ListItem[]>(items)
   useEffect(() => {
-    const settle = () => setShown(items)
-    const wait = touchedAt.current + QUIET_MS - Date.now()
-    if (wait <= 0) return settle()
-    const timer = setTimeout(settle, wait)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = () => {
+      const wait = touchedAt.current + QUIET_MS - Date.now()
+      if (wait <= 0) setShown(items)
+      else timer = setTimeout(settle, wait)
+    }
+    settle()
     return () => clearTimeout(timer)
   }, [items])
   const live = new Map(items.map((i) => [i.id, i]))

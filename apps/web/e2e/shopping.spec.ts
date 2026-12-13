@@ -182,15 +182,17 @@ test('rows do not move under a finger when the other phone adds something', asyn
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
   await openList(sam.page, tripId)
-  await box(alex.page, 'Milk').click()
+  const touching = await alex.page.evaluate(() => {
+    const touch = () => document.querySelector('h1')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    touch()
+    return window.setInterval(touch, 200)
+  })
   await sam.page.getByLabel('Add an item').fill('Apples')
   await sam.page.keyboard.press('Enter')
-  // Apples belong above milk, so showing them at once would push milk down.
-  for (let i = 0; i < 6; i += 1) {
-    await alex.page.getByRole('heading', { name: 'Saturday, December 12' }).dispatchEvent('pointerdown')
-    await alex.page.waitForTimeout(400)
-    await expect(box(alex.page, 'Apples')).toBeHidden({ timeout: 1 })
-  }
-  expect(app.list(tripId)).toHaveLength(2)
+  // Apples go above milk, so showing them now would push milk down.
+  await expect.poll(() => app.list(tripId).length).toBe(2)
+  await alex.page.waitForTimeout(2_500)
+  await expect(box(alex.page, 'Apples')).toBeHidden()
+  await alex.page.evaluate((timer) => clearInterval(timer), touching)
   await expect(box(alex.page, 'Apples')).toBeVisible()
 })
