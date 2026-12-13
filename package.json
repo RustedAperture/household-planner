@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "pnpm --filter @planner/web dev",
     "build": "pnpm --filter @planner/web build",
-    "start": "DATA_DIR=\"${DATA_DIR:-$PWD/data}\" MIGRATIONS_DIR=\"$PWD/packages/database/migrations\" AUTH_SECRET=\"${AUTH_SECRET:?Set AUTH_SECRET first. openssl rand -base64 32 makes one.}\" node apps/web/.next/standalone/apps/web/server.js",
+    "start": "DATA_DIR=\"${DATA_DIR:-$PWD/data}\" MIGRATIONS_DIR=\"$PWD/packages/database/migrations\" AUTH_SECRET=\"${AUTH_SECRET:?Set AUTH_SECRET first. openssl rand -base64 32 makes one.}\" HOSTNAME=127.0.0.1 node apps/web/.next/standalone/apps/web/server.js",
     "demo": "sh scripts/demo.sh",
     "planner": "tsx packages/cli/src/main.ts",
     "test": "vitest run",
