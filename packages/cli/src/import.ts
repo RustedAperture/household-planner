@@ -89,10 +89,6 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
 
   const isSauce = (recipe: NotionPage) => textOf(recipe, 'Type') === 'Sauce'
   for (const recipe of recipes) {
-    if (isSauce(recipe)) {
-      tell('Sauces are not dinners, so these were left out', recipe.title)
-      continue
-    }
     const sections = sectionsOf(recipe.body)
     const take = (name: RegExp) => {
       const key = [...sections.keys()].find((k) => name.test(k))
@@ -111,36 +107,42 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       ...(rating !== null && !isRatedOnPlan ? [`Rated ${rating} of 5 in Notion.`] : []),
     ].join('\n\n')
     const sourceUrl = URL.canParse(textOf(recipe, 'Recipe link')) ? textOf(recipe, 'Recipe link') : ''
-    run(recipe, 'addDinner', {
-      dinnerId: recipe.id,
+    const details = {
       name: recipe.title,
-      type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')),
-      servings: numberOf(recipe, 'Servings') ?? 2,
       source: sourceUrl && new URL(sourceUrl).hostname.replace(/^www\./, ''),
       sourceUrl,
       note: note.slice(0, 4000),
       photoId: await addPhoto(recipe, 'Image', 'dinner'),
       recipe: { ingredients: ingredients.map(({ food, amount, unit, isOptional }) => ({ food, amount: amount || null, unit, isOptional })), steps: steps.map((text) => ({ text })) },
-    })
+    }
+    if (isSauce(recipe)) {
+      run(recipe, 'addSauce', { sauceId: recipe.id, makes: 1, ...details })
+      tell('Sauces. Notion does not say how many dinners a batch makes, so each is set to one', recipe.title)
+    } else run(recipe, 'addDinner', { dinnerId: recipe.id, type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')), servings: numberOf(recipe, 'Servings') ?? 2, ...details })
     imported.Recipes++
   }
   const dinners = recipes.filter((r) => !isSauce(r))
+  const sauces = recipes.filter(isSauce)
 
-  // Lists for today or later. They come before the plan, so the app does not add its own items to Notion's list.
+  // Lists come before the plan, so the app does not add its own items to Notion's list.
 
-  const upcoming = [...new Set(groceries.flatMap((g) => dayOf(g, 'Shopping date') ?? []))].filter((day) => day >= today).sort()
+  const shopDays = [...new Set(groceries.flatMap((g) => dayOf(g, 'Shopping date') ?? []))].sort()
   const tripIds = new Map<Day, string>()
-  for (const shopOn of upcoming) {
+  const lastDinners = new Map<Day, Day>()
+  for (const [i, shopOn] of shopDays.entries()) {
+    const next = shopDays[i + 1]
     const recipesNeeded = groceries.filter((g) => dayOf(g, 'Shopping date') === shopOn).flatMap((g) => linksOf(g, 'Recipes', dinners))
-    const days = meals.filter((m) => linksOf(m, 'Recipe', dinners).some((r) => recipesNeeded.includes(r))).flatMap((m) => dayOf(m, 'Date') ?? []).filter((day) => day > shopOn)
+    const days = meals.filter((m) => linksOf(m, 'Recipe', dinners).some((r) => recipesNeeded.includes(r))).flatMap((m) => dayOf(m, 'Date') ?? []).filter((day) => day > shopOn && (!next || day <= next))
     const tripId = randomUUID()
-    run(null, 'createTrip', { tripId, shopOn, firstDinner: addDays(shopOn, 1), lastDinner: days.sort().at(-1) ?? addDays(shopOn, 14) })
+    const lastDinner = days.sort().at(-1) ?? (next && next < addDays(shopOn, 14) ? next : addDays(shopOn, 14))
+    run(null, 'createTrip', { tripId, shopOn, firstDinner: addDays(shopOn, 1), lastDinner }, timeOn(shopOn, 8))
     tripIds.set(shopOn, tripId)
+    lastDinners.set(shopOn, lastDinner)
   }
 
   // Meals
 
-  const plannedIds = new Map<string, string[]>()
+  const plannedIds = new Map<string, { plannedId: string; day: Day }[]>()
   const usedDays = new Set<Day>()
   const extraDinners = new Map<string, string>()
   for (const meal of meals.toSorted((a, b) => (dayOf(a, 'Date') ?? '').localeCompare(dayOf(b, 'Date') ?? ''))) {
@@ -165,7 +167,9 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       tell('Meals with no recipe in Notion, added as dinners without one', meal.title)
     }
     const { plannedId } = run(meal, 'planDinner', { day, dinnerId }, at)
-    plannedIds.set(dinnerId, [...(plannedIds.get(dinnerId) ?? []), plannedId])
+    plannedIds.set(dinnerId, [...(plannedIds.get(dinnerId) ?? []), { plannedId, day }])
+    const served = linksOf(meal, 'Recipe', sauces)
+    if (served.length > 0) run(meal, 'setSauces', { dinnerId, plannedId, scope: 'day', sauceIds: served.map((s) => s.id) }, at)
 
     const note = textOf(meal, 'Meal notes')
     if (isYes(meal, 'Cooked') && day <= today) {
@@ -178,7 +182,7 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     } else {
       if (day < today) run(meal, 'answerNotCooked', { plannedId }, at)
       const more = note.replace(/^(vegetarian protein|vegetarian|protein|carb)\b\.?\s*/i, '')
-      if (more) tell('Notes on dinners that are not cooked yet. The app only keeps notes after cooking', `${longDate(day)}, ${meal.title}: ${more}`)
+      if (more) run(meal, 'setDayNote', { plannedId, note: more }, at)
     }
   }
 
@@ -196,7 +200,10 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     const shopOn = dayOf(item, 'Shopping date')
     if (shopOn) periodDays.add(shopOn)
     const tripId = shopOn && tripIds.get(shopOn)
-    if (!tripId) continue
+    if (!tripId) {
+      tell('Groceries that were left out', `${item.title}: no shopping date that can be read`)
+      continue
+    }
     const quantity = parseQuantity(textOf(item, 'Quantity'))
     const listed = centsOf(item, 'Listed price CAD')
     run(item, 'addItem', {
@@ -208,11 +215,11 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       storeId: storeIds.get(textOf(item, 'Store')) ?? null,
       quotedCents: listed,
       priceSource: [quantity.rest && `Quantity: ${quantity.rest}`, listed !== null && textOf(item, 'Price source')].filter(Boolean).join('. ').slice(0, 200),
-      plannedIds: linksOf(item, 'Recipes', dinners).flatMap((r) => plannedIds.get(r.id) ?? []).slice(0, 60),
-    })
-    if (isYes(item, 'Optional')) run(item, 'updateItem', { itemId: item.id, isOptional: true })
-    if (isYes(item, 'Purchased')) run(item, 'tickItem', { itemId: item.id, seen: [] })
-    else if (isYes(item, 'Skip')) run(item, 'skipItem', { itemId: item.id, seen: [] })
+      plannedIds: linksOf(item, 'Recipes', dinners).flatMap((r) => plannedIds.get(r.id) ?? []).filter((p) => p.day > shopOn && p.day <= lastDinners.get(shopOn)!).map((p) => p.plannedId).slice(0, 60),
+    }, timeOn(shopOn, 9))
+    if (isYes(item, 'Optional')) run(item, 'updateItem', { itemId: item.id, isOptional: true }, timeOn(shopOn, 9))
+    if (isYes(item, 'Purchased')) run(item, 'tickItem', { itemId: item.id, seen: [] }, timeOn(shopOn, 12))
+    else if (isYes(item, 'Skip')) run(item, 'skipItem', { itemId: item.id, seen: [] }, timeOn(shopOn, 12))
     imported.Groceries++
   }
 
@@ -302,8 +309,9 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     }
   }
 
-  const forgotten = groceries.filter((g) => !tripIds.has(dayOf(g, 'Shopping date') ?? '') && centsOf(g, 'Actual price CAD') === null).length
-  if (forgotten > 0) tell('Old shopping lists', `${forgotten} past items with no price paid were left out. Old lists themselves are not brought over.`)
+  const past = shopDays.filter((day) => day < today)
+  for (const day of past) run(null, 'finishTrip', { tripId: tripIds.get(day)!, isDone: true }, timeOn(day, 22))
+  if (past.length > 0) tell('Old shopping lists', `${past.length} came over. Notion kept only what was bought, so “planned” on these is not what you first planned.`)
 
   // Prices paid that are on no confirmed receipt
 
@@ -361,7 +369,6 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     imported['Food Inventory']++
   }
   if (uncounted > 0) tell('Pantry', `${uncounted} items have no number in Notion, so they count as enough for one dinner.`)
-  imported.Groceries += groceries.filter((g) => !tripIds.has(dayOf(g, 'Shopping date') ?? '') && centsOf(g, 'Actual price CAD') !== null).length
 
   for (const name of DATABASE_NAMES) {
     const rows = notion.rows[name]

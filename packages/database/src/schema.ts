@@ -238,14 +238,27 @@ export interface RecipeDocument {
   steps: { id: string; text: string; minutes?: number | null }[]
 }
 
+/** A sauce as it was used on one day: made with the dinner, or from a batch. */
+interface CookedSauce {
+  sauceId: string
+  name: string
+  makes: number
+  isFresh: boolean
+  recipe: RecipeDocument
+}
+
 export const dinner = sqliteTable(
   'dinner',
   {
     householdId: householdId(),
     id: text('id').notNull(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy'] }).notNull(),
+    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy', 'Sauce'] }).notNull(),
     servings: real('servings').notNull().default(2),
+    /** For a sauce: how many dinners one batch is enough for. */
+    makes: integer('makes').notNull().default(1),
+    /** The sauces it is always served with. */
+    sauceIds: json<string[]>('sauce_ids').notNull().default([]),
     source: text('source').notNull().default(''),
     sourceUrl: text('source_url').notNull().default(''),
     isOwn: bool('is_own').notNull().default(false),
@@ -272,10 +285,14 @@ export const plannedDinner = sqliteTable(
     dinnerId: text('dinner_id'),
     servings: real('servings').notNull(),
     dayChange: json<unknown>('day_change'),
+    /** The sauces for this day only. Null follows the dinner. */
+    sauceIds: json<string[]>('sauce_ids'),
+    /** Written before it is cooked, such as which stock to use. */
+    planNote: text('plan_note').notNull().default(''),
     cookedAt: time('cooked_at'),
     cookedBy: text('cooked_by'),
     /** The exact version that was cooked, so later edits do not change history. */
-    cooked: json<{ name: string; servings: number; recipe: RecipeDocument }>('cooked'),
+    cooked: json<{ name: string; servings: number; recipe: RecipeDocument; sauces?: CookedSauce[] }>('cooked'),
     /** The household said it was not cooked, so the app does not ask again. */
     isCookedAnswered: bool('is_cooked_answered').notNull().default(false),
     rating: integer('rating'),
@@ -290,6 +307,23 @@ export const plannedDinner = sqliteTable(
     link(t, t.photoId, () => photo),
     uniqueIndex('planned_dinner_day').on(t.householdId, t.day).where(sql`removed_at is null`),
   ],
+)
+
+/** Sauce made on its own and kept for later dinners. */
+export const sauceBatch = sqliteTable(
+  'sauce_batch',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    sauceId: text('sauce_id').notNull(),
+    /** What it was made from, so a purchase that syncs late still counts it. */
+    foods: json<string[]>('foods').notNull(),
+    makes: integer('makes').notNull(),
+    madeAt: time('made_at').notNull(),
+    madeBy: text('made_by').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.sauceId, () => dinner)],
 )
 
 // Pantry

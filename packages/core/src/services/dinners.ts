@@ -1,6 +1,6 @@
 import { schema } from '@planner/database'
 import { and, asc, between, desc, eq, isNotNull, isNull } from 'drizzle-orm'
-import { recipeForDay, scaleIngredients, type Day, type DayChange, type DinnerToCook, type Recipe } from '../domain'
+import { recipeForDay, scaleIngredients, type Day, type DayChange, type Recipe } from '../domain'
 import type { Reader, Row } from './change'
 
 const { dinner, plannedDinner } = schema
@@ -23,14 +23,6 @@ export function plannedBetween(db: Reader, householdId: string, first: Day, last
     .where(and(eq(plannedDinner.householdId, householdId), between(plannedDinner.day, first, last), isNull(plannedDinner.removedAt)))
     .orderBy(asc(plannedDinner.day))
     .all()
-}
-
-export function dinnersToCook(db: Reader, householdId: string, first: Day, last: Day): DinnerToCook[] {
-  return plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner }) =>
-    dinner && dinner.type !== 'Easy' && planned.cookedAt === null
-      ? [{ plannedId: planned.id, day: planned.day, name: dinner.name, ingredients: recipeOn(planned, dinner).ingredients }]
-      : [],
-  )
 }
 
 /** One shared rating per dinner: the average of every time it was rated, rounded to a whole star. */

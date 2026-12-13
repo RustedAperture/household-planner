@@ -7,7 +7,7 @@ import { itemsOnList } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
-const { plannedDinner, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+const { plannedDinner, sauceBatch, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
 export type PantryRow = Row<'pantryItem'>
 type MovementRow = typeof pantryMovement.$inferInsert
@@ -88,13 +88,34 @@ export const cookMovement = (plannedId: string, itemId: string) => `cook:${plann
 export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[]) {
   const dinner = change.need('dinner', planned.dinnerId!)
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
-  const foods = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
-  for (const item of new Set(foods.flatMap((f) => findByFood(items, f) ?? []))) {
+  const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
+  for (const item of new Set([...own, ...sauceFoods(planned)].flatMap((f) => findByFood(items, f) ?? []))) {
     if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
   }
 }
 
-/** A purchase that arrives late can be for a dinner that is already cooked. */
+/** What a cooked dinner's sauces used: the ingredients of a fresh one, and one dinner from a batch. */
+export const sauceFoods = (planned: Row<'plannedDinner'>): string[] =>
+  (planned.cooked?.sauces ?? []).flatMap((s) => [...(s.isFresh ? s.recipe.ingredients.map((i) => foodKey(i.food)) : []), ...(s.isFresh && s.makes === 1 ? [] : [foodKey(s.name)])])
+
+export const batchMovement = (batchId: string, itemId: string) => `batch:${batchId}:${itemId}`
+
+/** Puts a batch of sauce in the pantry, counted in dinners. */
+export function addBatch(change: Change, movementId: string, name: string, makes: number, at: number): PantryRow {
+  const item = pantryItemFor(change, name, 'Deli')
+  if (item.trackBy === 'level') change.update('pantryItem', item.id, { trackBy: 'dinners' })
+  setMovement(change, movementId, { pantryItemId: item.id, kind: 'bought', amount: makes, at })
+  return item
+}
+
+/** Takes one dinner off each counted item a batch was made from, the same as cooking does. */
+export function takeBatch(change: Change, batch: Row<'sauceBatch'>, items: readonly PantryRow[]) {
+  for (const item of new Set(batch.foods.flatMap((f) => findByFood(items, f) ?? []))) {
+    if (item.trackBy === 'dinners') setMovement(change, batchMovement(batch.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: batch.madeAt })
+  }
+}
+
+/** A purchase that arrives late can be for a dinner or a batch that is already cooked. */
 function takeCookedSince(change: Change, pantryItemId: string, at: number) {
   const { db, householdId } = change
   const item = change.need('pantryItem', pantryItemId)
@@ -102,6 +123,7 @@ function takeCookedSince(change: Change, pantryItemId: string, at: number) {
     const isTaken = db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.id, cookMovement(planned.id, item.id)))).get()
     if (!isTaken) takeCooked(change, planned, [item])
   }
+  for (const batch of db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), isNull(sauceBatch.removedAt), gte(sauceBatch.madeAt, at))).all()) takeBatch(change, batch, [item])
 }
 
 function noon(db: Reader, householdId: string, day: string): number {

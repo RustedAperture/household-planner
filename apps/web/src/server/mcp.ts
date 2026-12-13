@@ -34,7 +34,8 @@ const VIEWS: Record<string, Reply> = {
   }),
   get_plan: view('What is planned between two dates.', z.object({ first: today, last: today }), (actor, input) => read(db(), actor, 'tripDinners', input)),
   list_dinners: view('Every saved dinner with its type, rating and source.', z.object({}), (actor) => read(db(), actor, 'dinners', {})),
-  get_dinner: view('One dinner with ingredients, steps, notes and history. Give plannedId to see it as planned for one day. Keep "rev" for edit_recipe.', z.object({ dinnerId: id.optional(), plannedId: id.optional() }), (actor, input) => read(db(), actor, 'dinner', input)),
+  list_sauces: view('Every saved sauce, how many dinners a batch makes, and how many the batch at home still covers.', z.object({}), (actor) => read(db(), actor, 'sauces', {})),
+  get_dinner: view('One dinner, or one sauce by its id as dinnerId, with ingredients, steps, sauces, notes and history. Give plannedId to see it as planned for one day. Keep "rev" for edit_recipe.', z.object({ dinnerId: id.optional(), plannedId: id.optional() }), (actor, input) => read(db(), actor, 'dinner', input)),
   get_pantry: view('What is at home, where it is, how many dinners it still makes, and which planned dinners use it.', z.object({}), (actor) => read(db(), actor, 'pantry', {})),
   list_trips: view('Open and earlier shopping trips, and the dates the next one would have.', z.object({}), (actor) => read(db(), actor, 'trips', {})),
   get_shopping_list: view('One trip’s list, with each item’s store, quoted price, dinners and whether it is bought, and what still needs checking.', z.object({ tripId: id }), (actor, input) => {
@@ -61,18 +62,25 @@ interface Write {
   newId?: string
   isIdOptional?: boolean
   isRemoving?: boolean
+  /** What the app fills in itself, so the agent is not asked for it. */
+  preset?: Record<string, unknown>
 }
 
 const WRITES: Record<string, Write> = {
   add_dinner: { name: 'addDinner', newId: 'dinnerId', about: 'Save a new dinner. Write amounts inside the steps the same way as in the ingredients ("300 g mushrooms") so they scale together.' },
   add_easy_dinner: { name: 'addEasyDinner', newId: 'dinnerId', about: 'Save a ready-made dinner such as frozen pizza, with brands and how many to keep on hand.' },
-  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s name, type, source, link, note or photo.' },
-  edit_recipe: { name: 'editRecipe', about: 'Replace a dinner’s ingredients and steps, for every date ("all") or for one planned day ("day"). Keep the ids of parts you did not remove. seenRev is "rev" from get_dinner.' },
-  remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner. Its history stays.', isRemoving: true },
+  add_sauce: { name: 'addSauce', newId: 'sauceId', about: 'Save a new sauce. "makes" is how many dinners one batch is enough for. The amounts are for the whole batch.' },
+  set_sauces: { name: 'setSauces', about: 'Choose all the sauces that go with a dinner, for every date ("all") or for one planned day ("day"). Send the complete list. An empty list takes them off.' },
+  make_batch: { name: 'makeBatch', newId: 'batchId', about: 'Write down that a person made a batch of sauce. Its ingredients come out of the pantry and the batch goes in.' },
+  undo_batch: { name: 'undoBatch', about: 'Take back a batch of sauce.' },
+  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s or a sauce’s name, type, source, link, note or photo, or how many dinners a sauce makes.' },
+  edit_recipe: { name: 'editRecipe', about: 'Replace a dinner’s or a sauce’s ingredients and steps, for every date ("all") or for one planned day ("day"). Keep the ids of parts you did not remove. seenRev is "rev" from get_dinner.' },
+  remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner or sauce. Its history stays.', isRemoving: true },
   plan_dinner: { name: 'planDinner', about: 'Put a dinner on a day. It replaces what was planned there.' },
   plan_eating_out: { name: 'planEatingOut', about: 'Mark a day as eating out.' },
   clear_day: { name: 'clearDay', about: 'Take the dinner off a day.', isRemoving: true },
   move_dinner: { name: 'moveDinner', about: 'Move a planned dinner to another day. If that day has one, they swap.' },
+  set_day_note: { name: 'setDayNote', about: 'Write a note on one planned day before it is cooked, such as which stock to use. It replaces the note that is there.' },
   set_servings: { name: 'setDayServings', about: 'Change how many servings are made on one planned day.' },
   mark_cooked: { name: 'markCooked', about: 'Mark a planned dinner as cooked. The pantry goes down by one dinner.' },
   undo_cooked: { name: 'undoCooked', about: 'Take back Cooked.' },
@@ -81,6 +89,7 @@ const WRITES: Record<string, Write> = {
   update_trip: { name: 'updateTrip', about: 'Change a trip’s shopping day or dinner dates.' },
   remake_list: { name: 'remakeList', about: 'Make a trip’s list again from the plan. Prices, stores and ticks stay. Use preview_list_changes first.' },
   add_list_item: { name: 'addItem', newId: 'itemId', about: 'Add an item to a trip’s list.' },
+  tick_list_item: { name: 'tickItem', about: 'Mark an item as bought, only when the person says they bought it. It goes into the pantry. Only a person can untick it.', preset: { seen: [] } },
   update_list_item: { name: 'updateItem', about: 'Change an item’s amount, store, department, price or where the price came from.' },
   swap_list_item: { name: 'swapItem', about: 'Plan to buy something else instead, such as bagels for bread.' },
   remove_list_item: { name: 'removeItem', about: 'Take an item off the list.', isRemoving: true },
@@ -122,7 +131,7 @@ async function attempt(run: () => CallToolResult | Promise<CallToolResult>): Pro
 function write(actor: Actor, tool: Write, { retryKey: key, ...input }: Record<string, unknown> & { retryKey: string }): CallToolResult {
   const makeId = (part: string) => idFrom(actor.agentId!, key, part)
   if (tool.newId) input[tool.newId] ??= makeId('record')
-  const result = apply(actor, { id: makeId('change'), name: tool.name, input })
+  const result = apply(actor, { id: makeId('change'), name: tool.name, input: { ...input, ...tool.preset } })
   if (!result.ok) return refused(result.message, result.details)
   return said({ done: true, ...(tool.newId && { [tool.newId]: input[tool.newId] }), ...(result.value && typeof result.value === 'object' ? result.value : {}) })
 }
@@ -199,7 +208,8 @@ const handler = createMcpHandler(
     }
     for (const [name, tool] of Object.entries(WRITES)) {
       const base = mutations[tool.name].input as z.ZodObject
-      const withoutId = tool.newId ? base.omit({ [tool.newId]: true } as Record<string, true> & Record<number, never>) : base
+      const filledIn = [tool.newId ?? [], Object.keys(tool.preset ?? {})].flat()
+      const withoutId = base.omit(Object.fromEntries(filledIn.map((field) => [field, true])) as Record<string, true> & Record<number, never>)
       const inputSchema = withoutId.extend({ ...(tool.isIdOptional && { [tool.newId!]: id.optional() }), retryKey })
       server.registerTool(name, { description: tool.about, inputSchema, annotations: { readOnlyHint: false, destructiveHint: tool.isRemoving ?? false, openWorldHint: false } }, (args) => attempt(() => write(actor, tool, args)))
     }

@@ -16,11 +16,11 @@ import {
   type ShoppingSnapshot,
 } from '../domain'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
-import { dinnersToCook } from './dinners'
 import { itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
 import { priceSource, pricesFor } from './prices'
+import { dinnersToCook } from './sauces'
 import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, refreshItemStock } from './stock'
 
 const { trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
@@ -40,12 +40,12 @@ export const askKey = (food: string) => `ask:${food}`
 export function planTrip(db: Reader, householdId: string, range: { firstDinner: string; lastDinner: string; id?: string }, now: number) {
   const { timeZone } = householdOf(db, householdId)
   const items = pantryItems(db, householdId)
-  const dinners = dinnersToCook(db, householdId, range.firstDinner, range.lastDinner)
+  const dinners = dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now)
   const answers = range.id ? answersOf(db, householdId, range.id) : []
   const buyAnyway = new Set(answers.filter((a) => a.answer === 'no' && a.id.startsWith(`${range.id}:ask:`)).map((a) => a.id.slice(`${range.id}:ask:`.length)))
   const day = dayIn(timeZone, now)
   // Dinners before this trip's dates will use some of what is at home now.
-  const sooner = range.firstDinner > day ? dinnersToCook(db, householdId, day, range.firstDinner).filter((d) => d.day < range.firstDinner) : []
+  const sooner = range.firstDinner > day ? dinnersToCook(db, householdId, day, range.firstDinner, now).filter((d) => d.day < range.firstDinner) : []
   const stock = items.map((i) => ({
     foodKeys: i.foodKeys,
     trackBy: i.trackBy,
@@ -226,10 +226,11 @@ function rescale(item: TripItemRow, to: { amount: number | null; unit: string })
   return Math.round((item.quotedCents * after) / before)
 }
 
+export const openTrips = (db: Reader, householdId: string): Row<'trip'>[] =>
+  db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt), isNull(trip.doneAt))).all()
+
 /** The open trips whose dates include a day. Their lists follow changes to that day's dinner. */
-export function openTripsFor(db: Reader, householdId: string, day: string): Row<'trip'>[] {
-  return db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt), isNull(trip.doneAt))).all().filter((t) => t.firstDinner <= day && day <= t.lastDinner)
-}
+export const openTripsFor = (db: Reader, householdId: string, day: string) => openTrips(db, householdId).filter((t) => t.firstDinner <= day && day <= t.lastDinner)
 
 export function peopleOf(db: Reader, householdId: string) {
   return db.select({ userId: member.userId, name: member.name, position: member.position, removedAt: member.removedAt }).from(member).where(eq(member.householdId, householdId)).orderBy(member.position).all()

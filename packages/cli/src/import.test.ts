@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { actorFor, createHousehold, read, redeemInvite } from '@planner/core'
+import { statusOf } from '@planner/core/domain'
 import { migrateDatabase, openDatabase, schema } from '@planner/database'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -133,7 +134,7 @@ async function writeExport() {
 const importNow = (isDryRun: boolean) => runImport({ folder, dataDir, backups, migrationsDir, isDryRun, now: NOW })
 
 describe('importing from Notion', () => {
-  it('brings over dinners, meals, the next list, receipts, prices and the pantry', async () => {
+  it('brings over dinners, sauces, meals, old and new lists, receipts, prices and the pantry', async () => {
     install()
     await writeExport()
     const { report } = await importNow(false)
@@ -142,7 +143,7 @@ describe('importing from Notion', () => {
     const dinners = db.select().from(schema.dinner).all()
     const dinner = (name: string) => dinners.find((d) => d.name === name)!
 
-    expect(Object.fromEntries(dinners.map((d) => [d.name, d.type]))).toEqual({ 'Mushroom pasta': 'Vegetarian', 'Bean stew': 'Vegetarian protein', 'Air fryer wings': 'Protein', 'Mystery bowl': 'Protein' })
+    expect(Object.fromEntries(dinners.map((d) => [d.name, d.type]))).toEqual({ 'Mushroom pasta': 'Vegetarian', 'Bean stew': 'Vegetarian protein', 'Air fryer wings': 'Protein', 'Mystery bowl': 'Protein', 'Sticky sauce': 'Sauce' })
     expect(dinner('Mushroom pasta')).toMatchObject({ id: uuidOf('Mushroom pasta'), source: 'example.com', servings: 2 })
     expect(dinner('Mushroom pasta').note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
     expect(dinner('Mushroom pasta').recipe.steps[0]!.text).toBe(`Brown {i:${dinner('Mushroom pasta').recipe.ingredients[0]!.id}} mushrooms.`)
@@ -156,9 +157,13 @@ describe('importing from Notion', () => {
       ['2026-12-22', null, false, null],
     ])
 
-    const trips = db.select().from(schema.trip).all()
-    expect(trips).toMatchObject([{ shopOn: '2026-12-19', lastDinner: '2026-12-20' }])
-    const list = read(db, actor, 'shopping', { tripId: trips[0]!.id }, NOW)
+    expect(planned.map((p) => [p.planNote, p.sauceIds])).toEqual([['', null], ['', [uuidOf('Sticky sauce')]], ['Use the big pot.', null], ['', null]])
+
+    const trips = db.select().from(schema.trip).orderBy(schema.trip.shopOn).all()
+    expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
+    const old = read(db, actor, 'shopping', { tripId: trips[0]!.id }, NOW)
+    expect(old.items.map((i) => [i.name, i.amount, statusOf(i.marks)]).sort()).toEqual([['Bagels', 1, 'purchased'], ['Black beans', 2, 'purchased'], ['Cheddar', 2, 'purchased'], ['Navel oranges', 0.5, 'purchased']])
+    const list = read(db, actor, 'shopping', { tripId: trips[1]!.id }, NOW)
     expect(list.items.map((i) => [i.name, i.amount, i.unit, i.quotedCents, i.dinners.map((d) => d.name)])).toEqual([['Chicken wings', 1, 'bag', 1250, ['Air fryer wings']]])
 
     const receipts = db.select().from(schema.receipt).orderBy(schema.receipt.boughtOn).all()
@@ -168,7 +173,7 @@ describe('importing from Notion', () => {
       ['draft', 2500, 0, '2026-12-1'],
     ])
     const { lines } = read(db, actor, 'receipt', { receiptId: uuidOf('Corner Market — Nov 30, 2026') }, NOW)
-    expect(lines.map((l) => [l.name, l.count, l.weightGrams, l.cents])).toEqual([['Cheddar', 2, null, 1000], ['Navel oranges', 1, 500, 330], ['Not itemised in Notion', 1, null, 400]])
+    expect(lines.map((l) => [l.name, l.count, l.weightGrams, l.cents, l.kind])).toEqual([['Cheddar', 2, null, 1000, 'planned'], ['Navel oranges', 1, 500, 330, 'planned'], ['Not itemised in Notion', 1, null, 400, 'unplanned']])
     expect(db.select().from(schema.pricePoint).all()).toMatchObject([{ name: 'Black beans', cents: 150, boughtOn: '2026-11-28' }])
 
     const pantry = read(db, actor, 'pantry', {}, NOW).items
@@ -178,9 +183,8 @@ describe('importing from Notion', () => {
     expect(report.receiptTotals).toEqual({ found: 4295, confirmed: 1795, toReview: 2500 })
     const notes = Object.fromEntries(report.notes)
     expect(notes['Check the type of these dinners']).toEqual(['Mystery bowl: Protein, but this is only a guess'])
-    expect(notes['Sauces are not dinners, so these were left out']).toEqual(['Sticky sauce'])
+    expect(notes['Sauces. Notion does not say how many dinners a batch makes, so each is set to one']).toEqual(['Sticky sauce'])
     expect(notes['Meals that were left out']).toEqual(['Second thoughts: another dinner is already on Tuesday, December 22'])
-    expect(notes['Notes on dinners that are not cooked yet. The app only keeps notes after cooking']).toEqual(['Monday, December 21, Stew: Use the big pot.'])
   })
 
   it('saves nothing on a trial run, and gives the same report as the real one', async () => {

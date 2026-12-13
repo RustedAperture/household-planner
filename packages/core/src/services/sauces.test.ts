@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { read } from '../index'
+import { DAY, NOON, testHousehold } from './household.testing'
+
+type Home = ReturnType<typeof testHousehold>
+
+const addSauce = (home: Home, name: string, makes: number, ingredients: { food: string; amount?: number; unit?: string }[]) => {
+  const sauceId = randomUUID()
+  home.run(home.alex, 'addSauce', { sauceId, name, makes, recipe: { ingredients, steps: [] } })
+  return sauceId
+}
+const setSauces = (home: Home, dinnerId: string, sauceIds: string[]) => home.run(home.alex, 'setSauces', { dinnerId, scope: 'all', sauceIds })
+const plan = (home: Home, dinnerId: string, ...days: string[]) => days.map((day) => home.run(home.alex, 'planDinner', { day, dinnerId }).value.plannedId as string)
+const amounts = (home: Home, tripId: string) => Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.amount]))
+const stock = (home: Home, name: string, dinnersLeft: number) => home.run(home.alex, 'addPantryItem', { name, trackBy: 'dinners', dinnersLeft })
+const makeBatch = (home: Home, sauceId: string) => {
+  const batchId = randomUUID()
+  home.run(home.alex, 'makeBatch', { batchId, sauceId })
+  return batchId
+}
+
+/** Wings on four days, with a peanut sauce made from peanuts. */
+function wings(makes: number) {
+  const home = testHousehold()
+  const wingsId = home.addDinner('Wings', [{ food: 'Chicken wings', amount: 1, unit: 'kg' }])
+  const sauceId = addSauce(home, 'Peanut sauce', makes, [{ food: 'Peanuts', amount: 100, unit: 'g' }])
+  setSauces(home, wingsId, [sauceId])
+  const days = plan(home, wingsId, '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16')
+  return { home, wingsId, sauceId, days }
+}
+
+describe('sauces on the shopping list', () => {
+  it.each([
+    ['made for one dinner at a time', 1, 0, 400],
+    ['that makes 2 dinners', 2, 0, 200],
+    ['that makes more than the plan needs', 9, 0, 100],
+    ['with a batch for part of the plan', 1, 3, 100],
+    ['with a batch for all of it', 1, 4, undefined],
+  ])('buys what is needed for a sauce %s', (_, makes, atHome, grams) => {
+    const { home } = wings(makes)
+    if (atHome) stock(home, 'Peanut sauce', atHome)
+    expect(amounts(home, home.addTrip()).Peanuts).toBe(grams)
+  })
+
+  it('counts the dinners before the trip, because they use the batch first', () => {
+    const { home, wingsId } = wings(1)
+    plan(home, wingsId, '2026-12-02', '2026-12-03')
+    stock(home, 'Peanut sauce', 3)
+    expect(amounts(home, home.addTrip()).Peanuts).toBe(300)
+  })
+
+  it('scales a sauce for one dinner with that dinner, but never a whole batch', () => {
+    const { home, wingsId, days } = wings(1)
+    const big = addSauce(home, 'Garlic dip', 4, [{ food: 'Sour cream', amount: 500, unit: 'mL' }])
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [big] })
+    for (const plannedId of days.slice(0, 2)) home.run(home.alex, 'setDayServings', { plannedId, servings: 4 })
+    expect(amounts(home, home.addTrip())).toEqual({ 'Chicken wings': 6, Peanuts: 400, 'Sour cream': 500 })
+  })
+
+  it('follows a list that is already made when a batch is made, taken back, or the sauce changes', () => {
+    const { home, wingsId, sauceId } = wings(1)
+    const tripId = home.addTrip()
+    stock(home, 'Peanut sauce', 2)
+    const batchId = makeBatch(home, sauceId)
+    expect(amounts(home, tripId).Peanuts).toBe(100)
+    home.run(home.alex, 'undoBatch', { batchId })
+    expect(amounts(home, tripId).Peanuts).toBe(200)
+    home.run(home.alex, 'updateDinner', { dinnerId: sauceId, makes: 2 })
+    expect(amounts(home, tripId).Peanuts).toBe(100)
+    setSauces(home, wingsId, [])
+    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+  })
+})
+
+describe('sauces in the pantry', () => {
+  it('takes a batch from its ingredients, then one dinner from the batch each time', () => {
+    const { home, sauceId, days } = wings(4)
+    stock(home, 'Peanuts', 3)
+    stock(home, 'Chicken wings', 2)
+    home.setNow(NOON + DAY)
+    const batchId = makeBatch(home, sauceId)
+    expect(home.pantry()).toEqual({ 'Peanut sauce': 4, Peanuts: 2, 'Chicken wings': 2 })
+    expect(read(home.db, home.alex, 'batch', { batchId }, home.now).left.map((l) => [l.name, l.dinnersLeft])).toEqual([['Peanut sauce', 4], ['Peanuts', 2]])
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: days[0]! })
+    expect(home.pantry()).toEqual({ 'Peanut sauce': 3, Peanuts: 2, 'Chicken wings': 1 })
+    expect(read(home.db, home.alex, 'rating', { plannedId: days[0]! }, home.now).left.map((l) => l.name).sort()).toEqual(['Chicken wings', 'Peanut sauce'])
+    home.run(home.alex, 'undoCooked', { plannedId: days[0]! })
+    home.run(home.alex, 'undoBatch', { batchId })
+    expect(home.pantry()).toEqual({ Peanuts: 3, 'Chicken wings': 2 })
+  })
+
+  it.each([
+    ['one dinner', 1, { Peanuts: 2 }],
+    ['several dinners, and keeps the rest', 4, { Peanuts: 2, 'Peanut sauce': 3 }],
+  ])('makes a fresh sauce for %s', (_, makes, pantry) => {
+    const { home, days } = wings(makes)
+    stock(home, 'Peanuts', 3)
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: days[0]! })
+    expect(home.pantry()).toEqual(pantry)
+    home.run(home.alex, 'undoCooked', { plannedId: days[0]! })
+    expect(home.pantry()).toEqual({ Peanuts: 3 })
+  })
+
+  it.each(['batch', 'dinner'])('takes a fresh sauce’s food off a purchase that syncs after the %s', (kind) => {
+    const { home, sauceId, days } = wings(1)
+    const tripId = home.addTrip('2026-12-12')
+    const itemId = home.addItem(tripId, 'Peanuts')
+    home.setNow(NOON + 12 * DAY)
+    if (kind === 'batch') makeBatch(home, sauceId)
+    else home.run(home.alex, 'markCooked', { plannedId: days[0]! })
+    home.setNow(NOON + 13 * DAY)
+    home.run(home.sam, 'tickItem', { itemId, seen: [] }, { at: NOON + 11 * DAY, seenAt: NOON + 10 * DAY })
+    const needed = home.shopping(tripId).items.find((i) => i.id === itemId)!.covers
+    expect(home.pantry().Peanuts ?? 0).toBe(Math.max(1, needed) - 1)
+  })
+
+  it('still finds the batch after the sauce gets a new name, and counts one that sounds like a staple', () => {
+    const home = testHousehold()
+    const sauceId = addSauce(home, 'Garlic butter', 3, [])
+    makeBatch(home, sauceId)
+    expect(home.pantry()).toEqual({ 'Garlic butter': 3 })
+    home.run(home.alex, 'updateDinner', { dinnerId: sauceId, name: 'Confit' })
+    expect(read(home.db, home.alex, 'sauces', {}, home.now)).toMatchObject([{ name: 'Confit', dinnersLeft: 3 }])
+  })
+})
+
+describe('where sauces show', () => {
+  it('is not offered as a dinner, and cannot be planned as one', () => {
+    const { home, sauceId } = wings(1)
+    expect(read(home.db, home.alex, 'dinners', {}, home.now).map((d) => d.name)).toEqual(['Wings'])
+    expect(home.tryRun(home.alex, 'planDinner', { day: '2026-12-20', dinnerId: sauceId })).toMatchObject({ ok: false, code: 'bad-type' })
+  })
+
+  it('keeps one day’s own sauces when the dinner’s change', () => {
+    const { home, wingsId, sauceId, days } = wings(1)
+    const other = addSauce(home, 'Garlic dip', 1, [])
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [sauceId, other] })
+    setSauces(home, wingsId, [])
+    const names = (plannedId: string) => read(home.db, home.alex, 'dinner', { plannedId }, home.now).sauces.map((s) => s.name)
+    expect([names(days[0]!), names(days[1]!)]).toEqual([['Peanut sauce', 'Garlic dip'], []])
+  })
+
+  it('cannot be removed while a dinner uses it', () => {
+    const { home, wingsId, sauceId, days } = wings(1)
+    expect(home.tryRun(home.alex, 'removeDinner', { dinnerId: sauceId })).toMatchObject({ ok: false, code: 'is-planned' })
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [sauceId] })
+    setSauces(home, wingsId, [])
+    expect(home.tryRun(home.alex, 'removeDinner', { dinnerId: sauceId })).toMatchObject({ ok: false, code: 'is-planned' })
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [] })
+    home.run(home.alex, 'removeDinner', { dinnerId: sauceId })
+  })
+})

@@ -5,9 +5,8 @@ import { isSame, lastChange, RuleError, type Change, type Entity, type Row } fro
 import { id } from '../inputs'
 import { liveMarks, undoMarks } from '../marks'
 import { peopleOf } from '../trips'
-import { recipeOn } from '../dinners'
 import { mutation } from '../runner'
-import { updateLists } from './dinners'
+import { recipesOn, updateLists } from './dinners'
 import { relabelLines } from './receipts'
 import { refreshItemStock, refreshReceiptStock } from '../stock'
 
@@ -24,7 +23,7 @@ const nameOf = (change: Change, userId: string) => peopleOf(change.db, change.ho
 
 function refreshLists(change: Change, plannedId: string) {
   const planned = change.need('plannedDinner', plannedId)
-  if (planned.removedAt === null && planned.dinnerId) updateLists(change, planned.day, [recipeOn(planned, change.need('dinner', planned.dinnerId))])
+  if (planned.removedAt === null && planned.dinnerId) updateLists(change, planned.day, recipesOn(change, planned))
 }
 
 function refresh(change: Change, touched: Set<string>) {
