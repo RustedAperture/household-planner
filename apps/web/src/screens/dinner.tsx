@@ -5,7 +5,7 @@ import { formatAmount, longDate, monthDay, scaleIngredients, stepText } from '@p
 import { ArrowLeftRight, CalendarPlus, Check, Clock, ExternalLink, Pencil, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
-import { go, useRoute } from '@/client/router'
+import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, Photo, PhotoButton, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
@@ -288,7 +288,7 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
         <Button disabled={rate.isBusy} onClick={async () => {
           const changed = data.left.filter((l) => left.get(l.pantryItemId) !== l.dinnersLeft).map((l) => ({ pantryItemId: l.pantryItemId, dinnersLeft: left.get(l.pantryItemId)! }))
           if (!(await rate.run({ plannedId: data.plannedId, rating, isMakeAgain, note, photoId, left: changed }))) return
-          history.back()
+          back('/')
           if (photoId && photoId !== data.photoId) toast('Use this photo for the dinner too?', { label: 'Yes', run: () => void update.run({ dinnerId: data.dinnerId, photoId }) })
         }}>Save</Button>
       </Footer>

@@ -31,6 +31,8 @@ export const env = {
   get secret() { return secret() },
   get dataDir() { return folder('DATA_DIR', '../../data') },
   get migrationsDir() { return folder('MIGRATIONS_DIR', '../../packages/database/migrations') },
+  /** Where agents keep files people attach. Photos are only downloaded from these. */
+  get agentFileHosts() { return (process.env.AGENT_FILE_HOSTS || 'oaiusercontent.com,openai.com,chatgpt.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) },
   /** The header the reverse proxy puts the visitor's address in, such as cf-connecting-ip. */
   get ipHeader() { return process.env.CLIENT_IP_HEADER || 'x-forwarded-for' },
   get mail() {

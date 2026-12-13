@@ -51,9 +51,10 @@ export function SignIn() {
 
   const useLink = async () => {
     setIsBusy(true)
-    const { error } = await authClient.magicLink.verify({ query: { token: token! } })
+    const { data, error } = await authClient.magicLink.verify({ query: { token: token! } })
     setIsBusy(false)
-    if (error) return toast('That link has expired or was already used.')
+    // A used link is answered with a redirect to a page, so only a token means it worked.
+    if (error || !data?.token) return toast('That link has expired or was already used.')
     await enter('/welcome')
   }
 

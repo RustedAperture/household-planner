@@ -78,7 +78,8 @@ export function redeemInvite(db: Database, code: string, person: { userId: strin
       if (!person) throw new RuleError('bad-input', 'Add your name and email.')
       const email = person.email.trim().toLowerCase()
       if (tx.select().from(user).where(eq(user.email, email)).get()) throw new RuleError('email-used', 'Someone here already uses that email.')
-      tx.insert(user).values({ id: person.userId, name: person.name, email, emailVerified: false, updatedAt: new Date(now) }).run()
+      // The household's invite vouches for the email. Unverified, the first emailed link would sign out their other phones.
+      tx.insert(user).values({ id: person.userId, name: person.name, email, emailVerified: true, updatedAt: new Date(now) }).run()
       const others = tx.select().from(member).where(eq(member.householdId, found.householdId)).all()
       tx.insert(member).values({ householdId: found.householdId, id: randomUUID(), userId: person.userId, name: person.name, position: others.length, joinedAt: now }).run()
       tx.update(household).set({ rev: (tx.select().from(household).where(eq(household.id, found.householdId)).get()?.rev ?? 0) + 1 }).where(eq(household.id, found.householdId)).run()

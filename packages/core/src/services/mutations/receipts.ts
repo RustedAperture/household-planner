@@ -171,7 +171,7 @@ export const receiptMutations = {
 
   updateReceipt: mutation({
     area: 'receipts',
-    input: z.object({ receiptId: id, categoryId: id.optional(), period: periodKey.optional(), cardId: id.nullable().optional(), note: note.optional(), photoId: id.optional(), tripId: id.nullable().optional() }),
+    input: z.object({ receiptId: id, categoryId: id.optional(), period: periodKey.optional(), cardId: id.nullable().optional(), note: note.optional(), photoId: id.optional(), photoProblem: z.string().trim().max(300).optional(), tripId: id.nullable().optional() }),
     run(change, { receiptId, ...patch }) {
       const row = draft(change, receiptId)
       const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])

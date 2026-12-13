@@ -5,7 +5,7 @@ import { formatAmount, monthDay, parseAmount, stepText, type Ingredient } from '
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
-import { go, useRoute } from '@/client/router'
+import { back, go, useRoute } from '@/client/router'
 import { Body, Footer, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea } from '@/components/ui'
 
@@ -210,7 +210,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
       })
       if (!done) return
     }
-    history.state?.plannerDepth ? history.back() : go(parent, { isReplacing: true })
+    back(parent)
   }
 
   return (

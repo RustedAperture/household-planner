@@ -5,7 +5,7 @@ import { foodKey, longDate, shortDate } from '@planner/core/domain'
 import { ArrowLeftRight, Plus, Star, X } from 'lucide-react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
-import { go, Link, useRoute } from '@/client/router'
+import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Card, Chips, SearchField, Sheet } from '@/components/ui'
@@ -97,7 +97,7 @@ export function PickDinner() {
   const isBusy = plan.isBusy || eatOut.isBusy || clear.isBusy || move.isBusy
   const then = (done: { id: string } | null, text: string, canUndo = true) => {
     if (!done) return
-    history.back()
+    back(`/?day=${day}`)
     toast(text, canUndo ? { label: 'Undo', run: () => void undo(done.id) } : undefined)
   }
   return (

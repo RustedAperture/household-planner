@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { writeFile } from 'node:fs/promises'
+import type { Page } from '@playwright/test'
+import { addDays } from '@planner/core/domain'
+import sharp from 'sharp'
+import { expect, test, type App } from './app'
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+
+function draft(app: App, lines: { name: string; cents: number; rawText?: string; isNameUnsure?: boolean }[], more: Record<string, unknown> = {}) {
+  const receiptId = randomUUID()
+  app.run('saveReceipt', { receiptId, store: 'Corner Market', boughtOn: app.read('home').today, totalCents: lines.reduce((sum, l) => sum + l.cents, 0), lines, ...more })
+  return receiptId
+}
+
+const groceries = (app: App, period?: string) => app.read('budget', { period }).categories.find((c) => c.name === 'Groceries')
+
+test('a typed receipt only counts after a person confirms it', async ({ app, browser }) => {
+  app.run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId: app.read('settings').budgets[0]!.id, cents: 200_00 }] })
+  const { page, context } = await app.phone(browser, 'alex')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/receipt/edit')
+  await page.getByLabel('Store').fill('Corner Market')
+  await page.getByLabel('Total').fill('12.50')
+  await page.getByLabel('Item', { exact: true }).fill('Cheddar')
+  await page.getByLabel('Price').fill('8.50')
+  await expect(page.getByText('$4.00 still to add')).toBeVisible()
+  await button(page, 'Add an item').click()
+  await page.getByLabel('Item', { exact: true }).last().fill('Olive oil')
+  await page.getByLabel('Price').last().fill('4')
+  await expect(page.getByText('Adds up')).toBeVisible()
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: /^Corner Market/ })).toBeVisible()
+  expect(groceries(app)!.spentCents).toBe(0)
+
+  await button(page, 'Confirm').click()
+  await expect.poll(() => groceries(app)!.spentCents).toBe(1250)
+  await page.goto('/budget')
+  await expect(page.getByText('$12.50 of $200.00')).toBeVisible()
+  await button(page, 'Copy for Google Sheets').click()
+  await expect(page.getByText(/copied$/)).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Groceries\t12.50')
+})
+
+test('a receipt that does not add up has to be fixed first', async ({ app, browser }) => {
+  const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }], { totalCents: 900 })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/receipt?id=${receiptId}`)
+  await expect(page.getByText('The items are $0.50 less than the total.')).toBeVisible()
+  await expect(button(page, 'Confirm')).toBeDisabled()
+  await page.getByRole('link', { name: 'Fix' }).click()
+  await page.getByLabel('Price').fill('9.00')
+  await button(page, 'Save').click()
+  await button(page, 'Confirm').click()
+  await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
+})
+
+test('a name is remembered for the store once a person says yes', async ({ app, browser }) => {
+  const line = { rawText: 'BBQ CHKN SNK', name: 'Chicken snack', isNameUnsure: true, cents: 169 }
+  const receiptId = draft(app, [line])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/receipt?id=${receiptId}`)
+  await button(page, 'Change').click()
+  await page.getByLabel('What is it?').fill('Barbecue chicken')
+  await button(page, 'Save').click()
+  await expect(button(page, /Barbecue chicken/)).toBeVisible()
+  const next = draft(app, [{ ...line, cents: 179 }])
+  expect(app.read('receipt', { receiptId: next }).lines[0]).toMatchObject({ name: 'Barbecue chicken', isNameUnsure: false })
+})
+
+test('a copy of a receipt is caught, and two real ones can both stay', async ({ app, browser }) => {
+  draft(app, [{ name: 'Cheddar', cents: 850 }])
+  const copy = draft(app, [{ name: 'Cheddar', cents: 850 }])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/receipt?id=${copy}`)
+  await expect(page.getByRole('heading', { name: 'Do you already have this one?' })).toBeVisible()
+  await expect(button(page, 'Confirm')).toBeDisabled()
+  await button(page, 'No, keep both').click()
+  await expect(button(page, 'Confirm')).toBeEnabled()
+  expect(app.read('receipts').drafts).toHaveLength(2)
+})
+
+test('a missing photo is added from the phone, and only people in the household can open it', async ({ app, browser, request }) => {
+  const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }])
+  const { page } = await app.phone(browser, 'alex')
+  const file = path.join(app.folder, 'photo.jpg')
+  await writeFile(file, await sharp({ create: { width: 1200, height: 2400, channels: 3, background: '#ddd' } }).jpeg().toBuffer())
+  await page.goto('/receipts')
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, 'Add missing photo').click()
+  await (await chooser).setFiles(file)
+  await expect.poll(() => app.read('receipt', { receiptId }).photoId).not.toBeNull()
+  const { photoId } = app.read('receipt', { receiptId })
+  await page.goto(`/receipt?id=${receiptId}`)
+  await button(page, 'View receipt photo').click()
+  const photo = page.getByAltText('Receipt from Corner Market')
+  await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  expect((await request.get(`${app.url}/api/photos/${photoId}`)).status()).toBe(401)
+})
+
+test('a bulk cost is split over pay periods and the summary explains the trip', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  const tripId = demo.read('receipts').summaries[0]!.tripId
+  const waiting = demo.read('receipts').drafts.find((d) => d.tripId === tripId)!
+  await page.goto(`/receipt?id=${waiting.id}`)
+  await button(page, 'Confirm').click()
+  await expect.poll(() => demo.read('receipts').drafts.some((d) => d.id === waiting.id)).toBe(false)
+
+  await page.goto(`/summary?trip=${tripId}`)
+  await expect(page.getByRole('heading', { name: 'Which 2 potato chips were extra?' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/summary-full.png`, fullPage: true })
+  const picks = page.getByRole('checkbox')
+  await expect(picks).toHaveCount(4)
+  const wasExtra = demo.read('tripSummary', { tripId }).choices[0]!.lines.map((l) => l.extraCount)
+  for (const i of [0, 1, 2, 3]) await picks.nth(i).click()
+  await button(page, 'Save').click()
+  await expect.poll(() => demo.read('tripSummary', { tripId }).choices[0]!.lines.map((l) => l.extraCount)).toEqual(wasExtra.map((n) => 1 - n))
+
+  const before = demo.read('tripSummary', { tripId })
+  await button(page, 'Split Olive oil').click()
+  await button(page, 'One fewer: Pay periods').click()
+  await expect(page.getByRole('dialog').getByText('$12.00')).toHaveCount(3)
+  await button(page, 'Split cost').click()
+  await expect(button(page, 'Split Olive oil')).toHaveText('Split in 3')
+  const after = demo.read('tripSummary', { tripId })
+  expect(after.spentCents).toBe(before.spentCents)
+  expect(after.plannedCents + after.groups.reduce((sum, g) => sum + g.cents, 0)).toBe(after.spentCents)
+})
+
+test('moving a pay period asks before it moves receipts', async ({ app, browser }) => {
+  const { today } = app.read('home')
+  const id = draft(app, [{ name: 'Cheddar', cents: 850 }])
+  app.run('confirmReceipt', { receiptId: id, version: app.read('receipt', { receiptId: id }).version })
+  const { period } = app.read('receipt', { receiptId: id })
+  // The next period is made to start today, so today's receipt belongs to it.
+  const next = app.read('budget').starts.find((s) => s.startsOn > today)!
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/budget')
+  await button(page, /Change the start dates$/).click()
+  const target = period.startsOn === today ? { label: period.label, day: addDays(today, 1) } : { label: next.label, day: today }
+  await page.getByLabel(`${target.label} starts`).fill(target.day)
+  await button(page, 'Save').click()
+  const ask = page.getByRole('dialog', { name: 'Move these receipts?' })
+  await expect(ask).toContainText('$8.50')
+  expect(app.read('receipt', { receiptId: id }).period.key).toBe(period.key)
+  await ask.getByRole('button', { name: 'Move' }).click()
+  await expect.poll(() => app.read('receipt', { receiptId: id }).period.key).not.toBe(period.key)
+})
+
+test('budgets are added and changed from one pay period on', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/settings/budgets')
+  await button(page, 'Add a budget').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name').fill('Pets')
+  await dialog.getByLabel('Each pay period').fill('40')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByLabel('Pets per pay period')).toHaveValue('40.00')
+
+  const next = app.read('settings').periods[1]!
+  await page.getByLabel('Use from').selectOption(next.key)
+  await page.getByLabel('Pets per pay period').fill('55')
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  const pets = (period?: string) => app.read('budget', { period }).categories.find((c) => c.name === 'Pets')!.limitCents
+  expect([pets(), pets(next.key)]).toEqual([40_00, 55_00])
+})
