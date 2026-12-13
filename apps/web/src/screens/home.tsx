@@ -56,8 +56,10 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
           ))}
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-3.5 wide:col-start-2 wide:row-span-3 wide:row-start-1">
+      <div className="flex flex-1 flex-col wide:col-start-1">
         <DayCard day={picked} today={data.today} />
+      </div>
+      <div className="flex flex-col wide:col-start-2 wide:row-span-3 wide:row-start-1">
         <BudgetCard data={data} />
       </div>
     </main>
