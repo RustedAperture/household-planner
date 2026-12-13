@@ -60,7 +60,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Undo** takes a mutation id, and only for my own change. Fields go back only if that change is still the last one to the field; the undo is itself a new dated change. Marks: if someone else has acted on the item since, only my own mark is removed and nothing is restored. Either way the answer says who changed it. Undoing twice does nothing more.
 
-**A person's "no" stays.** An item someone took off while a dinner needed it stays off when the list is made again. One the app took off, or that no dinner needed, can come back.
+**A person's "no" stays.** An item someone took off while it was needed, for a dinner or to keep on hand, stays off when the list is made again. One the app took off, or that nothing needed, can come back.
 
 **Nothing is hard-deleted.** List items are removed or merged with a marker. Marks follow a merge, and an item with a live purchased mark stays visible, so an offline tick on a removed row is never lost. A tick, skip or quick-add on a deleted trip brings the trip back.
 

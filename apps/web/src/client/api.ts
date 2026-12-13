@@ -66,8 +66,10 @@ export function useSession() {
   return useQuery({
     queryKey: ['session', {}],
     queryFn: async () => {
+      const before = savedMember()
       const me = await fetchRead('session')
-      rememberMember(me.memberId)
+      // Another tab can have cleared this phone while the answer was on its way.
+      if (before === null || savedMember() === before) rememberMember(me.memberId)
       window.plannerLook({ theme: me.theme, mode: me.mode })
       return me
     },

@@ -7,10 +7,10 @@ import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
 import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
+import { itemsOnList, type TripItemRow } from '../items'
 import { originalPlan } from '../marks'
 import { mutation } from '../runner'
 import { refreshReceiptStock } from '../stock'
-import { itemsOnList, type TripItemRow } from '../trips'
 
 const { trip, payPeriodStart, paymentCard, productAlias, receipt, receiptLine } = schema
 
@@ -69,10 +69,16 @@ function kindOf(line: LineRow, item: TripItemRow | null, plan: readonly TripItem
 /** A tick that syncs after the receipt can change when shopping started, and so what the original plan was. */
 export function relabelLines(change: Change, tripId: string) {
   const { db, householdId } = change
-  const rows = db.select({ line: receiptLine }).from(receiptLine).innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId))).where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt), eq(receiptLine.isMatchChosen, false))).all()
+  const rows = db.select({ line: receiptLine, row: receipt }).from(receiptLine).innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId))).where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt), eq(receiptLine.isMatchChosen, false))).all()
   if (rows.length === 0) return
   const plan = originalPlan(db, householdId, tripId)
-  for (const { line } of rows) if (line.tripItemId) change.update('receiptLine', line.id, { kind: kindOf(line, change.need('tripItem', line.tripItemId), plan) })
+  for (const { line, row } of rows) {
+    if (!line.tripItemId) continue
+    const kind = kindOf(line, change.need('tripItem', line.tripItemId), plan)
+    if (kind === line.kind) continue
+    change.update('receiptLine', line.id, { kind })
+    bump(change, row)
+  }
 }
 
 function checkReceipt(change: Change, row: ReceiptRow) {

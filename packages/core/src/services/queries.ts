@@ -22,12 +22,13 @@ import {
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, periodKey } from './inputs'
+import { itemsOnList, tripItems } from './items'
 import { originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { findByFood, foodCategories, pantryItems } from './stock'
-import { compareList, itemsOnList, listItems, peopleOf, planTrip, shoppingSnapshot, tripItems } from './trips'
+import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 

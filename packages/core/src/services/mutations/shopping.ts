@@ -5,12 +5,13 @@ import { z } from 'zod'
 import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf, usualStart } from '../../domain'
 import { RuleError, type Change, type Reader } from '../change'
 import { amount, cents, day, department, id, name, unit } from '../inputs'
+import { tripItems } from '../items'
 import { changeMarks, keepTrip, liveMarks } from '../marks'
 import { loadPeriods } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { bump, relabelLines } from './receipts'
-import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds, tripItems } from '../trips'
+import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds } from '../trips'
 
 const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
 

@@ -126,6 +126,21 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
   })
 
+  it.each([
+    ['before', ['tick', 'confirm']],
+    ['after', ['confirm', 'tick']],
+  ])('counts a removed item once when its tick syncs %s a receipt with a longer name', (_, order) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Chicken thighs')
+    home.run(home.sam, 'removeItem', { itemId })
+    for (const step of order) {
+      if (step === 'tick') home.run(home.alex, 'tickItem', { itemId, seen: [] })
+      else home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Boneless chicken thighs', cents: 1000 }] }))
+    }
+    expect(Object.values(home.pantry())).toEqual([1])
+  })
+
   it('keeps the food when the item on a confirmed receipt is merged into another', () => {
     const home = testHousehold()
     const tripId = home.addTrip()

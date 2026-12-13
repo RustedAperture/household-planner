@@ -46,7 +46,7 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
 
 function List({ store, state, view, openItemId }: { store: ShoppingStore; state: ShoppingState; view: ShoppingSnapshot; openItemId?: string }) {
   const myNew = useMemo(() => new Set(view.items.filter((i) => i.addedBy === view.me.userId).map((i) => i.id)), [view])
-  const touchedAt = useRef(0)
+  const { touchedAt, onTouch } = useTouch()
   const items = useSteadyRows(view.items, myNew, touchedAt)
   const isOnline = state.connection === 'online'
   // These sit above the rows, so they also wait for a quiet moment before they push the rows up or down.
@@ -75,7 +75,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
       <Money view={view} />
       {refused.length > 0 && <Refused store={store} refused={refused} />}
       {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
-      <div onPointerDown={() => void (touchedAt.current = Date.now())}>
+      <div onPointerDown={onTouch}>
         {stores.length > 0 && (
           <div role="group" aria-label="Store" className="no-bar flex gap-2 overflow-x-auto px-5 pb-1">
             {stores.map((s) => {
@@ -108,6 +108,23 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
 
 const QUIET_MS = 1_500
 
+/** When the rows were last touched, or Infinity while a finger is still down. */
+function useTouch() {
+  const touchedAt = useRef(0)
+  useEffect(() => {
+    const lift = () => {
+      if (touchedAt.current === Infinity) touchedAt.current = Date.now()
+    }
+    // Not pointercancel: that comes when scrolling starts, with the finger still down.
+    const ends = ['pointerup', 'touchend', 'touchcancel'] as const
+    for (const end of ends) window.addEventListener(end, lift)
+    return () => {
+      for (const end of ends) window.removeEventListener(end, lift)
+    }
+  }, [])
+  return { touchedAt, onTouch: () => void (touchedAt.current = Infinity) }
+}
+
 /** Follows a value, but only once the rows have not been touched for a moment, so nothing moves under a finger. */
 function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
   const [shown, setShown] = useState(() => value)
@@ -116,7 +133,7 @@ function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
     const settle = () => {
       const wait = touchedAt.current + QUIET_MS - Date.now()
       if (wait <= 0) setShown(() => value)
-      else timer = setTimeout(settle, wait)
+      else timer = setTimeout(settle, Math.min(wait, QUIET_MS))
     }
     settle()
     return () => clearTimeout(timer)

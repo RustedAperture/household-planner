@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import {
   countOf,
   dayIn,
@@ -17,29 +17,13 @@ import {
 } from '../domain'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
 import { dinnersToCook } from './dinners'
+import { itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
 import { priceSource, pricesFor } from './prices'
 import { findByFood, isMissingFromReceipt, notOnReceiptKey, pantryItems, refreshItemStock } from './stock'
 
 const { trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
-
-export type TripItemRow = Row<'tripItem'>
-
-export function tripItems(db: Reader, householdId: string, tripId: string): TripItemRow[] {
-  return db
-    .select()
-    .from(tripItem)
-    .where(and(eq(tripItem.householdId, householdId), eq(tripItem.tripId, tripId), isNull(tripItem.mergedInto)))
-    .orderBy(asc(tripItem.position), asc(tripItem.createdAt))
-    .all()
-}
-
-/** What is on the list. A ticked item stays on it even if the other person removed it, so the purchase is not lost. */
-export function itemsOnList(db: Reader, householdId: string, tripId: string): TripItemRow[] {
-  const marks = liveMarks(db, householdId, tripId)
-  return tripItems(db, householdId, tripId).filter((i) => i.removedAt === null || statusOf(marks.get(i.id) ?? []) === 'purchased')
-}
 
 export function needsOf(db: Reader, householdId: string, itemIds: readonly string[]) {
   if (itemIds.length === 0) return []

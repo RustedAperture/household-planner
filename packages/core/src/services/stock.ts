@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
-import { countOf, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, type Department } from '../domain'
+import { countOf, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
+import { itemsOnList } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
@@ -175,7 +176,7 @@ export function refreshItemStock(change: Change, itemId: string) {
 
   const marks = liveMarks(db, householdId, item.tripId).get(itemId) ?? []
   const isPurchased = statusOf(marks) === 'purchased'
-  if (isPurchased) linkSameFood(change, item)
+  if (isPurchased) linkLines(change, item)
 
   const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
@@ -205,11 +206,12 @@ function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
   return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
 }
 
-/** A receipt line that nobody has matched is this item if the food is the same, so a late tick does not add it again. */
-function linkSameFood(change: Change, item: Row<'tripItem'>) {
-  const lines = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(
-    ({ line }) => !line.tripItemId && !line.isMatchChosen && line.foodKey === item.foodKey,
-  )
+/** A tick can sync after the receipt. Then its line is matched now, the way it would have been before, so the food counts once. */
+function linkLines(change: Change, item: Row<'tripItem'>) {
+  const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => !line.tripItemId && !line.isMatchChosen)
+  if (open.length === 0) return
+  const items = itemsOnList(change.db, change.householdId, item.tripId)
+  const lines = open.filter(({ line, receipt: from }) => suggestMatch(line, from.storeId, items)?.id === item.id)
   for (const { line } of lines) {
     change.update('receiptLine', line.id, { tripItemId: item.id })
     refreshLineStock(change, line.id)

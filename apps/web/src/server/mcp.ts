@@ -169,16 +169,19 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 
   const { agentAccess } = read(db(), actor, 'settings', {})
   if (!(receiptId ? agentAccess.receipts : agentAccess.dinners)) return refused('The household has not allowed agents to change this. A person can turn it on in Settings, Agent.')
   const attach = (input: Record<string, unknown>, changeId: string = randomUUID()) => apply(actor, { id: changeId, name: receiptId ? 'updateReceipt' : 'updateDinner', input: { ...(receiptId ? { receiptId } : { dinnerId }), ...input } })
+  // The same file for the same record keeps its ids, so a repeated call adds nothing and cannot replace a newer photo.
+  const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? dinnerId!, photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
+  const finish = () => {
+    const result = attach({ photoId }, idFrom(photoId, 'attach'))
+    return result.ok ? said({ done: true, photoId }) : refused(result.message)
+  }
+  if (isPhotoSaved(actor, photoId)) return finish()
   // Asks first whether this record may change at all, so a refused call stores nothing.
   const allowed = attach({})
   if (!allowed.ok) return refused(allowed.message)
   try {
-    // The same file for the same record keeps its id, so a repeated call adds nothing. Its download address may have expired by then.
-    const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? dinnerId!, photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
-    if (!isPhotoSaved(actor, photoId)) await savePhoto(actor, photoId, receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
-    // The same change id too, so a late repeat cannot replace a newer photo.
-    const result = attach({ photoId }, idFrom(photoId, 'attach'))
-    return result.ok ? said({ done: true, photoId }) : refused(result.message)
+    await savePhoto(actor, photoId, receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
+    return finish()
   } catch (error) {
     if (receiptId) attach({ photoProblem: 'The agent could not send this receipt’s photo.' })
     throw error instanceof RuleError ? new RuleError(error.code, `${error.message} Ask the person to tap "Add missing photo" in the app.`) : error

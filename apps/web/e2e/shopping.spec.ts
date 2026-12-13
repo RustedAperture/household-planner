@@ -228,18 +228,15 @@ test('rows do not move under a finger when the other phone adds something', asyn
   const sam = await app.phone(browser, 'sam')
   await openList(alex.page, tripId)
   await openList(sam.page, tripId)
-  const touching = await alex.page.evaluate(() => {
-    const touch = () => document.querySelector('main')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-    touch()
-    return window.setInterval(touch, 200)
-  })
+  await box(alex.page, 'Milk').hover()
+  await alex.page.mouse.down()
   await sam.page.getByLabel('Add an item').fill('Apples')
   await sam.page.keyboard.press('Enter')
   // Apples go above milk, so showing them now would push milk down.
   await expect.poll(() => app.list(tripId).length).toBe(2)
   await alex.page.waitForTimeout(2_500)
   await expect(box(alex.page, 'Apples')).toBeHidden()
-  await alex.page.evaluate((timer) => clearInterval(timer), touching)
+  await alex.page.mouse.up()
   await expect(box(alex.page, 'Apples')).toBeVisible()
 })
 
@@ -329,11 +326,14 @@ test('a row does not move under a finger when the other phone changes its depart
   const { page } = await app.phone(browser, 'alex')
   await openList(page, tripId)
   const before = (await box(page, 'Milk').boundingBox())!.y
-  const touching = await page.evaluate(() => window.setInterval(() => document.querySelector('main')!.dispatchEvent(new Event('pointerdown', { bubbles: true })), 100))
+  await box(page, 'Milk').hover()
+  await page.mouse.down()
   const bread = app.list(tripId).find((i) => i.name === 'Bread')!
   app.run('updateItem', { itemId: bread.id, department: 'Household', quotedCents: 999 }, app.sam)
   await expect(page.getByText('$9.99')).toBeVisible()
   expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
-  await page.evaluate((timer) => clearInterval(timer), touching)
+  await page.waitForTimeout(2_000)
+  expect((await box(page, 'Milk').boundingBox())!.y).toBe(before)
+  await page.mouse.up()
   await expect(page.getByRole('region', { name: 'Household' })).toBeVisible()
 })

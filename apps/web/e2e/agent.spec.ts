@@ -129,5 +129,7 @@ test('receipt photos arrive, and a failed one leaves a way to add it by hand', a
   expect(first).toMatchObject({ isError: false })
   expect(await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })).toEqual(first)
   await expect(button(page, 'View receipt photo')).toBeVisible()
+  app.run('removeReceipt', { receiptId })
+  expect(await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })).toEqual(first)
   await expect(page.getByText('could not send')).toHaveCount(0)
 })
