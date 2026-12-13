@@ -67,6 +67,10 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await expect(page.getByText('250 g', { exact: true })).toBeVisible()
   expect(app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(250)
   expect(app.read('dinner', { plannedId: one }).ingredients[0]!.amount).toBe(500)
+
+  await button(page, 'History').click()
+  await button(page, 'See the original recipe').click()
+  await expect(page.getByRole('dialog', { name: 'Original recipe' })).toContainText('200 g')
 })
 
 test('two people editing one recipe are told before anything is replaced', async ({ app, browser }) => {

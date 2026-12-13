@@ -22,6 +22,7 @@ function screensOf(app: App): Record<string, string> {
     sauce: `/dinner?id=${app.read('sauces')[0]!.id}`,
     'new-sauce': '/dinners/new?kind=sauce',
     dinner: `/dinner?planned=${on(1).id}`,
+    cooking: `/dinner?planned=${on(1).id}&tab=steps`,
     'edit-dinner': `/dinner/edit?planned=${on(1).id}`,
     rate: `/rate?planned=${on(0).id}`,
     pantry: '/pantry',
@@ -64,7 +65,7 @@ async function shoot(page: Page, name: string) {
 /** How much too wide the page is, and how far the window itself scrolls, which must never happen. */
 const tooBig = (page: Page) =>
   page.locator('[data-frame]').evaluate((frame) => ({
-    wide: Math.max(frame.scrollWidth - frame.clientWidth, document.documentElement.scrollWidth - window.innerWidth),
+    wide: Math.max(...[frame, ...document.querySelectorAll('.bottom-bar div')].map((el) => el.scrollWidth - el.clientWidth), document.documentElement.scrollWidth - window.innerWidth),
     tall: document.documentElement.scrollHeight - window.innerHeight,
   }))
 
