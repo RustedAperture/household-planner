@@ -53,6 +53,16 @@ describe('what a receipt adds to the pantry', () => {
     expect(pantryItemId).toBeTruthy()
   })
 
+  it('does not bring back food someone took out of the pantry when an old receipt is corrected', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ lines: [{ name: 'Salmon', cents: 900 }, { name: 'Milk', cents: 500 }] })
+    home.confirm(receiptId)
+    const salmon = read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Salmon')!
+    home.run(home.alex, 'removePantryItem', { pantryItemId: salmon.id })
+    home.run(home.alex, 'updateReceipt', { receiptId, note: 'Checked' })
+    expect(home.pantry()).toEqual({ Milk: 'in' })
+  })
+
   it('adds nothing for a ticked item that is not on the confirmed receipt, until someone says it was bought', () => {
     const home = testHousehold()
     const tripId = home.addTrip()

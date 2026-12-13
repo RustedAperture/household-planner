@@ -21,6 +21,7 @@ const UNIT_NAMES: Record<string, string> = {
   ml: 'mL', millilitre: 'mL', millilitres: 'mL', milliliter: 'mL', milliliters: 'mL',
   l: 'L', litre: 'L', litres: 'L', liter: 'L', liters: 'L',
   tablespoon: 'tbsp', tablespoons: 'tbsp', tbsps: 'tbsp', teaspoon: 'tsp', teaspoons: 'tsp', tsps: 'tsp',
+  package: 'pack', packages: 'pack', pkg: 'pack', pkgs: 'pack', packs: 'pack',
   pound: 'lb', pounds: 'lb', lbs: 'lb', ounce: 'oz', ounces: 'oz',
 }
 
@@ -35,6 +36,12 @@ export function normalUnit(unit: string): string {
   const text = unit.trim().replace(/\.$/, '')
   const lower = text.toLowerCase()
   return UNIT_NAMES[lower] ?? SINGULARS.get(lower) ?? (lower in PLURALS ? lower : text)
+}
+
+/** Whether a word is a unit this app knows, so "2 cups rice" and "2 carrots" are read differently. */
+export function isUnit(word: string): boolean {
+  const unit = normalUnit(word)
+  return unit in PLURALS || Object.values(UNIT_NAMES).includes(unit)
 }
 
 export const unitLabel = (unit: string, amount: number | null): string =>

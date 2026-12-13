@@ -1,9 +1,11 @@
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { createHousehold, makePhoneCode, RuleError } from '@planner/core'
+import { formatMoney } from '@planner/core/domain'
 import { backup, restore } from './backup'
 import { appUrl, backupDir, dataDir, migrationsDir, open } from './data'
 import { makeDemo } from './demo'
+import { runImport } from './import'
 
 const HELP = `Household planner
 
@@ -12,11 +14,12 @@ const HELP = `Household planner
   demo                                                       Create a made-up household to try the app
   backup [--to folder] [--keep 30]                           Copy the database and photos. Safe while the app runs
   restore <backup file>                                      Put a backup in place. Stop the app first
+  import <folder> [--dry-run]                                Bring in an unzipped Notion export. Try --dry-run first
 `
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { name: { type: 'string' }, 'time-zone': { type: 'string' }, email: { type: 'string' }, to: { type: 'string' }, keep: { type: 'string' } },
+  options: { name: { type: 'string' }, 'time-zone': { type: 'string' }, email: { type: 'string' }, to: { type: 'string' }, keep: { type: 'string' }, 'dry-run': { type: 'boolean' } },
 })
 
 const joinLink = (code: string) => `${appUrl()}/join#${encodeURIComponent(code)}`
@@ -48,6 +51,18 @@ const commands: Record<string, () => void | Promise<void>> = {
     const { aside, lostPhotos } = restore({ from: path.resolve(from), dataDir: dataDir(), migrationsDir: migrationsDir() })
     console.log(`Restored. Start the app again.${aside ? `\nWhat was there before is at ${aside}.` : ''}\nIf you removed a person, phone or ChatGPT since this backup, remove them again in Settings.`)
     if (lostPhotos) console.error(`${lostPhotos} photos are missing from this backup.`)
+  },
+  async import() {
+    const folder = positionals[1]
+    if (!folder) throw new RuleError('bad-input', 'Add the folder with the unzipped Notion export.')
+    const isDryRun = values['dry-run'] ?? false
+    const { report, backupFile } = await runImport({ folder: path.resolve(folder), dataDir: dataDir(), backups: backupDir(), migrationsDir: migrationsDir(), isDryRun })
+    console.log(isDryRun ? 'Trial run. Nothing was saved.\n' : 'Imported.\n')
+    for (const { name, found, imported } of report.counts) console.log(`  ${name.padEnd(15)} ${imported} of ${found}`)
+    const { found, confirmed, toReview } = report.receiptTotals
+    console.log(`\n  Receipts in Notion add up to ${formatMoney(found)}: ${formatMoney(confirmed)} confirmed here, ${formatMoney(toReview)} to review.`)
+    for (const [heading, lines] of report.notes) console.log(`\n${heading}:\n${lines.map((line) => `  - ${line}`).join('\n')}`)
+    if (backupFile) console.log(`\nTo take this back, stop the app and run: restore ${backupFile}`)
   },
 }
 

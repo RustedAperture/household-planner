@@ -1,0 +1,222 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { actorFor, createHousehold, read, redeemInvite } from '@planner/core'
+import { migrateDatabase, openDatabase, schema } from '@planner/database'
+import sharp from 'sharp'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { restore } from './backup'
+import { runImport } from './import'
+import { countCsvRows, parseDay, parseIngredient, parseQuantity, parseSteps } from './notion'
+
+describe('reading Notion’s text', () => {
+  it.each([
+    ['160 g fettuccine or linguine', { amount: 160, unit: 'g', food: 'fettuccine or linguine' }],
+    ['300 g sliced mushrooms', { amount: 300, unit: 'g', food: 'mushrooms' }],
+    ['2 garlic cloves', { amount: 2, unit: 'clove', food: 'garlic' }],
+    ['125 ml dry white wine (or extra stock)', { amount: 125, unit: 'mL', food: 'dry white wine', detail: 'or extra stock' }],
+    ['½ tsp each salt and pepper', { amount: 0.5, unit: 'tsp', food: 'salt and pepper' }],
+    ['2 chicken leg quarters, skin on', { amount: 2, unit: '', food: 'chicken leg quarters', detail: 'skin on' }],
+    ['optional parsley.', { amount: null, unit: '', food: 'parsley', isOptional: true }],
+    ['2–3 carrots', { amount: null, unit: '', food: '2–3 carrots' }],
+  ])('reads the ingredient "%s"', (line, expected) => {
+    expect(parseIngredient(line)).toMatchObject(expected)
+  })
+
+  it.each([
+    ['1 bag, 177–235 g', { amount: 1, unit: 'bag', rest: '177–235 g' }],
+    ['2 packages', { amount: 2, unit: 'pack', rest: '' }],
+    ['900ml', { amount: 900, unit: 'mL', rest: '' }],
+    ['0.545 kg', { amount: 0.545, unit: 'kg', rest: '' }],
+    ['1 backup; check freezer', { amount: 1, unit: '', rest: 'backup; check freezer' }],
+    ['about half', { amount: null, unit: '', rest: 'about half' }],
+  ])('reads the quantity "%s"', (text, expected) => {
+    expect(parseQuantity(text)).toEqual(expected)
+  })
+
+  it.each([
+    ['December 12, 2026', '2026-12-12'],
+    ['Dec 3, 2026 5:30 PM', '2026-12-03'],
+    ['3 December 2026', '2026-12-03'],
+    ['2026/12/03', '2026-12-03'],
+    ['December 12, 2026 → December 14, 2026', '2026-12-12'],
+    ['03/04/2026', null],
+  ])('reads the date "%s"', (text, expected) => {
+    expect(parseDay(text)).toBe(expected)
+  })
+
+  it('makes a step of each sentence, but not of a temperature', () => {
+    expect(parseSteps('Roast at 425°F until tender. Serve with approx. 2 cups rice.')).toEqual(['Roast at 425°F until tender.', 'Serve with approx. 2 cups rice.'])
+  })
+
+  it('counts rows whose text runs over several lines once', () => {
+    expect(countCsvRows('Name,Notes\nSoup,"two\nlines, ""quoted"""\nStew,\n')).toBe(2)
+  })
+})
+
+const migrationsDir = fileURLToPath(new URL('../../database/migrations', import.meta.url))
+const NOW = Date.parse('2026-12-14T17:00:00Z')
+
+let root: string
+let dataDir: string
+let folder: string
+let backups: string
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), 'planner-'))
+  dataDir = path.join(root, 'data')
+  folder = path.join(root, 'export')
+  backups = path.join(root, 'backups')
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const openApp = () => {
+  const db = openDatabase(path.join(dataDir, 'planner.db'))
+  migrateDatabase(db, migrationsDir)
+  return db
+}
+
+/** A new household with one person, and no records yet. */
+function install() {
+  const db = openApp()
+  const { code } = createHousehold(db, { name: 'Maple house', timeZone: 'America/Toronto' }, NOW)
+  redeemInvite(db, code, { userId: randomUUID(), name: 'Alex', email: 'alex@example.com' }, NOW)
+  db.sqlite.close()
+}
+
+const ids = new Map<string, string>()
+const idOf = (title: string) => ids.get(title) ?? ids.set(title, randomUUID().replaceAll('-', '')).get(title)!
+const uuidOf = (title: string) => idOf(title).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+
+function addPage(database: string, title: string, values: Record<string, string>, body = '') {
+  const dir = path.join(folder, 'Planner', 'Databases', database)
+  mkdirSync(dir, { recursive: true })
+  const properties = Object.entries(values).map(([name, value]) => `${name}: ${value}`).join('\n')
+  writeFileSync(path.join(dir, `${title.replaceAll('/', ' ')} ${idOf(title)}.md`), `# ${title}\n\n${properties}\n\n${body}\n`)
+}
+const linkTo = (database: string, title: string) => `${title} (../${database}/${encodeURIComponent(`${title} ${idOf(title)}`)}.md)`
+
+const recipe = (ingredients: string[], steps: string, after = '') => `Adapted from a made-up site.\n\n## Ingredients\n\n${ingredients.map((i) => `- ${i}`).join('\n')}\n\n## Instructions\n\n${steps}\n${after}`
+
+async function writeExport() {
+  addPage('Recipes', 'Mushroom pasta', { Type: 'Vegetarian', Servings: '2', Rating: '4', 'Recipe link': 'https://www.example.com/mushroom-pasta', Image: 'Mushroom%20pasta/photo.png' }, recipe(['300 g sliced mushrooms', '185 ml cream'], 'Brown 300 g mushrooms. Add the cream.', '\n## Household adaptation\n\nUse vegetable stock.'))
+  addPage('Recipes', 'Bean stew', { Type: 'Gym', Servings: '2' }, recipe(['1 can beans'], 'Simmer.'))
+  addPage('Recipes', 'Air fryer wings', { Type: 'Gym', Servings: '2' }, recipe(['1 kg chicken wings'], 'Fry.'))
+  addPage('Recipes', 'Mystery bowl', { Type: 'Gym', Servings: '2' }, recipe(['1 cup quinoa'], 'Stir.'))
+  addPage('Recipes', 'Sticky sauce', { Type: 'Sauce' }, recipe(['2 tbsp honey'], 'Mix.'))
+  mkdirSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta'))
+  writeFileSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta/photo.png'), await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer())
+
+  addPage('Meal Plans', 'Pasta night', { Date: 'December 2, 2026', Recipe: linkTo('Recipes', 'Mushroom pasta'), Cooked: 'Yes', Rating: '5', 'Make again': 'Yes', 'Meal notes': 'Carb. Lovely.' })
+  addPage('Meal Plans', 'Sticky wings', { Date: 'December 20, 2026', Recipe: `${linkTo('Recipes', 'Sticky sauce')}, ${linkTo('Recipes', 'Air fryer wings')}`, Cooked: 'No', 'Meal notes': 'Protein.' })
+  addPage('Meal Plans', 'Stew', { Date: 'December 21, 2026', Recipe: linkTo('Recipes', 'Bean stew'), Cooked: 'No', 'Meal notes': 'Vegetarian protein. Use the big pot.' })
+  addPage('Meal Plans', 'Eating out', { Date: 'December 22, 2026', Cooked: 'No' })
+  addPage('Meal Plans', 'Second thoughts', { Date: 'December 22, 2026', Cooked: 'No' })
+
+  const bought = { Purchased: 'Yes', Skip: 'No', Store: 'Corner Market', 'Shopping date': 'November 28, 2026' }
+  addPage('Groceries', 'Cheddar', { ...bought, Quantity: '2 packages', 'Actual price CAD': '10' })
+  addPage('Groceries', 'Navel oranges', { ...bought, Quantity: '0.5 kg', 'Actual price CAD': '3.3', 'Weight (kg)': '0.5', 'Unit price (CAD/kg)': '6.6' })
+  addPage('Groceries', 'Bagels', { ...bought, Quantity: '1 bag' })
+  addPage('Groceries', 'Black beans', { ...bought, Store: 'Green Grocer', Quantity: '2 cans', 'Actual price CAD': '3' })
+  addPage('Groceries', 'Chicken wings', { Store: 'Green Grocer', 'Shopping date': 'December 19, 2026', Quantity: '1 bag, 1 kg', 'Listed price CAD': '12.5', 'Price source': 'Flyer', Purchased: 'No', Skip: 'No', Recipes: linkTo('Recipes', 'Air fryer wings') })
+
+  addPage('Receipts', 'Corner Market — Nov 30, 2026', { Store: 'Corner Market', 'Purchase date': 'November 30, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '17.95', Notes: 'Subtotal $17.30, HST $0.65, total $17.95.', Groceries: ['Cheddar', 'Navel oranges', 'Bagels'].map((i) => linkTo('Groceries', i)).join(', ') })
+  addPage('Receipts', 'Gift shop — Dec 12, 2026', { Store: 'Other', 'Purchase date': 'December 12, 2026', 'Total CAD': '25', Notes: 'A present.' })
+
+  addPage('Food Inventory', 'Farfalle', { Location: 'Pantry', Quantity: '2 packages', Stock: 'In stock' })
+  addPage('Food Inventory', 'Bok choy', { Location: 'Fridge', Stock: 'In stock', 'Best before': 'December 18, 2026' })
+  addPage('Food Inventory', 'Butter', { Location: 'Fridge', Stock: 'Low' })
+  addPage('Food Inventory', 'Salmon', { Location: 'Freezer', Stock: 'Out' })
+}
+
+const importNow = (isDryRun: boolean) => runImport({ folder, dataDir, backups, migrationsDir, isDryRun, now: NOW })
+
+describe('importing from Notion', () => {
+  it('brings over dinners, meals, the next list, receipts, prices and the pantry', async () => {
+    install()
+    await writeExport()
+    const { report } = await importNow(false)
+    const db = openApp()
+    const actor = actorFor(db, db.select().from(schema.member).get()!.userId)!
+    const dinners = db.select().from(schema.dinner).all()
+    const dinner = (name: string) => dinners.find((d) => d.name === name)!
+
+    expect(Object.fromEntries(dinners.map((d) => [d.name, d.type]))).toEqual({ 'Mushroom pasta': 'Vegetarian', 'Bean stew': 'Vegetarian protein', 'Air fryer wings': 'Protein', 'Mystery bowl': 'Protein' })
+    expect(dinner('Mushroom pasta')).toMatchObject({ id: uuidOf('Mushroom pasta'), source: 'example.com', servings: 2 })
+    expect(dinner('Mushroom pasta').note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
+    expect(dinner('Mushroom pasta').recipe.steps[0]!.text).toBe(`Brown {i:${dinner('Mushroom pasta').recipe.ingredients[0]!.id}} mushrooms.`)
+    expect(readdirSync(path.join(dataDir, 'photos'))).toContain(`${dinner('Mushroom pasta').photoId}.jpg`)
+
+    const planned = db.select().from(schema.plannedDinner).orderBy(schema.plannedDinner.day).all()
+    expect(planned.map((p) => [p.day, dinners.find((d) => d.id === p.dinnerId)?.name ?? null, p.cookedAt !== null, p.rating])).toEqual([
+      ['2026-12-02', 'Mushroom pasta', true, 5],
+      ['2026-12-20', 'Air fryer wings', false, null],
+      ['2026-12-21', 'Bean stew', false, null],
+      ['2026-12-22', null, false, null],
+    ])
+
+    const trips = db.select().from(schema.trip).all()
+    expect(trips).toMatchObject([{ shopOn: '2026-12-19', lastDinner: '2026-12-20' }])
+    const list = read(db, actor, 'shopping', { tripId: trips[0]!.id }, NOW)
+    expect(list.items.map((i) => [i.name, i.amount, i.unit, i.quotedCents, i.dinners.map((d) => d.name)])).toEqual([['Chicken wings', 1, 'bag', 1250, ['Air fryer wings']]])
+
+    const receipts = db.select().from(schema.receipt).orderBy(schema.receipt.boughtOn).all()
+    expect(receipts.map((r) => [r.status, r.totalCents, r.taxCents, r.period])).toEqual([
+      // Bought near the end of November for the period that its shopping day started.
+      ['confirmed', 1795, 65, '2026-12-1'],
+      ['draft', 2500, 0, '2026-12-1'],
+    ])
+    const { lines } = read(db, actor, 'receipt', { receiptId: uuidOf('Corner Market — Nov 30, 2026') }, NOW)
+    expect(lines.map((l) => [l.name, l.count, l.weightGrams, l.cents])).toEqual([['Cheddar', 2, null, 1000], ['Navel oranges', 1, 500, 330], ['Not itemised in Notion', 1, null, 400]])
+    expect(db.select().from(schema.pricePoint).all()).toMatchObject([{ name: 'Black beans', cents: 150, boughtOn: '2026-11-28' }])
+
+    const pantry = read(db, actor, 'pantry', {}, NOW).items
+    expect(Object.fromEntries(pantry.map((i) => [i.name, i.trackBy === 'dinners' ? i.dinnersLeft : i.level]))).toEqual({ Farfalle: 2, 'Bok choy': 1, Butter: 'low' })
+    db.sqlite.close()
+
+    expect(report.receiptTotals).toEqual({ found: 4295, confirmed: 1795, toReview: 2500 })
+    const notes = Object.fromEntries(report.notes)
+    expect(notes['Check the type of these dinners']).toEqual(['Mystery bowl: Protein, but this is only a guess'])
+    expect(notes['Sauces are not dinners, so these were left out']).toEqual(['Sticky sauce'])
+    expect(notes['Meals that were left out']).toEqual(['Second thoughts: another dinner is already on Tuesday, December 22'])
+    expect(notes['Notes on dinners that are not cooked yet. The app only keeps notes after cooking']).toEqual(['Monday, December 21, Stew: Use the big pot.'])
+  })
+
+  it('saves nothing on a trial run, and gives the same report as the real one', async () => {
+    install()
+    await writeExport()
+    const trial = await importNow(true)
+    const db = openApp()
+    expect(db.select().from(schema.dinner).all()).toEqual([])
+    db.sqlite.close()
+    expect((await importNow(false)).report).toEqual(trial.report)
+  })
+
+  it('refuses a second import, and can be taken back with the backup it made', async () => {
+    install()
+    await writeExport()
+    const { backupFile } = await importNow(false)
+    await expect(importNow(false)).rejects.toThrow('already has records')
+    restore({ from: backupFile!, dataDir, migrationsDir, now: NOW + 1000 })
+    await expect(importNow(false)).resolves.toBeTruthy()
+  })
+
+  it('leaves the household empty when one record cannot be saved', async () => {
+    install()
+    await writeExport()
+    addPage('Food Inventory', 'Rice', { 'Best before': 'February 31, 2027', Stock: 'In stock' })
+    await expect(importNow(false)).rejects.toThrow('Rice')
+    const db = openApp()
+    expect(db.select().from(schema.dinner).all()).toEqual([])
+    db.sqlite.close()
+  })
+
+  it('says when the table has more rows than the pages in the export', async () => {
+    install()
+    await writeExport()
+    writeFileSync(path.join(folder, `Planner/Databases/Recipes ${idOf('Recipes')}_all.csv`), 'Name\n1\n2\n3\n4\n5\n6\n')
+    const { report } = await importNow(true)
+    expect(Object.fromEntries(report.notes)['Missing from the export']![0]).toContain('Recipes: the table has 6 rows, but only 5 pages')
+  })
+})

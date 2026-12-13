@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4a455da2-bfb8-4d44-8b10-9aff13497561",
+  "id": "b4360c0e-d2ad-451a-adcf-20688fef81da",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "budget_amount": {
@@ -493,13 +493,6 @@
         },
         "preferred_item_id": {
           "name": "preferred_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "import_id": {
-          "name": "import_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1322,13 +1315,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "import_id": {
-          "name": "import_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "removed_at": {
           "name": "removed_at",
           "type": "integer",
@@ -1798,13 +1784,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "import_id": {
-          "name": "import_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "removed_at": {
           "name": "removed_at",
           "type": "integer",
@@ -2059,13 +2038,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
-        },
-        "import_id": {
-          "name": "import_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -2375,13 +2347,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "import_id": {
-          "name": "import_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "removed_at": {
@@ -3098,13 +3063,6 @@
         },
         "merged_into": {
           "name": "merged_into",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "import_id": {
-          "name": "import_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

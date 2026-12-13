@@ -67,7 +67,7 @@ export async function backup({ dataDir, to, keep, now = Date.now() }: { dataDir:
 }
 
 /** SQLite only leaves WAL mode when nothing else has the file open. */
-function isInUse(file: string): boolean {
+export function isInUse(file: string): boolean {
   const sqlite = new Sqlite(file, { fileMustExist: true, timeout: 500 })
   try {
     sqlite.pragma('journal_mode = DELETE')

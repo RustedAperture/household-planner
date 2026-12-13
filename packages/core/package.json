@@ -4,11 +4,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./domain": "./src/domain/index.ts"
+    "./domain": "./src/domain/index.ts",
+    "./photos": "./src/photos.ts"
   },
   "dependencies": {
     "@planner/database": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   }
 }

@@ -42,6 +42,17 @@ export function pantryItemFor(change: Change, name: string, department: string, 
   return change.need('pantryItem', id)
 }
 
+/**
+ * Where a purchase's food goes. If someone took that item out of the pantry since, it stays out, so
+ * correcting an old receipt does not bring old food back.
+ */
+function targetOf(change: Change, movementId: string, name: string, department: string, alsoKnownAs: readonly string[] = []): PantryRow {
+  const { db, householdId } = change
+  const before = db.select({ itemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.id, movementId))).get()
+  const item = before && change.need('pantryItem', before.itemId)
+  return item && item.removedAt !== null && item.foodKeys.includes(foodKey(name)) ? item : pantryItemFor(change, name, department, alsoKnownAs)
+}
+
 /** Works the current stock out again from everything that happened to it. */
 export function refreshPantryItem(change: Change, pantryItemId: string) {
   const movements = change.db
@@ -134,7 +145,7 @@ export function refreshItemStock(change: Change, itemId: string) {
   const ticks = marks.filter((m) => m.kind === 'purchased').map((m) => m.at)
   const receipts = lines.map((l) => Math.min(noon(db, householdId, l.receipt.boughtOn), l.receipt.confirmedAt!))
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
-  const target = pantryItemFor(change, item.name, item.department, needs.map((n) => n.food))
+  const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
   setMovement(change, `item:${itemId}`, {
     pantryItemId: target.id,
     kind: 'bought',
@@ -172,7 +183,7 @@ export function refreshLineStock(change: Change, lineId: string) {
   const category = found && change.find('budgetCategory', found.line.categoryId ?? found.receipt.categoryId)
   const department = found ? guessDepartment(found.line.name) : 'Other'
   if (!found || found.line.tripItemId || !category?.isFood || department === 'Household') return setMovement(change, `line:${lineId}`, null)
-  const target = pantryItemFor(change, found.line.name, department)
+  const target = targetOf(change, `line:${lineId}`, found.line.name, department)
   setMovement(change, `line:${lineId}`, {
     pantryItemId: target.id,
     kind: 'bought',

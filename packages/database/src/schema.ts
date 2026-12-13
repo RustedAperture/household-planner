@@ -256,7 +256,6 @@ export const dinner = sqliteTable(
     photoId: text('photo_id'),
     /** For an easy dinner: the item that holds its brands and how many to keep. */
     preferredItemId: text('preferred_item_id'),
-    importId: text('import_id'),
     createdAt: time('created_at').notNull(),
     removedAt: time('removed_at'),
   },
@@ -283,7 +282,6 @@ export const plannedDinner = sqliteTable(
     isMakeAgain: bool('is_make_again'),
     note: text('note').notNull().default(''),
     photoId: text('photo_id'),
-    importId: text('import_id'),
     removedAt: time('removed_at'),
   },
   (t) => [
@@ -313,7 +311,6 @@ export const pantryItem = sqliteTable(
     note: text('note').notNull().default(''),
     /** When a person last said how much there is, or bought some. */
     checkedAt: time('checked_at'),
-    importId: text('import_id'),
     removedAt: time('removed_at'),
   },
   (t) => [key(t)],
@@ -375,7 +372,6 @@ export const tripItem = sqliteTable(
     createdAt: time('created_at').notNull(),
     position: integer('position').notNull(),
     mergedInto: text('merged_into'),
-    importId: text('import_id'),
     removedAt: time('removed_at'),
   },
   (t) => [key(t), link(t, t.tripId, () => trip), link(t, t.storeId, () => store), index('trip_item_trip').on(t.householdId, t.tripId)],
@@ -474,7 +470,6 @@ export const receipt = sqliteTable(
     confirmedAt: time('confirmed_at'),
     confirmedBy: text('confirmed_by'),
     createdAt: time('created_at').notNull(),
-    importId: text('import_id'),
     removedAt: time('removed_at'),
   },
   (t) => [
@@ -563,7 +558,6 @@ export const pricePoint = sqliteTable(
     weightGrams: integer('weight_grams'),
     unitPriceCents: integer('unit_price_cents'),
     source: text('source').notNull().default(''),
-    importId: text('import_id'),
   },
   (t) => [key(t), link(t, t.storeId, () => store), index('price_point_food').on(t.householdId, t.foodKey)],
 )
