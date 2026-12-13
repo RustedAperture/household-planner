@@ -17,7 +17,7 @@ import {
   type ShoppingSnapshot,
 } from '../domain'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
-import { itemsOnList, tripItems, type TripItemRow } from './items'
+import { itemsOnList, keptFoods, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
@@ -121,22 +121,37 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const isBought = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased'
   // Something a person took off the list stays off until they add it again.
   const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown && !items.some((o) => o.foodKey === i.foodKey && (!isBought(o) || o.createdAt > i.removedAt!))).map((i) => i.foodKey))
-  const oldNames = foodsBefore(db, householdId, items.filter((i) => i.isFromPlan && !needs.some((n) => n.tripItemId === i.id)))
-  const needed = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]
-  const result: Comparison = { needed, add: [], change: [], remove: [] }
-  const used = new Set<string>()
+  const oldNames = new Map(items.map((i) => [i.id, keptFoods(db, i)]))
+  const answers = new Map(answersOf(db, householdId, row.id).map((a) => [a.id, a.answer]))
+  const missing = new Set(items.filter((i) => isBought(i) && isMissingFromReceipt(db, householdId, i)).map((i) => i.id))
+  const isSaidNotBought = (i: TripItemRow) => missing.has(i.id) && answers.get(`${row.id}:${notOnReceiptKey(i.id)}`) === 'no'
 
-  for (const want of needed) {
-    const found = items.filter((i) => i.foodKey === want.foodKey || needs.some((n) => n.tripItemId === i.id && n.foodKey === want.foodKey) || oldNames.some((o) => o.itemId === i.id && o.foodKey === want.foodKey))
-    const left = found.filter((i) => !isBought(i))
+  /** What is in the cart was meant for the dinners it names. Only other dinners can need more. */
+  const moreThan = (cart: readonly TripItemRow[], want: NeededItem): NeededItem | undefined => {
+    const named = new Set(needs.filter((n) => cart.some((i) => i.id === n.tripItemId)).map((n) => n.plannedDinnerId))
+    const others = dinners.filter((d) => !named.has(d.plannedId) && d.ingredients.some((g) => foodKey(g.food) === want.foodKey)).sort((a, b) => a.day.localeCompare(b.day))
+    // What is at home goes to the earliest of them.
+    const short = others.slice(Math.max(0, others.length - want.needs.length))
+    return planList(short, [], row.shopOn, new Set([want.foodKey])).buy.find((b) => b.foodKey === want.foodKey)
+  }
+
+  const result: Comparison = { needed: [], add: [], change: [], remove: [] }
+  const used = new Set<string>()
+  for (const short of [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]) {
+    const found = items.filter((i) => !isSaidNotBought(i) && (i.foodKey === short.foodKey || needs.some((n) => n.tripItemId === i.id && n.foodKey === short.foodKey) || oldNames.get(i.id)!.includes(short.foodKey)))
+    const [cart, left] = [found.filter(isBought), found.filter((i) => !isBought(i))]
+    // The pantry cannot say whether these are enough: one is still being asked about, the other is never counted.
+    if (cart.some((i) => missing.has(i.id) || (short.needs.length === 0 && i.department === 'Household'))) {
+      for (const i of left) used.add(i.id)
+      result.needed.push(short)
+      continue
+    }
+    const want = cart.length > 0 && short.needs.length > 0 ? moreThan(cart, short) : short
+    if (!want) continue
+    result.needed.push(want)
     const item = left.find((i) => i.foodKey === want.foodKey) ?? left[0]
     if (!item) {
-      // What is in the cart was meant for the dinners it names. Only another one can need more.
-      const isMeantFor = (plannedId: string) => found.some((i) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === plannedId))
-      const isEnough = found.length > 0 && (want.needs.length > 0
-        ? dinners.every((d) => isMeantFor(d.plannedId) || !d.ingredients.some((g) => foodKey(g.food) === want.foodKey))
-        : found.some((i) => i.foodKey !== want.foodKey))
-      if (!isEnough && !turnedDown.has(want.foodKey)) result.add.push(want)
+      if (!turnedDown.has(want.foodKey)) result.add.push(want)
       continue
     }
     used.add(item.id)
@@ -156,22 +171,12 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     if (plan.ask.some((a) => a.foodKey === item.foodKey)) continue
     result.remove.push({ itemId: item.id, name: item.name, foodKey: item.foodKey })
   }
-  const reasonFor = (gone: ListDifference['remove'][number]) => [
-    needs.filter((n) => n.tripItemId === gone.itemId).map((n) => [n.plannedDinnerId, n.foodKey, n.amount, n.unit]).sort(),
-    plan.atHome.some((a) => a.foodKey === gone.foodKey) ? 'at home' : 'not needed',
-  ]
+  const reasonFor = (gone: ListDifference['remove'][number]) => {
+    const own = needs.filter((n) => n.tripItemId === gone.itemId)
+    const isAtHome = plan.atHome.some((a) => a.foodKey === gone.foodKey || own.some((n) => n.foodKey === a.foodKey))
+    return [own.map((n) => [n.plannedDinnerId, n.foodKey, n.amount, n.unit]).sort(), isAtHome ? 'at home' : 'not needed']
+  }
   return { ...result, offers: offersIn(result, reasonFor), ask: plan.ask, dinners, atHome: plan.atHome }
-}
-
-/** What each food was called before someone renamed or swapped it. */
-function foodsBefore(db: Reader, householdId: string, items: readonly TripItemRow[]): { itemId: string; foodKey: unknown }[] {
-  const { changeLog } = schema
-  if (items.length === 0) return []
-  return db
-    .select({ itemId: changeLog.entityId, foodKey: changeLog.before })
-    .from(changeLog)
-    .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), inArray(changeLog.entityId, items.map((i) => i.id)), eq(changeLog.field, 'foodKey')))
-    .all()
 }
 
 function offersIn({ needed, add, change, remove }: Comparison, reasonFor: (gone: ListDifference['remove'][number]) => unknown): Offer[] {

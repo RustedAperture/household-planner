@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
 import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
-import { itemsOnList } from './items'
+import { itemsOnList, keptFoods, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
@@ -242,7 +242,7 @@ export function refreshItemStock(change: Change, itemId: string) {
   if (!isBought || item.department === 'Household') return setPurchases(change, itemId, [])
 
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
-  const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
+  const target = targetOf(change, `item:${itemId}`, item.name, item.department, [...needs.map((n) => n.food), ...keptFoods(db, item)])
   const days = [...new Set(lines.map((l) => l.receipt.boughtOn))].sort()
   // Half of it bought on each of two days is still one dinner, so each day adds what it brings the total up by.
   const upTo = (day: string) => coversOf(item, lines.filter((l) => l.receipt.boughtOn <= day).map((l) => l.line))
@@ -275,16 +275,32 @@ export function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): nu
   return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
 }
 
+/** The list item a line most likely bought. The same food bought twice is two rows, and each purchase gets its own. */
+export function rowFor(db: Reader, line: Row<'receiptLine'>, from: Row<'receipt'>): TripItemRow | null {
+  const { householdId, tripId } = from
+  if (!tripId) return null
+  const items = itemsOnList(db, householdId, tripId)
+  const match = items.find((i) => i.id === suggestMatch(line, from.storeId, items)?.id)
+  if (!match) return null
+  const others = db
+    .select({ itemId: receiptLine.tripItemId })
+    .from(receiptLine)
+    .innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId)))
+    .where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), ne(receiptLine.id, line.id), isNull(receipt.removedAt), isNull(receiptLine.removedAt)))
+    .all()
+  const marks = liveMarks(db, householdId, tripId)
+  const isWaiting = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased' && !others.some((o) => o.itemId === i.id)
+  return isWaiting(match) ? match : (items.find((i) => i.foodKey === match.foodKey && i.storeId === match.storeId && isWaiting(i)) ?? match)
+}
+
 /** A tick can sync after the receipt. Then its lines are matched now, the way they would have been before, so the food counts once. */
 function linkLines(change: Change, item: Row<'tripItem'>, tickedAt: number) {
   const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => line.tripItemId !== item.id && !line.isMatchChosen)
-  if (open.length === 0) return
-  const items = itemsOnList(change.db, change.householdId, item.tripId)
   // A tick from after the confirm is someone catching up only if the same food was already on the list then. Anything else is a new purchase.
   const isFromThen = ({ line, receipt: from }: (typeof open)[number]) =>
     tickedAt <= from.confirmedAt! || (!line.tripItemId && line.foodKey === item.foodKey && item.createdAt <= from.confirmedAt!)
-  const lines = open.filter((l) => isFromThen(l) && suggestMatch(l.line, l.receipt.storeId, items)?.id === item.id)
-  for (const { line } of lines) {
+  for (const { line, receipt: from } of open.filter(isFromThen)) {
+    if (rowFor(change.db, line, from)?.id !== item.id) continue
     change.update('receiptLine', line.id, { tripItemId: item.id })
     if (line.tripItemId) refreshItemStock(change, line.tripItemId)
     else refreshLineStock(change, line.id)

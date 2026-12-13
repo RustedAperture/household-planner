@@ -391,8 +391,8 @@ export const queries = {
     run(db, { householdId }, { tripId }, now) {
       const row = tripsOf(db, householdId).find((t) => t.id === tripId)
       if (!row) throw new RuleError('not-found', 'That trip is no longer here.')
-      const { add, change, remove } = compareList(db, householdId, row, now)
-      return { add: add.map((a) => ({ name: a.name, text: formatAmount(a) })), change: change.map((c) => ({ name: c.name, from: formatAmount(c.from), to: formatAmount(c.to), isDinnersOnly: c.isDinnersOnly })), remove }
+      const { add, change, remove, offers } = compareList(db, householdId, row, now)
+      return { add: add.map((a) => ({ name: a.name, text: formatAmount(a) })), change: change.map((c) => ({ name: c.name, from: formatAmount(c.from), to: formatAmount(c.to), isDinnersOnly: c.isDinnersOnly })), remove, keys: offers.map((o) => o.key) }
     },
   }),
 

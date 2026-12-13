@@ -247,7 +247,7 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'setDayServings', { plannedId, servings: 4 })
     expect(tomatoes().amount).toBe(1000)
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ change: ['Tomatoes'] })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(tomatoes().amount).toBe(1800)
   })
 
@@ -259,7 +259,7 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'removeItem', { itemId: tomatoes! })
     home.run(home.alex, 'updateItem', { itemId: spaghetti!, amount: 900 })
     home.run(home.alex, 'planDinner', { day: '2026-12-15', dinnerId: home.addDinner('Bolognese', [{ food: 'Spaghetti', amount: 250, unit: 'g' }]) })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount, i.covers])).toEqual([['Spaghetti', 900, 2]])
   })
 
@@ -268,7 +268,7 @@ describe('making the list from the dinners', () => {
     const tripId = home.addTrip()
     home.run(home.alex, 'removeItem', { itemId: home.addItem(tripId, 'Beef') })
     home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Beef'])
   })
 
@@ -280,10 +280,10 @@ describe('making the list from the dinners', () => {
     const tripId = home.addTrip()
     const names = () => home.shopping(tripId).items.map((i) => i.name)
     home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: pasta })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(names()).toEqual(['Penne'])
     home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: tacos })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(names()).toEqual(['Beef'])
   })
 
@@ -329,41 +329,69 @@ describe('making the list from the dinners', () => {
     for (const key of changes()!.keys) home.run(home.alex, 'answerCheck', { tripId, key, answer: 'ignore' })
     expect(changes()).toBeNull()
     planOn(chili!)
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     planOn(pasta)
     expect(changes()).toMatchObject({ remove: ['Beef'] })
   })
 
-  it('offers to take an item off again after "Not now" when the reason is another one', () => {
+  it.each(['', ' and the item was swapped'])('offers to take an item off again after "Not now" when the reason is another one%s', (swapped) => {
     const home = testHousehold()
     const planOn = (name: string, foods: { food: string }[]) => home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner(name, foods) })
     planOn('Tacos', [{ food: 'Beef' }])
     const tripId = home.addTrip()
+    const name = swapped ? 'Tofu' : 'Beef'
+    if (swapped) home.run(home.alex, 'swapItem', { itemId: home.shopping(tripId).items[0]!.id, name })
     const changes = () => listChangesOf(home.shopping(tripId))
     const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Beef', dinnersLeft: 1 }).value
     for (const key of changes()!.keys) home.run(home.alex, 'answerCheck', { tripId, key, answer: 'ignore' })
     expect(changes()).toBeNull()
     home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
     home.run(home.alex, 'planEatingOut', { day: '2026-12-13' })
-    expect(changes()).toMatchObject({ remove: ['Beef'] })
+    expect(changes()).toMatchObject({ remove: [name] })
   })
 
   it('offers more of something in the cart only for a dinner it was not bought for', () => {
     const home = testHousehold()
-    const planOn = (day: string) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
+    const planOn = (day: string, amount = 500) => home.run(home.alex, 'planDinner', { day, dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount, unit: 'g' }]) })
     planOn('2026-12-14')
     // Tonight's dinner comes before this trip, and takes the beef that nobody counted.
     planOn('2026-12-12')
     const tripId = home.addTrip()
     home.run(home.alex, 'tickItem', { itemId: home.shopping(tripId).items[0]!.id, seen: [] })
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
-    planOn('2026-12-13')
+    planOn('2026-12-13', 200)
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Beef'] })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     const list = home.shopping(tripId)
-    expect(list.items.map((i) => [i.name, statusOf(i.marks)])).toEqual([['Beef', 'purchased'], ['Beef', 'todo']])
+    expect(list.items.map((i) => [i.name, i.amount, statusOf(i.marks)])).toEqual([['Beef', 500, 'purchased'], ['Beef', 200, 'todo']])
     expect(checksFor(list).filter((c) => c.kind === 'duplicate')).toEqual([])
     expect(listChangesOf(list)).toBeNull()
+  })
+
+  it('offers something missing from the receipt again only after "Not bought"', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Tacos', [{ food: 'Beef' }]) })
+    home.run(home.alex, 'planDinner', { day: '2026-12-20', dinnerId: home.addDinner('Stew', [{ food: 'Beef' }]) })
+    home.run(home.alex, 'addPantryItem', { name: 'Beef', dinnersLeft: 1 })
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    const storeId = randomUUID()
+    home.run(home.alex, 'saveStore', { storeId, name: 'Corner Market' })
+    home.run(home.alex, 'updateItem', { itemId, storeId })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Eggs', cents: 399 }] }))
+    const check = home.shopping(tripId).checks.find((c) => c.kind === 'not-on-receipt')!
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
+    home.run(home.alex, 'answerCheck', { tripId, key: check.key, answer: 'no' })
+    expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Beef'] })
+  })
+
+  it('does not offer a household item again once it is in the cart', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'savePreferredItem', { preferredItemId: randomUUID(), name: 'Toilet paper', keepOnHand: 1 })
+    const tripId = home.addTrip()
+    home.run(home.alex, 'tickItem', { itemId: home.shopping(tripId).items[0]!.id, seen: [] })
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
   })
 
   it('leaves a list alone once shopping is done', () => {
@@ -387,7 +415,7 @@ describe('making the list from the dinners', () => {
     }
     setOptional(false)
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ change: ['Limes'] })
-    home.run(home.alex, 'remakeList', { tripId })
+    home.remake(tripId)
     expect(limes()).toMatchObject({ amount: 2, isOptional: false })
     home.run(home.alex, 'updateItem', { itemId: limes().id, isOptional: true })
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
@@ -403,6 +431,9 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'answerCheck', { tripId, key: ask!.key, answer: 'no' })
     expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Olive oil'])
     expect(home.shopping(tripId).checks).toEqual([])
+    home.run(home.alex, 'tickItem', { itemId: home.shopping(tripId).items[0]!.id, seen: [] })
+    expect(() => home.run(home.sam, 'answerCheck', { tripId, key: ask!.key, answer: 'no' })).toThrow('already answered')
+    expect(home.pantry()).toEqual({ 'Olive oil': 'in' })
   })
 })
 
@@ -431,6 +462,7 @@ describe('a lower price at another store', () => {
 
   it.each([
     ['a typed price is for the size on the list', { amount: 1, unit: 'kg', quotedCents: 400 }, {}, { cents: 500, amount: 500, unit: 'g' }],
+    ['nobody knows what size the price was for', { amount: 2, quotedCents: 800, priceSource: 'Flyer' }, {}, { cents: 199 }],
     ['ours was sold by weight', { amount: 2 }, { weightGrams: 900 }, { cents: 199 }],
   ])('says nothing when %s', (_, item, ours, theirs) => {
     const home = testHousehold()

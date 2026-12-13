@@ -123,11 +123,10 @@ export const shoppingMutations = {
 
   remakeList: mutation({
     area: 'shopping',
-    /** The keys say which of the offered changes to make. Without them, everything that differs. */
-    input: z.object({ tripId: id, keys: z.array(z.string().max(300)).min(1).max(200).optional() }),
+    input: z.object({ tripId: id, keys: z.array(z.string().max(300)).min(1).max(200).describe('The "keys" of the changes to make, from the same look at the list') }),
     run(change, { tripId, keys }) {
-      const done = remakeList(change, openTrip(change, tripId), keys && ((o) => keys.includes(o.key)))
-      if (keys && done === 0) throw new RuleError('changed-since', 'The dinners changed again. Have another look.')
+      const done = remakeList(change, openTrip(change, tripId), (o) => keys.includes(o.key))
+      if (done === 0) throw new RuleError('changed-since', 'The dinners changed again. Have another look.')
     },
   }),
 
@@ -310,19 +309,21 @@ export const shoppingMutations = {
       const { db, householdId } = change
       const row = openTrip(change, tripId)
       const answerId = `${tripId}:${key}`
+      const asked = planTrip(db, householdId, row, change.now).plan.ask.find((a) => askKey(a.foodKey) === key)
       if (change.find('checkAnswer', answerId)) change.update('checkAnswer', answerId, { answer, removedAt: null })
       else change.insert('checkAnswer', { id: answerId, tripId, answer })
 
       if (key.startsWith(askKey(''))) {
         const food = key.slice(askKey('').length)
-        const asked = [...planTrip(db, householdId, row, change.now).plan.ask, ...compareList(db, householdId, row, change.now).needed].find((a) => a.foodKey === food)
         if (answer !== 'ignore') {
-          const item = pantryItemFor(change, asked?.name ?? food, guessDepartment(food))
+          // The other phone may still show a question that was answered, and the food may be bought by now.
+          if (!asked) throw new RuleError('changed-since', 'Someone already answered this.')
+          const item = pantryItemFor(change, asked.name, guessDepartment(food))
           const isCounted = item.trackBy === 'dinners'
           setMovement(change, `${isCounted ? 'count' : 'level'}:${change.mutationId}`, {
             pantryItemId: item.id,
             kind: isCounted ? 'counted' : 'level',
-            amount: isCounted && answer === 'yes' ? (asked?.covers ?? 1) : 0,
+            amount: isCounted && answer === 'yes' ? asked.covers : 0,
             level: isCounted ? null : answer === 'yes' ? 'in' : 'out',
             at: change.now,
           })

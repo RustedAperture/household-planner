@@ -59,7 +59,10 @@ export function cheaperElsewhere(db: Reader, householdId: string, item: Pick<Row
   }
   // A price from a receipt is for what was bought then. A typed one is for the size on the list, or for what this store sold last.
   const isSizeOnList = item.amount !== null && countOf(item) === null
-  const past = prices.find((p) => priceSource(p) === item.priceSource) ?? (isSizeOnList ? undefined : prices.find((p) => p.storeId === item.storeId))
+  const source = prices.find((p) => priceSource(p) === item.priceSource)
+  // A source we cannot find, such as a flyer or a removed receipt, does not say what size it was for.
+  if (item.priceSource !== '' && !source) return null
+  const past = source ?? (isSizeOnList ? undefined : prices.find((p) => p.storeId === item.storeId))
   if (past && past.weightGrams !== null) return null
   const size = past?.quantity ?? (isSizeOnList ? `${item.amount} ${item.unit}` : '')
   const costFor = (price: PastPrice) => price.cents * (timesLarger(size, price.quantity) ?? Infinity)

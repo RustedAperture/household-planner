@@ -10,7 +10,7 @@ import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, ty
 import { itemsOnList, type TripItemRow } from '../items'
 import { originalPlan } from '../marks'
 import { mutation } from '../runner'
-import { refreshReceiptStock } from '../stock'
+import { refreshReceiptStock, rowFor } from '../stock'
 
 const { trip, payPeriodStart, paymentCard, productAlias, receipt, receiptLine } = schema
 
@@ -53,7 +53,7 @@ function keepPeriod(change: Change, period: string) {
 function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   if (line.isMatchChosen) return
   const items = row.tripId ? itemsOnList(change.db, change.householdId, row.tripId) : []
-  const match = suggestMatch(line, row.storeId, items)
+  const match = rowFor(change.db, line, row)
   const before = items.find((i) => i.id === line.tripItemId)
   // "Chicken thighs" corrected to "Boneless thighs" is still the same purchase. "Chicken broth" is not.
   const item = items.find((i) => i.id === match?.id) ?? (before && isSameKind(line.name, before.name) && isSameShelf(line.name, before.name) ? before : null)

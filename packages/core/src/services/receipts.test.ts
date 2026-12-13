@@ -25,6 +25,18 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
   })
 
+  it('counts the same food bought on two days twice', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    for (const boughtOn of ['2026-12-12', '2026-12-13']) {
+      steps.tick(home, home.addItem(tripId, 'Beef'))
+      home.confirm(home.addReceipt({ tripId, boughtOn, lines: [{ name: 'Beef', cents: 1000 }] }))
+      home.setNow(home.now + DAY)
+    }
+    expect(home.pantry()).toEqual({ Beef: 2 })
+    expect(home.shopping(tripId).checks).toEqual([])
+  })
+
   it.each([
     ['cooked, then synced', ['cook', 'tick']],
     ['synced, then cooked', ['tick', 'cook']],

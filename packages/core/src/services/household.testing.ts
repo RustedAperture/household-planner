@@ -41,6 +41,10 @@ export function testHousehold() {
     setNow(time: number) { now = time },
     shopping: (tripId: string, actor = alex) => read(db, actor, 'shopping', { tripId }, now),
     pantry: () => Object.fromEntries(read(db, alex, 'pantry', {}, now).items.map((i) => [i.name, i.trackBy === 'dinners' ? i.dinnersLeft : i.level])),
+    /** "Update list", with everything it offers. */
+    remake(tripId: string) {
+      run(alex, 'remakeList', { tripId, keys: read(db, alex, 'listChanges', { tripId }, now).keys })
+    },
     addTrip(shopOn = '2026-12-12') {
       const tripId = randomUUID()
       run(alex, 'createTrip', { tripId, shopOn, firstDinner: '2026-12-13', lastDinner: '2026-12-26' })

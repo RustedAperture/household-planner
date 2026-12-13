@@ -16,7 +16,7 @@ const plan = (home: Home, dinnerId: string, ...days: string[]) => days.map((day)
 const amounts = (home: Home, tripId: string) => Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.amount]))
 const stock = (home: Home, name: string, dinnersLeft: number) => home.run(home.alex, 'addPantryItem', { name, trackBy: 'dinners', dinnersLeft })
 const remade = (home: Home, tripId: string) => {
-  home.run(home.alex, 'remakeList', { tripId })
+  home.remake(tripId)
   return amounts(home, tripId)
 }
 const makeBatch = (home: Home, sauceId: string) => {
