@@ -176,13 +176,13 @@ export function refreshItemStock(change: Change, itemId: string) {
 
   const marks = liveMarks(db, householdId, item.tripId).get(itemId) ?? []
   const isPurchased = statusOf(marks) === 'purchased'
-  if (isPurchased) linkLines(change, item)
+  const tickedAt = Math.min(...marks.filter((m) => m.kind === 'purchased').map((m) => m.at))
+  if (isPurchased) linkLines(change, item, tickedAt)
 
   const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
   if (!isBought || item.department === 'Household') return setPurchases(change, itemId, [])
 
-  const tickedAt = Math.min(...marks.filter((m) => m.kind === 'purchased').map((m) => m.at))
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
   const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
   const days = [...new Set(lines.map((l) => l.receipt.boughtOn))].sort()
@@ -218,11 +218,13 @@ function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
 }
 
 /** A tick can sync after the receipt. Then its lines are matched now, the way they would have been before, so the food counts once. */
-function linkLines(change: Change, item: Row<'tripItem'>) {
+function linkLines(change: Change, item: Row<'tripItem'>, tickedAt: number) {
   const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => line.tripItemId !== item.id && !line.isMatchChosen)
   if (open.length === 0) return
   const items = itemsOnList(change.db, change.householdId, item.tripId)
-  const lines = open.filter(({ line, receipt: from }) => suggestMatch(line, from.storeId, items)?.id === item.id)
+  // A tick from after the confirm is a new purchase, so "Chicken" may not take over the "Chicken broth" from an earlier day.
+  const isFromThen = ({ line, receipt: from }: (typeof open)[number]) => tickedAt <= from.confirmedAt! || (!line.tripItemId && line.foodKey === item.foodKey)
+  const lines = open.filter((l) => isFromThen(l) && suggestMatch(l.line, l.receipt.storeId, items)?.id === item.id)
   for (const { line } of lines) {
     change.update('receiptLine', line.id, { tripItemId: item.id })
     if (line.tripItemId) refreshItemStock(change, line.tripItemId)

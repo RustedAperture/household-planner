@@ -210,6 +210,7 @@ export const shoppingMutations = {
         ...(patch.quotedCents !== undefined && patch.quotedCents !== item.quotedCents && { priceSource: patch.priceSource ?? '' }),
       })
       refreshItemStock(change, itemId)
+      if (patch.name !== undefined) relabelLines(change, item.tripId)
     },
   }),
 
@@ -227,6 +228,7 @@ export const shoppingMutations = {
         ...(input.storeId && { storeId: input.storeId }),
       })
       refreshItemStock(change, input.itemId)
+      relabelLines(change, item.tripId)
     },
   }),
 

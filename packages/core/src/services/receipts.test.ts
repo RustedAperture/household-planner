@@ -154,6 +154,15 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual(pantry)
   })
 
+  it('does not give an earlier day’s line to an item that only sounds like it', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip('2026-12-01')
+    home.confirm(home.addReceipt({ tripId, boughtOn: '2026-12-01', lines: [{ name: 'Chicken salad', cents: 600 }] }))
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Chicken'), seen: [] })
+    expect(home.pantry()).toEqual({ 'Chicken salad': 1, Chicken: 1 })
+  })
+
   it('dates each purchase of one item by its own day', () => {
     const home = testHousehold()
     const tripId = home.addTrip('2026-12-01')
@@ -266,6 +275,17 @@ describe('confirming a receipt', () => {
       else home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Olive oil', amount: 3, unit: 'L', cents: 4000 }] }))
     }
     expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)).toEqual(['stock-up'])
+  })
+
+  it('shows a swap that is written down after the receipt as a substitution', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Bread', { quotedCents: 300 })
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Bagels', cents: 400 }] }))
+    home.run(home.alex, 'swapItem', { itemId, name: 'Bagels' })
+    expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)).toEqual(['substitution'])
   })
 
   it('compares with the plan from before shopping, not with a later edit', () => {
