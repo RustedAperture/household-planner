@@ -38,7 +38,7 @@ export async function savePhoto(db: Database, dataDir: string, actor: Actor, id:
 
   await mkdir(path.join(dataDir, 'photos'), { recursive: true })
   await Promise.all([save(fileOf(dataDir, id, 'full'), full.data), save(fileOf(dataDir, id, 'small'), small)])
-  db.insert(schema.photo).values({ householdId: actor.householdId, id, kind, bytes: full.data.length, width: full.info.width, height: full.info.height, createdBy: actor.userId, createdAt: Date.now() }).run()
+  db.insert(schema.photo).values({ householdId: actor.householdId, id, kind, bytes: full.data.length, width: full.info.width, height: full.info.height, createdBy: actor.userId, createdAt: Date.now() }).onConflictDoNothing().run()
   return id
 }
 

@@ -156,7 +156,8 @@ function boughtAt(db: Reader, householdId: string, ticks: readonly number[], rec
   if (receipts.length === 0) return Math.min(...ticks)
   const guesses = receipts.map((r) => {
     const midday = noon(db, householdId, r.boughtOn)
-    const thatDay = ticks.filter((at) => Math.abs(at - midday) <= 12 * 3_600_000 && at <= r.confirmedAt!)
+    const isThatDay = (at: number) => at >= midday - 12 * 3_600_000 && at < midday + 12 * 3_600_000
+    const thatDay = ticks.filter((at) => isThatDay(at) && at <= r.confirmedAt!)
     return thatDay.length > 0 ? Math.min(...thatDay) : Math.min(midday, r.confirmedAt!)
   })
   return Math.min(...guesses)

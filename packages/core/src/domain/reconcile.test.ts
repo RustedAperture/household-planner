@@ -112,6 +112,8 @@ describe('matching lines to the list', () => {
     { id: 'sour', name: 'Sour cream', amount: 1, unit: '', storeId: 'a' },
     { id: 'legs', name: 'Chicken legs', amount: 1, unit: 'pack', storeId: 'b' },
     { id: 'oil', name: 'Olive oil', amount: 500, unit: 'mL', storeId: 'a' },
+    { id: 'turkey', name: 'Turkey', amount: 1, unit: '', storeId: 'b' },
+    { id: 'peas', name: 'Peas', amount: 1, unit: '', storeId: 'b' },
   ]
   const bought = (name: string, amount: number | null = null, unit = '') => ({ name, count: 1, amount, unit })
 
@@ -121,6 +123,9 @@ describe('matching lines to the list', () => {
     ['Cream', null],
     ['35% whipping cream', null],
     ['Navel oranges', null],
+    ['Ground turkey', 'turkey'],
+    ['Turkey gravy sauce', null],
+    ['Frozen peas', 'peas'],
   ])('%s', (name, id) => {
     expect(suggestMatch(bought(name), 'b', items)?.id ?? null).toBe(id)
   })

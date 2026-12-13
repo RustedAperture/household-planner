@@ -142,13 +142,15 @@ describe('what a receipt adds to the pantry', () => {
   })
 
   it.each([
-    ['still the same food', 'Boneless skinless thighs', { 'Chicken thighs': 1 }],
-    ['another food', 'Chicken broth', { 'Chicken thighs': 1, 'Chicken broth': 1 }],
-  ])('after a matched line is renamed to %s, counts what was bought', (_, name, pantry) => {
+    ['the same food', 'Chicken thighs', 'Boneless skinless thighs', { 'Chicken thighs': 1 }],
+    ['a cut of the same food', 'Chicken', 'Chicken thighs', { Chicken: 1 }],
+    ['another food', 'Chicken thighs', 'Chicken broth', { 'Chicken thighs': 1, 'Chicken broth': 1 }],
+    ['another food that starts the same', 'Chicken', 'Chicken broth', { Chicken: 1, 'Chicken broth': 1 }],
+  ])('after a matched line is renamed to %s, counts what was bought', (_, listed, name, pantry) => {
     const home = testHousehold()
     const tripId = home.addTrip()
-    home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Chicken thighs'), seen: [] })
-    const receiptId = home.addReceipt({ tripId, lines: [{ name: 'Chicken thighs', cents: 1000 }] })
+    home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, listed), seen: [] })
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: listed, cents: 1000 }] })
     home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[0]!.id, name })
     home.confirm(receiptId)
     expect(home.pantry()).toEqual(pantry)

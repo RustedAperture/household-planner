@@ -1,5 +1,5 @@
 import { isCountable } from './amounts'
-import { foodKey, foodWords } from './food'
+import { foodKey, foodWords, isSameShelf } from './food'
 import { allocate, splitEqually, type Cents } from './money'
 import { shiftPeriod, type PeriodKey } from './periods'
 
@@ -62,7 +62,7 @@ export function suggestMatch(line: BoughtLine, storeId: string, items: readonly 
   return atStore(
     items.filter((i) => {
       const other = foodWords(i.name)
-      return contains(words, other) || contains(other, words)
+      return (contains(words, other) || contains(other, words)) && isSameShelf(line.name, i.name)
     }),
   )
 }

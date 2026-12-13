@@ -7,6 +7,15 @@ const openList = async (page: Page, tripId: string) => {
   await expect(page.getByRole('heading', { name: 'Saturday, December 12' })).toBeVisible()
 }
 
+const changesWaiting = (page: Page) =>
+  page.evaluate(() => new Promise<number>((resolve) => {
+    const open = indexedDB.open('planner')
+    open.onsuccess = () => {
+      const count = open.result.transaction('changes').objectStore('changes').count()
+      count.onsuccess = () => resolve(count.result)
+    }
+  }))
+
 test('one phone sees the other phone’s changes without reloading', async ({ app, browser }) => {
   const tripId = app.addTrip(['Milk', 'Bread'])
   const alex = await app.phone(browser, 'alex')
@@ -179,7 +188,7 @@ test('a power cut on the server loses nothing the phone was told is saved', asyn
   await openList(page, tripId)
   await box(page, 'Milk').click()
   await expect(box(page, 'Milk')).toBeChecked()
-  await expect(page.getByRole('img', { name: 'Waiting to sync' })).toBeHidden()
+  await expect.poll(() => changesWaiting(page)).toBe(0)
   await app.halt()
   await box(page, 'Bread').click()
   await expect(page.getByText('No signal, 1 change waiting')).toBeVisible()
@@ -319,6 +328,32 @@ test('a removed phone stays empty when an answer was still on its way', async ({
       count.onsuccess = () => resolve(count.result)
     }
   }))).toBe(0)
+})
+
+test('a row does not move under a finger when the other phone puts back what I just ticked', async ({ app, browser }) => {
+  // Long enough that the avatar of a ticked row needs a second line.
+  const long = 'Sourdough sandwich bread with seeds'
+  const tripId = app.addTrip([long, 'Milk'])
+  for (const item of app.list(tripId)) app.run('updateItem', { itemId: item.id, department: 'Dairy' })
+  const alex = await app.phone(browser, 'alex')
+  const sam = await app.phone(browser, 'sam')
+  await openList(alex.page, tripId)
+  await openList(sam.page, tripId)
+  const top = async () => Math.round((await box(alex.page, 'Milk').boundingBox())!.y)
+  const unticked = await top()
+  await box(alex.page, long).click()
+  await expect(box(alex.page, long)).toBeChecked()
+  await expect(box(sam.page, long)).toBeChecked()
+  await box(alex.page, 'Milk').hover()
+  await alex.page.mouse.down()
+  const held = await top()
+  expect(held).toBeGreaterThan(unticked)
+  await box(sam.page, long).click()
+  await expect.poll(() => app.list(tripId).flatMap((i) => i.marks).length).toBe(0)
+  await alex.page.waitForTimeout(2_000)
+  expect(await top()).toBe(held)
+  await alex.page.mouse.up()
+  await expect(box(alex.page, long)).not.toBeChecked()
 })
 
 test('a row does not move under a finger when the other phone changes its department', async ({ app, browser }) => {

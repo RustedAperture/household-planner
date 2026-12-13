@@ -47,14 +47,14 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
 function List({ store, state, view, openItemId }: { store: ShoppingStore; state: ShoppingState; view: ShoppingSnapshot; openItemId?: string }) {
   const myNew = useMemo(() => new Set(view.items.filter((i) => i.addedBy === view.me.userId).map((i) => i.id)), [view])
   const { touchedAt, onTouch } = useTouch()
-  const { items, onAct } = useSteadyRows(view.items, myNew, touchedAt)
+  const { items, showMine } = useSteadyRows(store, view.items, myNew, touchedAt)
   const isOnline = state.connection === 'online'
   // These sit above the rows, so they also wait for a quiet moment before they push the rows up or down.
   const connection = useSteady(state.connection, touchedAt)
   const refused = useSteady(state.refused, touchedAt)
   const checks = useSteady(useMemo(() => (isOnline && view.trip.doneAt === null ? checksFor(view) : []), [view, isOnline]), touchedAt)
   const [pickedStore, setPickedStore] = useState<string>()
-  const waiting = useMemo(() => new Set(state.waiting.flatMap((c) => ('itemId' in c.input ? [c.input.itemId] : 'hint' in c && c.hint ? [c.hint.itemId] : []))), [state.waiting])
+  const waiting = useSteady(useMemo(() => new Set(state.waiting.flatMap((c) => ('itemId' in c.input ? [c.input.itemId] : 'hint' in c && c.hint ? [c.hint.itemId] : []))), [state.waiting]), touchedAt)
 
   const stores = [...view.stores.filter((s) => items.some((i) => i.storeId === s.id)), ...(items.some((i) => !i.storeId) ? [{ id: ANY_STORE, name: 'Any store' }] : [])]
   const at = stores.find((s) => s.id === pickedStore) ?? stores[0]
@@ -62,10 +62,9 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const opened = openItemId ? view.items.find((i) => i.id === openItemId) : undefined
 
   const act = async (item: ListItem, kind: 'tick' | 'skip' | 'clear') => {
-    onAct(item.id)
-    const id = await store[kind](item)
+    const id = await showMine(item.id, () => store[kind](item))
     const text = { tick: `${item.name} in cart`, skip: `${item.name} skipped`, clear: `${item.name} back on the list` }[kind]
-    toast(text, { label: 'Undo', run: () => void store.undo(id, item) })
+    toast(text, { label: 'Undo', run: () => void showMine(item.id, () => store.undo(id, item)) })
   }
   const closeItem = () => (history.state?.plannerDepth ? history.back() : go(`/trip?id=${view.trip.id}`, { isReplacing: true }))
 
@@ -143,16 +142,26 @@ function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
 }
 
 /** Anything from the other phone waits for a quiet moment, because even a longer name can push rows down. What I do shows at once. */
-function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>) {
+function useSteadyRows(store: ShoppingStore, items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>) {
   const shown = useSteady(items, touchedAt)
-  const actedOn = useRef(new Set<string>())
-  useEffect(() => actedOn.current.clear(), [shown])
+  const acted = useRef({ since: shown, marks: new Map<string, ListItem['marks'] | 'live'>() })
+  if (acted.current.since !== shown) acted.current = { since: shown, marks: new Map() }
   const live = new Map(items.map((i) => [i.id, i]))
   const known = new Set(shown.map((i) => i.id))
-  const inPlace = (i: ListItem) => (actedOn.current.has(i.id) ? { ...i, marks: live.get(i.id)?.marks ?? i.marks } : i)
+  const inPlace = (i: ListItem) => {
+    const marks = acted.current.marks.get(i.id)
+    return marks ? { ...i, marks: marks === 'live' ? (live.get(i.id)?.marks ?? i.marks) : marks } : i
+  }
   return {
     items: [...shown.map(inPlace), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))],
-    onAct: (itemId: string) => void actedOn.current.add(itemId),
+    /** Shows a row as my change left it. What the other phone does to that row afterwards waits like the rest. */
+    showMine: async <T,>(itemId: string, save: () => Promise<T>): Promise<T> => {
+      acted.current.marks.set(itemId, 'live')
+      const result = await save()
+      const marks = store.getState().view?.items.find((i) => i.id === itemId)?.marks
+      if (marks) acted.current.marks.set(itemId, marks)
+      return result
+    },
   }
 }
 

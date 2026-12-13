@@ -34,7 +34,7 @@ export const isSameFood = (a: string, b: string): boolean => foodKey(a) === food
 
 const DEPARTMENT_WORDS: readonly [Department, readonly string[]][] = [
   ['Frozen', ['frozen', 'ice cream', 'fry', 'waffle', 'pizza']],
-  ['Pantry', ['canned', 'stock', 'broth', 'sauce', 'oil', 'vinegar', 'pasta', 'spaghetti', 'fettuccine', 'pappardelle', 'penne', 'rice', 'flour', 'sugar', 'honey', 'syrup', 'spice', 'bean', 'chickpea', 'lentil', 'noodle', 'oat', 'panko', 'chip', 'cracker', 'chocolate', 'peanut butter', 'wine', 'salt', 'powder', 'nori', 'mustard', 'mayonnaise', 'ketchup']],
+  ['Pantry', ['canned', 'stock', 'broth', 'soup', 'sauce', 'juice', 'oil', 'vinegar', 'pasta', 'spaghetti', 'fettuccine', 'pappardelle', 'penne', 'rice', 'flour', 'sugar', 'honey', 'syrup', 'spice', 'bean', 'chickpea', 'lentil', 'noodle', 'oat', 'panko', 'chip', 'cracker', 'chocolate', 'peanut butter', 'wine', 'salt', 'powder', 'nori', 'mustard', 'mayonnaise', 'ketchup']],
   ['Household', ['soap', 'detergent', 'paper towel', 'toilet paper', 'foil', 'battery', 'garbage bag', 'litter', 'cat food', 'sponge']],
   ['Deli', ['ham', 'salami', 'prosciutto', 'parmigiano reggiano', 'hummus', 'ravioli', 'tofu']],
   ['Dairy', ['milk', 'cream', 'yogurt', 'butter', 'cheese', 'cheddar', 'parmesan', 'mozzarella', 'ricotta', 'egg', 'feta']],
@@ -49,6 +49,12 @@ const hasPhrase = (words: string[], phrase: string) => ` ${words.join(' ')} `.in
 export function guessDepartment(name: string): Department {
   const words = foodWords(name)
   return DEPARTMENT_WORDS.find(([, phrases]) => phrases.some((p) => hasPhrase(words, p)))?.[0] ?? 'Other'
+}
+
+/** "Chicken broth" has the word chicken in it but is not chicken. "Frozen" only says how a food is kept. */
+export function isSameShelf(a: string, b: string): boolean {
+  const [first, second] = [a, b].map((name) => guessDepartment(name.replace(/\bfrozen\b/gi, '')))
+  return first === second || first === 'Other' || second === 'Other'
 }
 
 export function placeFor(department: Department): Place {
