@@ -1,0 +1,40 @@
+name: household-planner
+
+x-planner: &planner
+  image: household-planner
+  init: true
+  restart: unless-stopped
+  volumes:
+    - data:/data
+    # A normal folder, so the NAS can copy backups somewhere else.
+    - ${BACKUP_FOLDER:-./backups}:/backups
+  environment:
+    APP_URL: ${APP_URL:?Copy .env.example to .env and fill it in.}
+    AUTH_SECRET: ${AUTH_SECRET:?Copy .env.example to .env and fill it in.}
+    CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+    AGENT_FILE_HOSTS: ${AGENT_FILE_HOSTS:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+
+services:
+  app:
+    <<: *planner
+    build: .
+    ports:
+      # Only this machine can reach it. The tunnel brings in everyone else, over https.
+      - 127.0.0.1:${PORT:-3000}:3000
+
+  backup:
+    <<: *planner
+    command: sh -c 'while :; do planner backup; sleep 86400; done'
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  data:
