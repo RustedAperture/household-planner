@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { daysBetween, foodKey, formatMoney, normalUnit, isWordShared, suggestKind, suggestMatch } from '../../domain'
+import { daysBetween, foodKey, formatMoney, normalUnit, isSameKind, suggestKind, suggestMatch } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
@@ -55,8 +55,8 @@ function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   const items = row.tripId ? itemsOnList(change.db, change.householdId, row.tripId) : []
   const match = suggestMatch(line, row.storeId, items)
   const before = items.find((i) => i.id === line.tripItemId)
-  // "Chicken thighs" corrected to "Boneless thighs" is still the same purchase. "Chickpeas" is not.
-  const item = items.find((i) => i.id === match?.id) ?? (before && isWordShared(line.name, before.name) ? before : null)
+  // "Chicken thighs" corrected to "Boneless thighs" is still the same purchase. "Chicken broth" is not.
+  const item = items.find((i) => i.id === match?.id) ?? (before && isSameKind(line.name, before.name) ? before : null)
   change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(line, item, item && originalPlan(change.db, change.householdId, item.tripId)) })
 }
 

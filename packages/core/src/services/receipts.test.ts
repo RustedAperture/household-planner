@@ -143,7 +143,7 @@ describe('what a receipt adds to the pantry', () => {
 
   it.each([
     ['still the same food', 'Boneless skinless thighs', { 'Chicken thighs': 1 }],
-    ['another food', 'Chickpeas', { 'Chicken thighs': 1, Chickpeas: 1 }],
+    ['another food', 'Chicken broth', { 'Chicken thighs': 1, 'Chicken broth': 1 }],
   ])('after a matched line is renamed to %s, counts what was bought', (_, name, pantry) => {
     const home = testHousehold()
     const tripId = home.addTrip()

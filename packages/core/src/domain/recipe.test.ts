@@ -67,7 +67,7 @@ describe('linking typed steps', () => {
     ['Whisk 2 eggs, then rest 2 minutes.', 'Whisk {i:egg} eggs, then rest 2 minutes.'],
     ['Bake at 300 degrees in a 30 cm pan.', 'Bake at 300 degrees in a 30 cm pan.'],
     ['Simmer 30 minutes with 150 g butter.', 'Simmer 30 minutes with 150 g butter.'],
-    ...['Cook 2 minutes. Eggs should be set.', 'Cook 2 minutes, eggs last.', 'After a 2-minute rest, add the eggs.', 'Fry 2–3 minutes, add eggs.', 'Fry 1 to 2 min with eggs.', 'Cut 2-inch pieces, add eggs.', 'Braise 2 hrs, eggs last.', 'Heat to 2° with eggs.', 'Cook 2:00, eggs last.', 'Boil 2‑minute eggs.', 'Cut into 2" pieces, add eggs.', 'Cook for 2 (or 3) minutes with eggs.', 'Cook for 1 (or 2) minutes, eggs last.'].map((text) => [text, text]),
+    ...['Cook 2 minutes. Eggs should be set.', 'Cook 2 minutes, eggs last.', 'After a 2-minute rest, add the eggs.', 'Fry 2–3 minutes, add eggs.', 'Fry 1 to 2 min with eggs.', 'Cut 2-inch pieces, add eggs.', 'Braise 2 hrs, eggs last.', 'Heat to 2° with eggs.', 'Cook 2:00, eggs last.', 'Boil 2‑minute eggs.', 'Cut into 2" pieces, add eggs.', 'Cook for 2 (or 3) minutes with eggs.', 'Cook for 1 (or 2) minutes, eggs last.', 'Boil (2 to 3) minutes with eggs.', 'Boil 2m, eggs last.'].map((text) => [text, text]),
     ['Heat ½ tbsp. olive oil, then 2 eggs.', 'Heat {i:oil}. olive oil, then {i:egg} eggs.'],
   ])('%s', (typed, linked) => {
     expect(linkStep(typed, pasta.ingredients)).toBe(linked)
