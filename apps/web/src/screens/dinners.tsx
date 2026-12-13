@@ -3,7 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { foodKey, longDate, shortDate } from '@planner/core/domain'
 import { ArrowLeftRight, Plus, Star, Store, X } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
@@ -28,14 +28,17 @@ const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
   'Our own': (d) => d.isOwn && d.type !== 'Easy',
 }
 
-export function Finder({ dinners, onPick, action, isOneColumn }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean }) {
+export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean; beside?: ReactNode }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
   const words = foodKey(search).split(' ').filter(Boolean)
   const shown = dinners.filter((d) => isIn[filter](d) && words.every((w) => foodKey(`${d.name} ${d.source}`).includes(w)))
   return (
     <>
-      <SearchField label="Search dinners" value={search} onChange={setSearch} />
+      <div className="flex gap-2.5">
+        <div className="min-w-0 flex-1"><SearchField label="Search dinners" value={search} onChange={setSearch} /></div>
+        {beside}
+      </div>
       <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
       {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'wide:columns-2 wide:gap-8')}>
         {shown.map((d) => (
@@ -79,8 +82,7 @@ export function Food() {
       <div className={cn(PAGE, 'flex px-5 pb-3.5')}><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
       {at === 'Sauces' ? <Body className="gap-3.5"><SauceList /></Body> : at !== 'Dinners' ? <Body className="gap-3.5"><UsualList key={at} area={at} /></Body> : data ? (
         <Body className="gap-3.5">
-          <Button look="outline" icon={Plus} href="/dinners/new">New dinner</Button>
-          <Finder dinners={data} />
+          <Finder dinners={data} beside={<Button look="outline" icon={Plus} href="/dinners/new" aria-label="New dinner">New</Button>} />
         </Body>
       ) : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />
