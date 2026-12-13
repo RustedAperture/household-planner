@@ -56,6 +56,8 @@ export const undoMutations = {
       const touched = new Set<string>()
       for (const c of changes) {
         const entity = c.entity as Entity
+        // A purchase can bring back a deleted trip. Others may be using it by now, so it stays.
+        if (entity === 'trip') continue
         if (c.field === '*') {
           // Taking back a new item that someone else has since ticked or edited would lose their change.
           const later = db.select().from(changeLog).where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, c.entity), eq(changeLog.entityId, c.entityId))).orderBy(desc(changeLog.seq)).all().find((l) => l.userId !== actor.userId)

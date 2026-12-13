@@ -20,7 +20,10 @@ async function save(file: string, data: Buffer) {
 /** Photos are drawn again as plain JPEGs. That removes the place and device a phone adds, and anything hidden in the file. */
 export async function savePhoto(db: Database, dataDir: string, actor: Actor, id: string, kind: 'receipt' | 'dinner', data: Buffer): Promise<string> {
   if (!isUuid(id)) throw new RuleError('bad-id', 'A photo needs a unique id.')
-  if (find(db, actor.householdId, id)) return id
+  // The file is named by this id alone, so one household must not be able to write over another's.
+  const same = db.select({ householdId: schema.photo.householdId }).from(schema.photo).where(eq(schema.photo.id, id)).get()
+  if (same && same.householdId !== actor.householdId) throw new RuleError('bad-id', 'A photo needs a unique id.')
+  if (same) return id
   if (data.length > MAX_PHOTO_BYTES) throw new RuleError('too-big', 'That photo is over 20 MB.')
 
   const read = () => sharp(data, { limitInputPixels: 80_000_000 }).rotate()
@@ -37,7 +40,10 @@ export async function savePhoto(db: Database, dataDir: string, actor: Actor, id:
   return id
 }
 
-export async function openPhoto(db: Database, dataDir: string, actor: Actor, id: string, size: 'full' | 'small'): Promise<Buffer> {
-  if (!isUuid(id) || !find(db, actor.householdId, id)) throw new RuleError('not-found', 'That photo is no longer here.')
-  return readFile(fileOf(dataDir, id, size))
+export const isPhotoSaved = (db: Database, actor: Actor, id: string) => find(db, actor.householdId, id) !== undefined
+
+export async function openPhoto(db: Database, dataDir: string, actor: Actor, id: string, size: 'full' | 'small') {
+  const photo = isUuid(id) ? find(db, actor.householdId, id) : undefined
+  if (!photo) throw new RuleError('not-found', 'That photo is no longer here.')
+  return { kind: photo.kind, data: await readFile(fileOf(dataDir, id, size)) }
 }

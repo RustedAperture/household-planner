@@ -51,15 +51,23 @@ export function shoppingStart(db: Reader, householdId: string, tripId: string): 
   const isRecent = (i: { createdAt: number }) => i.createdAt >= first - TYPED_JUST_BEFORE
   // A list written right before the shop is the plan itself, not a set of extras.
   if (items.every(isRecent)) return first
-  const typed = items.filter((i) => !i.isFromPlan && i.removedAt === null && i.createdAt <= first && isRecent(i))
+  // One removed later was still there when shopping started, so it keeps its place in the history.
+  const typed = items.filter((i) => !i.isFromPlan && (i.removedAt === null || i.removedAt >= first) && i.createdAt <= first && isRecent(i))
   return Math.min(first, ...typed.map((i) => i.createdAt))
+}
+
+/** Someone may delete a trip while another phone is shopping with no signal. A purchase brings the trip back. */
+export function keepTrip(change: Change, tripId: string) {
+  if (change.need('trip', tripId).removedAt !== null && !change.actor.agentId) change.update('trip', tripId, { removedAt: null })
 }
 
 export function changeMarks(change: Change, name: 'tickItem' | 'clearItem' | 'skipItem', itemId: string, seen: readonly string[]) {
   const { db, householdId, actor, mutationId, at } = change
   const item = change.need('tripItem', itemId)
   const target = item.mergedInto ?? itemId
-  for (const mark of liveMarks(db, householdId, item.tripId).get(target) ?? []) {
+  if (name !== 'clearItem') keepTrip(change, item.tripId)
+  // Marks that are already gone count too: if both people put an item back, one undo must not bring it back.
+  for (const mark of allMarks(db, householdId, item.tripId).marks.filter((m) => (m.mergedInto ?? m.tripItemId) === target)) {
     if (!isCleared(name, mark, seen)) continue
     db.insert(markRemoval).values({ householdId, markId: mark.id, mutationId, userId: actor.userId, isReplaced: name !== 'clearItem', at }).run()
   }

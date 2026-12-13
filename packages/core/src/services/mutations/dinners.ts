@@ -20,7 +20,7 @@ import { recipeOn } from '../dinners'
 import { amount, day, id, name, note, servings, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
-import { findByFood, pantryItemFor, pantryItems, setMovement } from '../stock'
+import { cookMovement, pantryItemFor, pantryItems, setMovement, takeCooked } from '../stock'
 import { openTripsFor, peopleOf, remakeList } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
@@ -91,8 +91,6 @@ function setDay(change: Change, on: string, dinnerId: string | null, count: numb
   change.insert('plannedDinner', { id: plannedId, day: on, dinnerId, servings: count })
   return { plannedId }
 }
-
-const cookMovement = (plannedId: string, itemId: string) => `cook:${plannedId}:${itemId}`
 
 export const dinnerMutations = {
   addDinner: mutation({
@@ -307,12 +305,7 @@ export const dinnerMutations = {
       const dinner = change.need('dinner', planned.dinnerId)
       const { servings: count, ...recipe } = recipeOn(planned, dinner)
       change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: count, recipe } })
-
-      const pantry = pantryItems(change.db, change.householdId)
-      const foods = dinner.type === 'Easy' ? [foodOfEasy(change, dinner.preferredItemId, dinner.name)] : recipe.ingredients.map((i) => foodKey(i.food))
-      for (const item of new Set(foods.flatMap((f) => findByFood(pantry, f) ?? []))) {
-        if (item.trackBy === 'dinners' && item.dinnersLeft) setMovement(change, cookMovement(plannedId, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: change.now })
-      }
+      takeCooked(change, change.need('plannedDinner', plannedId), pantryItems(change.db, change.householdId))
     },
   }),
 
@@ -369,6 +362,3 @@ function upcoming(change: Change, dinnerId: string) {
     .all()
     .filter((p) => p.day >= today(change.db, change.householdId, change.now))
 }
-
-const foodOfEasy = (change: Change, preferredItemId: string | null, dinnerName: string) =>
-  (preferredItemId && change.find('preferredItem', preferredItemId)?.foodKey) || foodKey(dinnerName)

@@ -7,9 +7,10 @@ import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
 import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
+import { itemsBefore, shoppingStart } from '../marks'
 import { mutation } from '../runner'
 import { refreshReceiptStock } from '../stock'
-import { tripItems } from '../trips'
+import { tripItems, type TripItemRow } from '../trips'
 
 const { trip, payPeriodStart, paymentCard, productAlias } = schema
 
@@ -54,7 +55,16 @@ function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   const items = row.tripId ? tripItems(change.db, change.householdId, row.tripId).filter((i) => i.removedAt === null) : []
   const match = suggestMatch(line, row.storeId, items)
   const item = items.find((i) => i.id === match?.id) ?? null
-  change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: item?.swappedFrom ? 'substitution' : suggestKind(line, item) })
+  change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(change, line, item) })
+}
+
+/** Compared with the original plan, so changing the list in the shop does not hide a swap or a stock-up. */
+function kindOf(change: Change, line: LineRow, item: TripItemRow | null): LineRow['kind'] {
+  if (!item) return 'unplanned'
+  const start = shoppingStart(change.db, change.householdId, item.tripId)
+  const planned = start === null ? undefined : itemsBefore(change.db, change.householdId, item.tripId, start).find((i) => i.id === item.id)
+  const isSwapped = item.swappedFrom !== null && planned?.foodKey !== item.foodKey
+  return isSwapped ? 'substitution' : suggestKind(line, planned ?? item)
 }
 
 function checkReceipt(change: Change, row: ReceiptRow) {
@@ -182,6 +192,8 @@ export const receiptMutations = {
           matchLine(change, { ...line, isMatchChosen: false }, change.need('receipt', receiptId))
         }
       }
+      // A new photo or note does not change what someone is about to confirm. These do.
+      if (patch.categoryId || patch.period || patch.cardId !== undefined || patch.tripId !== undefined) bump(change, row)
       if (row.status === 'confirmed') keepPeriod(change, change.need('receipt', receiptId).period)
       refreshReceiptStock(change, receiptId, touched)
     },
@@ -212,7 +224,7 @@ export const receiptMutations = {
           tripItemId,
           isMatchChosen: true,
           extraCount: null,
-          kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? suggestKind(line, item) : item ? 'substitution' : 'unplanned'),
+          kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? kindOf(change, line, item) : item ? 'substitution' : 'unplanned'),
         }),
       })
       bump(change, row)

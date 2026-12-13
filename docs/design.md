@@ -38,7 +38,7 @@ An `id` sent again with different input is refused, so a reused id cannot hide a
 - `GET /api/live` is a server-sent event stream carrying the household `rev`. A device that sees a newer `rev` fetches its open screens again. On reconnect or wake it compares `rev`, so nothing is missed.
 - Only the shopping list is saved on the phone. IndexedDB holds the last server snapshot and the waiting changes, keyed by person and household.
 - What the screen shows is always `waiting changes applied to snapshot`. The apply function is in `core/domain` and has the same rules as the server.
-- `POST /api/shopping/sync` takes the waiting changes in order and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing.
+- `POST /api/shopping/sync` takes the waiting changes in order and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing. If the trip was deleted meanwhile, the results come back without a snapshot, so no change waits for ever.
 - A snapshot carries `rev` and a database id. The phone never replaces a newer `rev` with an older one, unless the database id changed because a backup was restored.
 - A change the server refuses moves to a visible "couldn't be saved" list. It is never dropped silently.
 - Only one tab sends at a time (Web Locks). Sending twice is safe anyway because of the change `id`.
@@ -54,13 +54,13 @@ An `id` sent again with different input is refused, so a reused id cannot hide a
 | Untick, Put back | remove the marks it saw |
 | Skip | add a skip mark, remove the purchased marks it saw |
 
-A mark is live if its own change is not undone and nobody's removal of it stands. An item is purchased if any purchased mark is live, else skipped if any skip mark is live, else still to buy. So two ticks count once, Purchased beats an unseen Skip in either order, and undoing my tick never removes yours.
+A mark is live if its own change is not undone and nobody's removal of it stands. An item is purchased if any purchased mark is live, else skipped if any skip mark is live, else still to buy. So two ticks count once, Purchased beats an unseen Skip in either order, and undoing my tick never removes yours. If both people put an item back, both removals are kept, so one undo does not bring the tick back.
 
 **Other details: the latest change to reach the server wins.** They need a connection. `change_log` stores every field change with old value, new value, person and mutation. If someone replaces a value I set, I see who did it and can undo.
 
 **Undo** takes a mutation id, and only for my own change. Fields go back only if that change is still the last one to the field; the undo is itself a new dated change. Marks: if someone else has acted on the item since, only my own mark is removed and nothing is restored. Either way the answer says who changed it. Undoing twice does nothing more.
 
-**Nothing is hard-deleted.** List items are removed or merged with a marker. Marks follow a merge, and an item with a live purchased mark stays visible, so an offline tick on a removed row is never lost.
+**Nothing is hard-deleted.** List items are removed or merged with a marker. Marks follow a merge, and an item with a live purchased mark stays visible, so an offline tick on a removed row is never lost. A tick, skip or quick-add on a deleted trip brings the trip back.
 
 **Recipe text** carries the version it was edited from. A mismatch is refused with the other person's name, and the screen offers to overwrite.
 
@@ -78,7 +78,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 ## Pantry
 
 - An item is counted in dinners left, or is only in stock, low or out.
-- `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it.
+- `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it. Cooking is written down even when the pantry shows none left, and a purchase that arrives late checks for dinners already cooked since.
 - Each list item owns one "bought" movement. Its amount is the confirmed receipt's lines if there are any, else the dinners it covers if purchased, else zero. Receipt lines that match no list item own their own movement. Changing a match recomputes both.
 - Once a receipt from that store is confirmed, a ticked item that is not on it adds nothing until someone answers a Check entry.
 - Cooking adds one movement per counted ingredient, keyed by the planned dinner, so two taps count once and Undo removes exactly those.

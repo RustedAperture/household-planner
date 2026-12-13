@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { countOf, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
-const { pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+const { plannedDinner, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
 export type PantryRow = Row<'pantryItem'>
 type MovementRow = typeof pantryMovement.$inferInsert
@@ -78,6 +78,31 @@ export function setMovement(change: Change, id: string, movement: Omit<MovementR
   for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
 }
 
+export const cookMovement = (plannedId: string, itemId: string) => `cook:${plannedId}:${itemId}`
+
+/**
+ * Takes one dinner off each counted item a cooked dinner used. It is written down even when none is
+ * left, because a purchase made before it may still be waiting on someone's phone.
+ */
+export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[]) {
+  const dinner = change.need('dinner', planned.dinnerId!)
+  const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
+  const foods = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
+  for (const item of new Set(foods.flatMap((f) => findByFood(items, f) ?? []))) {
+    if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
+  }
+}
+
+/** A purchase that arrives late can be for a dinner that is already cooked. */
+function takeCookedSince(change: Change, pantryItemId: string, at: number) {
+  const { db, householdId } = change
+  const item = change.need('pantryItem', pantryItemId)
+  for (const planned of db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), gte(plannedDinner.cookedAt, at))).all()) {
+    const isTaken = db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.id, cookMovement(planned.id, item.id)))).get()
+    if (!isTaken) takeCooked(change, planned, [item])
+  }
+}
+
 function noon(db: Reader, householdId: string, day: string): number {
   const { timeZone } = householdOf(db, householdId)
   const guess = Date.parse(`${day}T12:00:00Z`)
@@ -146,12 +171,14 @@ export function refreshItemStock(change: Change, itemId: string) {
   const receipts = lines.map((l) => Math.min(noon(db, householdId, l.receipt.boughtOn), l.receipt.confirmedAt!))
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
   const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
+  const at = Math.min(...ticks, ...receipts)
   setMovement(change, `item:${itemId}`, {
     pantryItemId: target.id,
     kind: 'bought',
     amount: coversOf(item, lines.map((l) => l.line)),
-    at: Math.min(...ticks, ...receipts),
+    at,
   })
+  takeCookedSince(change, target.id, at)
 }
 
 /** How many dinners were really bought: twice the packs covers twice the dinners, unless someone typed a number. */
@@ -184,12 +211,14 @@ export function refreshLineStock(change: Change, lineId: string) {
   const department = found ? guessDepartment(found.line.name) : 'Other'
   if (!found || found.line.tripItemId || !category?.isFood || department === 'Household') return setMovement(change, `line:${lineId}`, null)
   const target = targetOf(change, `line:${lineId}`, found.line.name, department)
+  const at = Math.min(noon(db, householdId, found.receipt.boughtOn), found.receipt.confirmedAt!)
   setMovement(change, `line:${lineId}`, {
     pantryItemId: target.id,
     kind: 'bought',
     amount: found.line.covers ?? Math.max(1, Math.round(found.line.count)),
-    at: Math.min(noon(db, householdId, found.receipt.boughtOn), found.receipt.confirmedAt!),
+    at,
   })
+  takeCookedSince(change, target.id, at)
 }
 
 /** Everything one receipt can have changed: its lines, the items they match, and ticked items at its store. */

@@ -96,6 +96,7 @@ test('a missing photo is added from the phone, and only people in the household 
   await button(page, 'View receipt photo').click()
   const photo = page.getByAltText('Receipt from Corner Market')
   await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  expect((await page.request.get(`${app.url}/api/photos/${photoId}`)).headers()['cache-control']).toBe('no-store')
   expect((await request.get(`${app.url}/api/photos/${photoId}`)).status()).toBe(401)
 })
 

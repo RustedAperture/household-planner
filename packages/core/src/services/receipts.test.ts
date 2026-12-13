@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
 import { read, type MutationInputs } from '../index'
 import { DAY, NOON, testHousehold } from './household.testing'
@@ -40,6 +41,24 @@ describe('what a receipt adds to the pantry', () => {
       else home.run(home.sam, 'tickItem', { itemId: item!.id, seen: [] }, { at: NOON + 11 * DAY })
     }
     expect(home.pantry()).toEqual({ 'Chicken thighs': 2 })
+  })
+
+  it.each([
+    ['cooked, then synced', ['cook', 'tick']],
+    ['synced, then cooked', ['tick', 'cook']],
+  ])('leaves nothing when the only pack was used and shopping was %s', (_, order) => {
+    const home = testHousehold()
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Curry', [{ food: 'Chicken thighs', amount: 500, unit: 'g' }]) }).value
+    const tripId = home.addTrip()
+    const [item] = home.shopping(tripId).items
+    home.setNow(NOON + 12.5 * DAY)
+    for (const step of order) {
+      if (step === 'cook') home.run(home.alex, 'markCooked', { plannedId })
+      else home.run(home.sam, 'tickItem', { itemId: item!.id, seen: [] }, { at: NOON + 11 * DAY })
+    }
+    expect(home.pantry()).toEqual({})
+    home.run(home.alex, 'undoCooked', { plannedId })
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
   })
 
   it('takes a dinner out when it is cooked and puts it back when that is undone', () => {
@@ -97,6 +116,34 @@ describe('confirming a receipt', () => {
     home.confirm(second)
   })
 
+  it.each([
+    ['category', (home: Home) => {
+      const categoryId = randomUUID()
+      home.run(home.alex, 'addBudget', { categoryId, name: 'Treats', cents: 5000, fromPeriod: '2026-12-1' })
+      return { categoryId }
+    }],
+    ['trip', () => ({ tripId: null })],
+    ['pay period', () => ({ period: '2026-11-2' })],
+  ] as const)('is refused when its %s changed after it was opened', (_, patch) => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ tripId: home.addTrip(), lines: [{ name: 'Milk', cents: 500 }] })
+    const { version } = read(home.db, home.alex, 'receipt', { receiptId }, home.now)
+    home.run(home.sam, 'updateReceipt', { receiptId, ...patch(home) })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
+  it('compares with the plan from before shopping, not with a later edit', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk', { amount: 1, unit: 'L' })
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    const kindOf = (receiptId: string) => read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[0]!.kind
+    expect(kindOf(home.addReceipt({ tripId, lines: [{ name: 'Milk', amount: 3, unit: 'L', cents: 1500 }] }))).toBe('stock-up')
+    home.run(home.alex, 'updateItem', { itemId: milk, amount: 3 })
+    expect(kindOf(home.addReceipt({ tripId, boughtOn: '2026-12-11', lines: [{ name: 'Milk', amount: 3, unit: 'L', cents: 1500 }] }))).toBe('stock-up')
+  })
+
   it('is refused when the receipt changed after it was opened', () => {
     const home = testHousehold()
     const receiptId = home.addReceipt({ lines: [{ name: 'Milk', cents: 900 }] })
@@ -112,6 +159,20 @@ describe('confirming a receipt', () => {
     home.run(home.alex, 'confirmName', { lineId: line!.id, name: 'Peanut butter' })
     const next = home.addReceipt({ boughtOn: '2026-12-20', lines: [{ rawText: 'org pnt btr', name: '?', isNameUnsure: true, cents: 950 }] })
     expect(read(home.db, home.alex, 'receipt', { receiptId: next }, home.now).lines[0]).toMatchObject({ name: 'Peanut butter', isNameUnsure: false })
+  })
+})
+
+describe('a pay period moved by a trip', () => {
+  it.each([
+    ['moves', (home: Home, tripId: string) => home.run(home.alex, 'updateTrip', { tripId, shopOn: '2026-12-23', firstDinner: '2026-12-24', lastDinner: '2026-12-30' })],
+    ['is deleted', (home: Home, tripId: string) => home.run(home.alex, 'removeTrip', { tripId })],
+  ])('goes back to its usual start when the trip %s', (_, act) => {
+    const home = testHousehold()
+    const starts = () => home.db.select().from(schema.payPeriodStart).all().map((p) => p.startsOn)
+    const tripId = home.addTrip('2026-12-12')
+    expect(starts()).toEqual(['2026-12-12'])
+    act(home, tripId)
+    expect(starts()).toEqual([])
   })
 })
 

@@ -30,7 +30,7 @@ function inspect(file: string, photos: string): { damage: number; lostPhotos: nu
     if (damage) return { damage, lostPhotos: 0 }
     const brokenLinks = (sqlite.pragma('foreign_key_check') as unknown[]).length
     const photoIds = sqlite.prepare('select id from photo').all() as { id: string }[]
-    return { damage: brokenLinks, lostPhotos: photoIds.filter(({ id }) => !existsSync(path.join(photos, `${id}.jpg`))).length }
+    return { damage: brokenLinks, lostPhotos: photoIds.filter(({ id }) => !existsSync(path.join(photos, `${id}.jpg`)) || !existsSync(path.join(photos, `${id}-small.jpg`))).length }
   } finally {
     sqlite.close()
   }

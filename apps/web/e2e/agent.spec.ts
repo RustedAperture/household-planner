@@ -125,7 +125,9 @@ test('receipt photos arrive, and a failed one leaves a way to add it by hand', a
   // Phone photos are far bigger than the usual 4 MB limit for agent messages.
   const big = await sharp({ create: { width: 3000, height: 4000, channels: 3, background: '#888', noise: { type: 'gaussian', mean: 128, sigma: 60 } } }).jpeg({ quality: 95 }).toBuffer()
   expect(big.length).toBeGreaterThan(5_000_000)
-  expect(await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })).toMatchObject({ isError: false })
+  const first = await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })
+  expect(first).toMatchObject({ isError: false })
+  expect(await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })).toEqual(first)
   await expect(button(page, 'View receipt photo')).toBeVisible()
   await expect(page.getByText('could not send')).toHaveCount(0)
 })

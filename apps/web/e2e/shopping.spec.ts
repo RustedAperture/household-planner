@@ -110,6 +110,36 @@ test('two phones offline at once: Purchased beats Skip, and nothing is lost', as
   await expect(box(alex.page, 'Bread')).toBeChecked()
 })
 
+test('a purchase made with no signal brings back a list the other person deleted', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk', 'Bread'])
+  const { page, context } = await app.phone(browser, 'alex')
+  await openList(page, tripId)
+  await waitUntilSaved(page)
+  await context.setOffline(true)
+  await box(page, 'Milk').click()
+  app.run('removeTrip', { tripId }, app.sam)
+  await context.setOffline(false)
+  await expect(page.getByText(/No signal/)).toBeHidden({ timeout: 20_000 })
+  await expect(box(page, 'Milk')).toBeChecked()
+  expect(app.list(tripId).filter((i) => i.marks.length > 0).map((i) => i.name)).toEqual(['Milk'])
+})
+
+test('an untick for a deleted list does not stay waiting for ever', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk'])
+  const { page, context } = await app.phone(browser, 'alex')
+  await openList(page, tripId)
+  await box(page, 'Milk').click()
+  await expect.poll(() => app.list(tripId)[0]!.marks.length).toBe(1)
+  await waitUntilSaved(page)
+  await context.setOffline(true)
+  await box(page, 'Milk').click()
+  await expect(page.getByText('No signal, 1 change waiting')).toBeVisible()
+  app.run('clearItem', { itemId: app.list(tripId)[0]!.id, seen: app.list(tripId)[0]!.marks.map((m) => m.id) })
+  app.run('removeTrip', { tripId }, app.sam)
+  await context.setOffline(false)
+  await expect(page.getByText('That trip is no longer here.')).toBeVisible({ timeout: 20_000 })
+})
+
 test('an answer lost on the way back does not repeat the change', async ({ app, browser }) => {
   const tripId = app.addTrip(['Milk'])
   const { page } = await app.phone(browser, 'alex')

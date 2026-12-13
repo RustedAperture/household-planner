@@ -7,7 +7,7 @@ import { db } from './db'
 import { env } from './env'
 import { apply } from './http'
 import { isAllowed } from './limits'
-import { MAX_PHOTO_BYTES, savePhoto } from './photos'
+import { MAX_PHOTO_BYTES, isPhotoSaved, savePhoto } from './photos'
 
 const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt and budget planner.
 
@@ -173,7 +173,9 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 
   const allowed = attach({})
   if (!allowed.ok) return refused(allowed.message)
   try {
-    const photoId = await savePhoto(actor, randomUUID(), receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
+    // The same file for the same record keeps its id, so a repeated call adds nothing. Its download address may have expired by then.
+    const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? dinnerId!, photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
+    if (!isPhotoSaved(actor, photoId)) await savePhoto(actor, photoId, receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
     const result = attach({ photoId })
     return result.ok ? said({ done: true, photoId }) : refused(result.message)
   } catch (error) {

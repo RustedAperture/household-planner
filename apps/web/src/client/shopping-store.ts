@@ -153,12 +153,12 @@ export class ShoppingStore {
     const before = await db.get('lists', key)
     const sentAt = Date.now()
 
-    let answer: { results: { id: string; result: { ok: boolean; message?: string } }[]; snapshot: ShoppingSnapshot }
+    let answer: { results: { id: string; result: { ok: boolean; message?: string } }[]; snapshot: ShoppingSnapshot | null }
     try {
       answer = await post('/api/shopping/sync', { tripId: this.tripId, seenAt: before?.snapshot.serverTime, changes: waiting.map(({ change: { id, at, name, input } }) => ({ id, at, name, input })) })
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0
-      return this.set({ connection: status === 401 ? 'signed-out' : status === 404 ? 'gone' : 'offline' })
+      return this.set({ connection: status === 401 ? 'signed-out' : 'offline' })
     }
 
     const results = new Map(answer.results.map((r) => [r.id, r.result]))
@@ -169,15 +169,17 @@ export class ShoppingStore {
       void tx.objectStore('changes').delete(order!)
       if (!result.ok) void tx.objectStore('refused').put({ id: change.id, memberId, tripId: this.tripId, what: describe(change, this.state.view), why: result.message ?? '' })
     }
+    const { snapshot } = answer
     const latest = await tx.objectStore('lists').get(key)
     // After a backup is restored the numbers start lower again, so an older number is only refused from the same database.
-    const isNewer = !latest || latest.snapshot.databaseId !== answer.snapshot.databaseId || latest.snapshot.rev <= answer.snapshot.rev
+    const isNewer = snapshot && (!latest || latest.snapshot.databaseId !== snapshot.databaseId || latest.snapshot.rev <= snapshot.rev)
     if (isNewer) {
-      const clockOffset = answer.snapshot.serverTime - (sentAt + Date.now()) / 2
-      void tx.objectStore('lists').put({ memberId, tripId: this.tripId, snapshot: answer.snapshot, savedAt: Date.now(), clockOffset })
+      const clockOffset = snapshot.serverTime - (sentAt + Date.now()) / 2
+      void tx.objectStore('lists').put({ memberId, tripId: this.tripId, snapshot, savedAt: Date.now(), clockOffset })
     }
+    if (!snapshot) void tx.objectStore('lists').delete(key)
     await tx.done
-    this.state = { ...this.state, connection: 'online' }
+    this.state = { ...this.state, connection: snapshot ? 'online' : 'gone' }
     await this.load()
     this.channel?.postMessage('changed')
   }

@@ -44,6 +44,33 @@ describe('two people acting on one item', () => {
     expect(statusIn(home, tripId, itemId)).toBe('purchased')
   })
 
+  it.each([
+    ['tickItem', 'purchased'],
+    ['skipItem', 'skipped'],
+  ] as const)('%s from a phone with no signal brings back a trip the other person deleted', (name, status) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    home.setNow(NOON + 60 * MINUTE)
+    home.run(home.sam, 'removeTrip', { tripId })
+    const { id } = home.run(home.alex, name, { itemId, seen: [] }, { at: NOON + 5 * MINUTE })
+    expect(statusIn(home, tripId, itemId)).toBe(status)
+    home.run(home.sam, 'addItem', { tripId, itemId: randomUUID(), name: 'Bread' })
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(home.shopping(tripId).items).toHaveLength(2)
+  })
+
+  it('stays put back when both put it back and one of them undoes that', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const itemId = home.addItem(tripId, 'Milk')
+    const tick = home.run(home.alex, 'tickItem', { itemId, seen: [] }).id
+    const mine = home.run(home.alex, 'clearItem', { itemId, seen: [tick] }).id
+    home.run(home.sam, 'clearItem', { itemId, seen: [tick] })
+    home.run(home.alex, 'undo', { mutationId: mine })
+    expect(statusIn(home, tripId, itemId)).toBe('todo')
+  })
+
   it('unticking removes only the tick that person saw', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -152,6 +179,21 @@ describe('the original plan', () => {
     home.addItem(tripId, 'Gum', { quotedCents: 100 })
     home.setNow(NOON + 62 * MINUTE)
     home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    expect(summaryOf(home, tripId).plannedCount).toBe(1)
+  })
+
+  it('is the same after an item typed just before shopping is removed later', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk', { quotedCents: 500 })
+    home.setNow(NOON + 60 * MINUTE)
+    const gum = home.addItem(tripId, 'Gum', { quotedCents: 100 })
+    home.setNow(NOON + 61 * MINUTE)
+    home.addItem(tripId, 'Bread', { quotedCents: 400 })
+    home.setNow(NOON + 62 * MINUTE)
+    home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    home.setNow(NOON + 63 * MINUTE)
+    home.run(home.alex, 'removeItem', { itemId: gum })
     expect(summaryOf(home, tripId).plannedCount).toBe(1)
   })
 
