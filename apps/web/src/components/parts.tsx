@@ -4,7 +4,7 @@ import { THEMES } from '@/client/themes'
 import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NoSignalError, sendPhoto } from '@/client/api'
-import { back, go, Link, pagePlace } from '@/client/router'
+import { back, go, Link, pagePlace, useRoute } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
 import { usePageSwipe } from '@/client/swipe'
 import { shortDate } from '@planner/core/domain'
@@ -20,6 +20,8 @@ export const PAGE = 'mx-auto w-full max-w-(--page)'
 export function Screen({ children, isWide }: { children: ReactNode; isWide?: boolean }) {
   const frame = useRef<HTMLDivElement>(null)
   const [place] = useState(pagePlace)
+  const { search } = useRoute()
+  useEffect(() => place.follow(frame.current!.scrollTop), [place, search])
   useLayoutEffect(() => {
     const el = frame.current!
     if (place.top === 0) return

@@ -87,12 +87,23 @@ export interface ListDifference {
   remove: { itemId: string; name: string; foodKey: string }[]
 }
 
-interface Remake extends ListDifference {
+interface Comparison extends ListDifference {
   needed: NeededItem[]
 }
 
+/** One thing that making the list again would do. Its key holds exactly what that is, so an answer to one never counts for another. */
+interface Offer {
+  key: string
+  how: NonNullable<ServerCheck['how']>
+  foodKey: string
+  name: string
+  want?: NeededItem
+  change?: ListDifference['change'][number]
+  itemId?: string
+}
+
 /** Compares the list with what the dinners need now. A tick, or an edit by a person, is never overwritten. */
-export function compareList(db: Reader, householdId: string, row: Row<'trip'>, now: number): Remake & { ask: ListPlan['ask']; dinners: DinnerToCook[]; atHome: ListPlan['atHome'] } {
+export function compareList(db: Reader, householdId: string, row: Row<'trip'>, now: number): Comparison & { offers: Offer[]; ask: ListPlan['ask']; dinners: DinnerToCook[]; atHome: ListPlan['atHome'] } {
   const { plan, keep, dinners } = planTrip(db, householdId, row, now)
   const rows = tripItems(db, householdId, row.id)
   const items = rows.filter((i) => i.removedAt === null)
@@ -101,7 +112,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const needs = needsOf(db, householdId, items.map((i) => i.id))
   const marks = liveMarks(db, householdId, row.id)
   const needed = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]
-  const result: Remake = { needed, add: [], change: [], remove: [] }
+  const result: Comparison = { needed, add: [], change: [], remove: [] }
   const used = new Set<string>()
 
   for (const want of needed) {
@@ -114,8 +125,10 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     if (statusOf(marks.get(item.id) ?? []) === 'purchased') continue
     const before = needs.filter((n) => n.tripItemId === item.id && n.foodKey === want.foodKey).map((n) => [n.plannedDinnerId, n.amount, n.unit]).sort()
     const after = want.needs.map((n) => [n.plannedId, n.amount, n.unit]).sort()
-    if (isSame(before, after)) continue
     const isTyped = isAmountTyped(db, householdId, item)
+    // Something to keep on hand belongs to no dinner, so only its amount says whether it is enough.
+    const isEnough = want.needs.length > 0 || isTyped || isSame([item.amount, item.unit], [want.amount, want.unit])
+    if (isSame(before, after) && isEnough) continue
     const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: want.amount, unit: want.unit }
     result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
   }
@@ -125,7 +138,27 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     if (plan.ask.some((a) => a.foodKey === item.foodKey)) continue
     result.remove.push({ itemId: item.id, name: item.name, foodKey: item.foodKey })
   }
-  return { ...result, ask: plan.ask, dinners, atHome: plan.atHome }
+  const needsIn = (itemId: string) => needs.filter((n) => n.tripItemId === itemId).map((n) => [n.plannedDinnerId, n.foodKey, n.amount, n.unit]).sort()
+  return { ...result, offers: offersIn(result, needsIn), ask: plan.ask, dinners, atHome: plan.atHome }
+}
+
+function offersIn({ needed, add, change, remove }: Comparison, needsIn: (itemId: string) => unknown): Offer[] {
+  const offer = (how: Offer['how'], food: { foodKey: string; name: string }, detail: unknown, more: Partial<Offer>): Offer => ({
+    key: `list:${how}:${food.foodKey}:${createHash('sha256').update(JSON.stringify(detail)).digest('hex').slice(0, 16)}`,
+    how,
+    foodKey: food.foodKey,
+    name: food.name,
+    ...more,
+  })
+  return [
+    ...needed.flatMap((want) => {
+      const wanted = want.needs.map((n) => [n.plannedId, n.amount, n.unit]).sort()
+      const changed = change.find((c) => c.foodKey === want.foodKey)
+      if (changed) return [offer('change', changed, [changed.itemId, changed.name, changed.from, changed.to, wanted], { want, change: changed })]
+      return add.some((a) => a.foodKey === want.foodKey) ? [offer('add', want, [want.amount, want.unit, wanted], { want })] : []
+    }),
+    ...remove.map((gone) => offer('remove', gone, [gone.itemId, gone.name, needsIn(gone.itemId)], { itemId: gone.itemId })),
+  ]
 }
 
 /** A person chose the amount, so making the list again keeps it. */
@@ -188,14 +221,14 @@ export function setNeeds(change: Change, itemId: string, want: Pick<NeededItem, 
   }
 }
 
-export function remakeList(change: Change, row: Row<'trip'>, only?: ReadonlySet<string>) {
+/** Does what is offered, or only the chosen part of it. Says how many things it did. */
+export function remakeList(change: Change, row: Row<'trip'>, isChosen: (offer: Offer) => boolean = () => true): number {
   const { db, householdId } = change
-  const difference = compareList(db, householdId, row, change.now)
+  const offers = compareList(db, householdId, row, change.now).offers.filter(isChosen)
   let position = Math.max(0, ...tripItems(db, householdId, row.id).map((i) => i.position))
-  for (const want of difference.needed) {
-    if (only && !only.has(want.foodKey)) continue
-    const changed = difference.change.find((c) => c.itemId && tripItemMatches(change, c.itemId, want.foodKey))
-    if (changed) {
+  for (const { want, change: changed, itemId } of offers) {
+    if (itemId) change.update('tripItem', itemId, { removedAt: change.now })
+    else if (changed && want) {
       const item = change.need('tripItem', changed.itemId)
       change.update('tripItem', changed.itemId, {
         amount: changed.to.amount,
@@ -205,18 +238,10 @@ export function remakeList(change: Change, row: Row<'trip'>, only?: ReadonlySet<
       })
       setNeeds(change, changed.itemId, want)
       refreshItemStock(change, changed.itemId)
-    } else if (difference.add.some((a) => a.foodKey === want.foodKey)) {
-      addNeeded(change, row.id, want, ++position)
-    }
+    } else if (want) addNeeded(change, row.id, want, ++position)
   }
-  for (const { itemId } of difference.remove) {
-    if (only && !only.has(change.need('tripItem', itemId).foodKey)) continue
-    change.update('tripItem', itemId, { removedAt: change.now })
-  }
+  return offers.length
 }
-
-const tripItemMatches = (change: Change, itemId: string, food: string) =>
-  change.need('tripItem', itemId).foodKey === food || needsOf(change.db, change.householdId, [itemId]).some((n) => n.foodKey === food)
 
 /** Two more bags cost two more bags. A bigger weight has no known price, so the old one stays. */
 function rescale(item: TripItemRow, to: { amount: number | null; unit: string }): number | null {
@@ -227,9 +252,6 @@ function rescale(item: TripItemRow, to: { amount: number | null; unit: string })
 
 export const openTrips = (db: Reader, householdId: string): Row<'trip'>[] =>
   db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt), isNull(trip.doneAt))).all()
-
-/** The open trips whose dates include a day. Their lists follow changes to that day's dinner. */
-export const openTripsFor = (db: Reader, householdId: string, day: string) => openTrips(db, householdId).filter((t) => t.firstDinner <= day && day <= t.lastDinner)
 
 export function peopleOf(db: Reader, householdId: string) {
   return db.select({ userId: member.userId, name: member.name, position: member.position, removedAt: member.removedAt }).from(member).where(eq(member.householdId, householdId)).orderBy(member.position).all()
@@ -308,18 +330,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
 function serverChecks(db: Reader, householdId: string, row: Row<'trip'>, now: number): ServerCheck[] {
   const list = compareList(db, householdId, row, now)
   const name = new Map(list.dinners.map((d) => [d.plannedId, d.name]))
-  const checks: ServerCheck[] = []
-
-  // The key holds what was offered, so saying no to one change does not hide the next one.
-  const offer = (how: NonNullable<ServerCheck['how']>, food: { foodKey: string; name: string }, detail: string) =>
-    checks.push({ kind: 'list-change', key: `list:${how}:${food.foodKey}:${createHash('sha256').update(detail).digest('hex').slice(0, 16)}`, title: food.name, dinner: '', foods: [food.foodKey], how })
-  for (const want of list.needed) {
-    const needs = want.needs.map((n) => [n.plannedId, n.amount, n.unit].join()).sort().join('|')
-    const changed = list.change.find((c) => c.foodKey === want.foodKey)
-    if (changed) offer('change', changed, needs)
-    else if (needs && list.add.some((a) => a.foodKey === want.foodKey)) offer('add', want, needs)
-  }
-  for (const gone of list.remove) offer('remove', gone, gone.itemId)
+  const checks = list.offers.map(({ key, name, foodKey, how }): ServerCheck => ({ kind: 'list-change', key, title: name, dinner: '', foods: [foodKey], how }))
   for (const ask of list.ask) {
     checks.push({ kind: 'ask', key: askKey(ask.foodKey), title: `Still have ${ask.name.toLowerCase()}?`, dinner: name.get(ask.needs[0]?.plannedId ?? '') ?? '', foods: [ask.foodKey] })
   }

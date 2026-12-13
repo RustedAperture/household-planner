@@ -16,6 +16,8 @@ describe('an accent colour someone typed', () => {
     const { light, dark } = shadesOf(hex, page)
     const pairs = [['#ffffff', light.fill], ['#ffffff', dark.fill], [light.link, page.light], [light.link, light.soft], [light.onSoft, light.soft], [dark.link, page.dark], [dark.link, dark.soft], [dark.onSoft, dark.soft]] as const
     expect(pairs.filter(([text, behind]) => contrast(text, behind) < 4.5)).toEqual([])
+    const shapes = [[light.fill, page.light], [light.fill, light.bar], [dark.fill, page.dark], [dark.fill, dark.bar]] as const
+    expect(shapes.filter(([shape, behind]) => contrast(shape, behind) < 2)).toEqual([])
   })
 
   it('keeps a colour that is already readable as it is', () => {

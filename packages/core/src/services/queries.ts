@@ -28,7 +28,7 @@ import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
-import { batchMovement, coversOf, findByFood, foodCategories, isInStock, pantryItems, sauceFoods } from './stock'
+import { batchMovement, coversOf, findByFood, foodCategories, idsToUseSoon, isInStock, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
@@ -337,6 +337,7 @@ export const queries = {
         ...(sauces.get(planned.id) ?? []).flatMap((s) => (s.isFresh ? s.recipe.ingredients.map((g) => foodKey(g.food)) : [foodKey(s.name)])),
       ]
       const foods = new Map(dinners.map((p) => [p, usedOn(p)]))
+      const useSoon = idsToUseSoon(db, householdId)
       return {
         items: pantryItems(db, householdId)
           .filter((i) => (i.trackBy === 'dinners' ? (i.dinnersLeft ?? 0) > 0 : i.level === 'in' || i.level === 'low'))
@@ -347,7 +348,7 @@ export const queries = {
             trackBy: i.trackBy,
             dinnersLeft: i.dinnersLeft ?? 0,
             level: i.level ?? 'in',
-            isUseSoon: i.isUseSoon,
+            isUseSoon: useSoon.has(i.id),
             note: i.note,
             usedBy: dinners
               .filter((p) => foods.get(p)!.some((food) => i.foodKeys.includes(food)))

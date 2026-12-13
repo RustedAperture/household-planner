@@ -123,10 +123,11 @@ export const shoppingMutations = {
 
   remakeList: mutation({
     area: 'shopping',
-    /** Without foods, everything that differs. */
-    input: z.object({ tripId: id, foods: z.array(z.string().max(200)).min(1).max(200).optional() }),
-    run(change, { tripId, foods }) {
-      remakeList(change, openTrip(change, tripId), foods && new Set(foods))
+    /** The keys say which of the offered changes to make. Without them, everything that differs. */
+    input: z.object({ tripId: id, keys: z.array(z.string().max(300)).min(1).max(200).optional() }),
+    run(change, { tripId, keys }) {
+      const done = remakeList(change, openTrip(change, tripId), keys && ((o) => keys.includes(o.key)))
+      if (keys && done === 0) throw new RuleError('changed-since', 'The dinners changed again. Have another look.')
     },
   }),
 
@@ -326,7 +327,7 @@ export const shoppingMutations = {
             at: change.now,
           })
         }
-        if (answer === 'no') remakeList(change, row, new Set([food]))
+        if (answer === 'no') remakeList(change, row, (o) => o.foodKey === food)
       }
       if (key.startsWith(notOnReceiptKey(''))) {
         const itemId = key.slice(notOnReceiptKey('').length)

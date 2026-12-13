@@ -37,6 +37,37 @@ test('Back opens a long page where it was left', async ({ demo, browser }) => {
   await expect.poll(() => frame(page).evaluate((el) => el.scrollTop)).toBe(top)
 })
 
+test('a list keeps its place through an item, its dinner, and back', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex', { viewport: { width: 390, height: 480 } })
+  await page.goto(`/trip?id=${demo.read('trips').open[0]!.id}`)
+  const top = () => frame(page).evaluate((el) => Math.round(el.scrollTop))
+  await page.getByRole('link', { name: /^Mushrooms/ }).scrollIntoViewIfNeeded()
+  await frame(page).evaluate((el) => el.scrollBy(0, 60))
+  await page.getByRole('link', { name: /^Mushrooms/ }).click()
+  const left = await top()
+  expect(left).toBeGreaterThan(50)
+  await page.getByRole('dialog').getByRole('link').first().click()
+  await expect(page).toHaveURL(/\/dinner\?/)
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(top).toBe(left)
+})
+
+test('a field stays clear of the bottom bar when the keyboard opens', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  const { width } = page.viewportSize()!
+  await page.goto('/dinners/new')
+  const field = page.getByLabel('Link')
+  await field.focus()
+  await page.setViewportSize({ width, height: 380 })
+  await expect.poll(async () => {
+    const [box, bar] = [(await field.boundingBox())!, (await page.getByRole('button', { name: 'Save dinner' }).boundingBox())!]
+    return bar.y - (box.y + box.height)
+  }).toBeGreaterThan(14)
+})
+
 test('a pop-up stays above the keyboard, and the page behind it stays still', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   const { width, height } = page.viewportSize()!

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "149b94f5-a0fe-4854-8004-3ad2a9bc9681",
+  "id": "4d742d78-b34f-4f23-acfa-4c08cf0d2498",
   "prevId": "b9df4ddb-0439-45b0-b431-5732a9e9b756",
   "tables": {
     "budget_amount": {
@@ -1309,13 +1309,12 @@
           "notNull": false,
           "autoincrement": false
         },
-        "is_use_soon": {
-          "name": "is_use_soon",
+        "use_soon_since": {
+          "name": "use_soon_since",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
+          "notNull": false,
+          "autoincrement": false
         },
         "note": {
           "name": "note",

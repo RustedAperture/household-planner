@@ -21,9 +21,9 @@ import { recipeOn, type PlannedRow } from '../dinners'
 import { amount, day, id, name, note, servings, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
-import { allSauces, batchesAtHome, followBatch, sauceIdsOn, toSauce, updateListsForSauces } from '../sauces'
+import { allSauces, batchesAtHome, sauceIdsOn, toSauce } from '../sauces'
 import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
-import { openTripsFor, peopleOf, remakeList } from '../trips'
+import { peopleOf } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
 
@@ -61,18 +61,6 @@ function needPlanned(change: Change, plannedId: string) {
   const planned = change.need('plannedDinner', plannedId)
   if (planned.removedAt !== null) throw new RuleError('changed-since', 'That day’s dinner has changed.')
   return planned
-}
-
-/** The lists for that day follow a changed recipe or number of servings, for the foods in it. */
-export function updateLists(change: Change, on: string, recipes: readonly Recipe[]) {
-  const foods = new Set(recipes.flatMap((r) => r.ingredients.map((i) => foodKey(i.food))))
-  for (const trip of openTripsFor(change.db, change.householdId, on)) remakeList(change, trip, foods)
-}
-
-/** Everything one day's dinner is made from, with its sauces. */
-export function recipesOn(change: Change, planned: PlannedRow): Recipe[] {
-  const from = change.need('dinner', planned.dinnerId!)
-  return [recipeOn(planned, from), ...sauceIdsOn(planned, from).map((sauceId) => change.need('dinner', sauceId).recipe)]
 }
 
 function needSauce(change: Change, sauceId: string) {
@@ -214,20 +202,18 @@ export const dinnerMutations = {
     input: z.object({ dinnerId: id, plannedId: id.nullish(), scope: z.enum(['all', 'day']), sauceIds: z.array(id).max(10) }),
     run(change, input) {
       const sauceIds = [...new Set(input.sauceIds)]
-      const chosen = sauceIds.map((sauceId) => needSauce(change, sauceId))
+      for (const sauceId of sauceIds) needSauce(change, sauceId)
       const dinner = change.need('dinner', input.dinnerId)
       if (dinner.type === 'Sauce') throw new RuleError('bad-type', 'A sauce goes with a dinner, not with another sauce.')
       const planned = input.plannedId ? needPlanned(change, input.plannedId) : null
       if (planned && planned.dinnerId !== dinner.id) throw new RuleError('changed-since', 'That day’s dinner has changed.')
       if (input.scope === 'day' && !planned) throw new RuleError('bad-input', 'Choose the day to change.')
       if (input.scope === 'day' && planned!.cookedAt) throw new RuleError('already-cooked', 'This dinner is already cooked, so that day keeps the version you made.')
-      const before = allSauces(change.db, change.householdId).filter((s) => [...dinner.sauceIds, ...(planned?.sauceIds ?? [])].includes(s.id))
       if (input.scope === 'day') change.update('plannedDinner', planned!.id, { sauceIds })
       else {
         change.update('dinner', dinner.id, { sauceIds })
         if (planned && !planned.cookedAt) change.update('plannedDinner', planned.id, { sauceIds: null })
       }
-      updateListsForSauces(change, [...before, ...chosen].map(toSauce))
     },
   }),
 
@@ -240,7 +226,6 @@ export const dinnerMutations = {
       change.insert('sauceBatch', { id: batchId, sauceId, foods: [...new Set(sauce.recipe.ingredients.map((i) => foodKey(i.food)))], makes: sauce.makes, madeAt: change.now, madeBy: change.actor.userId })
       takeBatch(change, change.need('sauceBatch', batchId), pantryItems(change.db, change.householdId))
       addBatch(change, batchMovement(batchId, 'made'), sauce.name, sauce.makes, change.now)
-      updateListsForSauces(change, [toSauce(sauce)])
       return { batchId }
     },
   }),
@@ -253,7 +238,6 @@ export const dinnerMutations = {
       if (batch.removedAt !== null) return
       change.update('sauceBatch', batchId, { removedAt: change.now })
       takeBack(change, batchMovement(batchId, ''))
-      updateListsForSauces(change, [toSauce(change.need('dinner', batch.sauceId))])
     },
   }),
 
@@ -298,7 +282,6 @@ export const dinnerMutations = {
       // The batch in the pantry is found by the sauce's name, so it has to learn the new one.
       const batch = findByFood(pantryItems(change.db, change.householdId), foodKey(dinner.name))
       if (patch.name && batch) change.update('pantryItem', batch.id, { foodKeys: [...new Set([...batch.foodKeys, foodKey(patch.name)])] })
-      if (patch.makes) updateListsForSauces(change, [toSauce(change.need('dinner', dinnerId))])
     },
   }),
 
@@ -336,7 +319,6 @@ export const dinnerMutations = {
       // A cooked day shows the version that was cooked. Only what the person changed on it goes into the recipe.
       const opened = planned?.cooked ?? { recipe: current, servings: dinner.servings }
       const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
-      const before = planned ? recipeOn(planned, dinner) : dinner.recipe
 
       if (input.scope === 'day') {
         const result = editRecipe(current, shown, edited, input.servings, dinner.servings)
@@ -351,14 +333,6 @@ export const dinnerMutations = {
           const next = dropEdited(dayChange, changeForDay(shown, edited))
           change.update('plannedDinner', planned.id, { dayChange: isDayChangeEmpty(next) ? null : next })
         }
-      }
-
-      const after = change.need('dinner', dinner.id)
-      if (after.type === 'Sauce') return updateListsForSauces(change, [dinner, after].map(toSauce))
-      const days = input.scope === 'day' ? [planned!] : upcoming(change, dinner.id)
-      for (const row of days) {
-        const fresh = change.need('plannedDinner', row.id)
-        updateLists(change, fresh.day, [before, recipeOn(fresh, after)])
       }
     },
   }),
@@ -429,7 +403,6 @@ export const dinnerMutations = {
       const planned = needPlanned(change, input.plannedId)
       if (planned.cookedAt) throw new RuleError('already-cooked', 'This dinner is already cooked.')
       change.update('plannedDinner', planned.id, { servings: input.servings })
-      if (planned.dinnerId) updateLists(change, planned.day, recipesOn(change, planned))
     },
   }),
 
@@ -504,7 +477,6 @@ export const dinnerMutations = {
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
-        followBatch(change, pantryItemId)
       }
     },
   }),

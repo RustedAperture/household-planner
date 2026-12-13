@@ -14,8 +14,17 @@ const depth = (): number => (history.state as { plannerDepth?: number } | null)?
 const places = new Map<number, number>()
 /** How far down this page was scrolled before, and a way to remember it, so Back returns to the same spot. */
 export function pagePlace() {
-  const at = depth()
-  return { top: places.get(at) ?? 0, keep: (top: number) => void places.set(at, top) }
+  let at = depth()
+  return {
+    top: places.get(at) ?? 0,
+    keep: (top: number) => void places.set(at, top),
+    /** The address changed but the page stayed, as when an item opens over a list. Back may return to either one. */
+    follow: (top: number) => {
+      if (depth() === at) return
+      at = depth()
+      places.set(at, top)
+    },
+  }
 }
 
 /** Screens change without asking the server, so moving around works the same with no signal. */

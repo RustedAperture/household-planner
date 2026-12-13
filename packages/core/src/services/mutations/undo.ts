@@ -6,9 +6,7 @@ import { id } from '../inputs'
 import { liveMarks, undoMarks } from '../marks'
 import { peopleOf } from '../trips'
 import { mutation } from '../runner'
-import { recipesOn, updateLists } from './dinners'
 import { relabelLines } from './receipts'
-import { followBatch } from '../sauces'
 import { refreshItemStock, refreshReceiptStock, undoStock } from '../stock'
 
 const { changeLog, mutationLog } = schema
@@ -22,18 +20,12 @@ const CAN_UNDO = new Set([
 
 const nameOf = (change: Change, userId: string) => peopleOf(change.db, change.householdId).find((p) => p.userId === userId)?.name ?? 'Someone'
 
-function refreshLists(change: Change, plannedId: string) {
-  const planned = change.need('plannedDinner', plannedId)
-  if (planned.removedAt === null && planned.dinnerId) updateLists(change, planned.day, recipesOn(change, planned))
-}
-
 function refresh(change: Change, touched: Set<string>) {
   for (const key of touched) {
     const [entity, entityId] = key.split('|') as [Entity, string]
     if (entity === 'tripItem') refreshItemStock(change, entityId)
     if (entity === 'receiptLine') refreshReceiptStock(change, (change.need('receiptLine', entityId) as Row<'receiptLine'>).receiptId)
     if (entity === 'receipt') refreshReceiptStock(change, entityId)
-    if (entity === 'plannedDinner') refreshLists(change, entityId)
   }
 }
 
@@ -51,8 +43,7 @@ export const undoMutations = {
       if (!CAN_UNDO.has(target.name)) throw new RuleError('cannot-undo', 'This change cannot be undone here.')
 
       if (target.name === 'setPantryStock') {
-        // Its list items are worked out again instead of put back, or one that is on the list by now would be there twice.
-        followBatch(change, undoStock(change, mutationId))
+        undoStock(change, mutationId)
         db.update(mutationLog).set({ undoneBy: change.mutationId }).where(and(eq(mutationLog.householdId, householdId), eq(mutationLog.id, mutationId))).run()
         return { changedBy: null }
       }

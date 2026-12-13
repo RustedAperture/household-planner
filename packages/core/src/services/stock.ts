@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNotNull, isNull, notExists } from 'drizzle-orm'
 import { countOf, dayIn, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
 import { itemsOnList } from './items'
@@ -19,6 +19,22 @@ export function pantryItems(db: Reader, householdId: string): PantryRow[] {
     .where(and(eq(pantryItem.householdId, householdId), isNull(pantryItem.removedAt)))
     .orderBy(pantryItem.name)
     .all()
+}
+
+/** Someone saw these need eating, and no more was bought since. */
+export function idsToUseSoon(db: Reader, householdId: string): Set<string> {
+  return new Set(
+    db
+      .select({ id: pantryItem.id })
+      .from(pantryItem)
+      .where(and(
+        eq(pantryItem.householdId, householdId),
+        isNotNull(pantryItem.useSoonSince),
+        notExists(db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, pantryItem.id), eq(pantryMovement.kind, 'bought'), gt(pantryMovement.at, pantryItem.useSoonSince)))),
+      ))
+      .all()
+      .map((i) => i.id),
+  )
 }
 
 export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.foodKeys.includes(food))
@@ -83,16 +99,14 @@ export function setMovement(change: Change, id: string, movement: Omit<MovementR
   if (!before && !movement) return
   if (before) change.db.delete(pantryMovement).where(where).run()
   if (movement) change.db.insert(pantryMovement).values({ ...movement, id, householdId: change.householdId }).run()
-  if (!before && movement?.kind === 'bought') change.update('pantryItem', movement.pantryItemId, { isUseSoon: false })
   for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
   if (before && !movement) restoreLevel(change, before.pantryItemId)
 }
 
 /** Takes back one person's own correction. Anything counted since then stays. */
-export function undoStock(change: Change, mutationId: string): string {
+export function undoStock(change: Change, mutationId: string) {
   const movement = change.db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), inArray(pantryMovement.id, [countMovement(mutationId), levelMovement(mutationId)]))).get()!
   setMovement(change, movement.id, null)
-  return movement.pantryItemId
 }
 
 export const countMovement = (mutationId: string) => `count:${mutationId}`

@@ -3,7 +3,6 @@ import { DEPARTMENTS, foodKey, guessDepartment, PLACES } from '../../domain'
 import { RuleError, type Change } from '../change'
 import { id, name, note } from '../inputs'
 import { mutation } from '../runner'
-import { followBatch } from '../sauces'
 import { countMovement, levelMovement, pantryItemFor, refreshPantryItem, setMovement } from '../stock'
 
 const left = z.int().min(0).max(99)
@@ -21,7 +20,6 @@ function setStock(change: Change, itemId: string, input: { dinnersLeft?: number;
     level: isCounted ? null : input.level,
     at: change.now,
   })
-  followBatch(change, itemId)
 }
 
 export const pantryMutations = {
@@ -30,7 +28,7 @@ export const pantryMutations = {
     input: z.object({ name, place: z.enum(PLACES).optional(), trackBy: z.enum(['dinners', 'level']).optional(), dinnersLeft: left.optional(), level: level.optional(), department: z.enum(DEPARTMENTS).optional() }),
     run(change, input) {
       const item = pantryItemFor(change, input.name, input.department ?? guessDepartment(input.name))
-      change.update('pantryItem', item.id, { place: input.place, trackBy: input.trackBy, isUseSoon: false })
+      change.update('pantryItem', item.id, { place: input.place, trackBy: input.trackBy, useSoonSince: null })
       const isCounted = change.need('pantryItem', item.id).trackBy === 'dinners'
       setStock(change, item.id, isCounted ? { dinnersLeft: input.dinnersLeft ?? 1 } : { level: input.level ?? 'in' })
       return { pantryItemId: item.id }
@@ -48,9 +46,9 @@ export const pantryMutations = {
   updatePantryItem: mutation({
     area: 'pantry',
     input: z.object({ pantryItemId: id, name: name.optional(), place: z.enum(PLACES).optional(), trackBy: z.enum(['dinners', 'level']).optional(), isUseSoon: z.boolean().optional(), note: note.optional() }),
-    run(change, { pantryItemId, ...patch }) {
+    run(change, { pantryItemId, isUseSoon, ...patch }) {
       const item = change.need('pantryItem', pantryItemId)
-      change.update('pantryItem', pantryItemId, { ...patch, ...(patch.name && { foodKeys: [...new Set([...item.foodKeys, foodKey(patch.name)])] }) })
+      change.update('pantryItem', pantryItemId, { ...patch, ...(isUseSoon !== undefined && { useSoonSince: isUseSoon ? change.now : null }), ...(patch.name && { foodKeys: [...new Set([...item.foodKeys, foodKey(patch.name)])] }) })
       refreshPantryItem(change, pantryItemId)
     },
   }),
@@ -61,7 +59,6 @@ export const pantryMutations = {
     run(change, { pantryItemId }) {
       change.need('pantryItem', pantryItemId)
       change.update('pantryItem', pantryItemId, { removedAt: change.now })
-      followBatch(change, pantryItemId)
     },
   }),
 }

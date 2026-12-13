@@ -85,6 +85,13 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+  /* A field scrolled into view has to clear the bar along the bottom too. */
+  [data-frame] :is(input, textarea, select) {
+    scroll-margin-block: 1rem 9rem;
+  }
+  .bottom-bar :is(input, textarea, select) {
+    scroll-margin-block: 0;
+  }
   ::placeholder {
     color: var(--muted-foreground);
     opacity: 1;

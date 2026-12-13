@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { listChangesOf, statusOf } from '../domain'
+import { listChangesOf, parseAmount, statusOf } from '../domain'
 import { read } from '../index'
 import { MINUTE, NOON, testHousehold } from './household.testing'
 
@@ -235,7 +235,7 @@ describe('the original plan', () => {
 })
 
 describe('making the list from the dinners', () => {
-  it('adds up what two dinners need and follows a change of servings', () => {
+  it('adds up what two dinners need, and changes with them only when told to', () => {
     const home = testHousehold()
     const soup = home.addDinner('Tomato soup', [{ food: 'Tomatoes', amount: 800, unit: 'g' }])
     const pasta = home.addDinner('Pasta', [{ food: 'Tomatoes', amount: 200, unit: 'g' }, { food: 'Spaghetti', amount: 250, unit: 'g' }])
@@ -245,6 +245,9 @@ describe('making the list from the dinners', () => {
     const tomatoes = () => home.shopping(tripId).items.find((i) => i.name === 'Tomatoes')!
     expect(tomatoes()).toMatchObject({ amount: 1000, unit: 'g', covers: 2 })
     home.run(home.alex, 'setDayServings', { plannedId, servings: 4 })
+    expect(tomatoes().amount).toBe(1000)
+    expect(listChangesOf(home.shopping(tripId))).toMatchObject({ change: ['Tomatoes'] })
+    home.run(home.alex, 'remakeList', { tripId })
     expect(tomatoes().amount).toBe(1800)
   })
 
@@ -294,8 +297,41 @@ describe('making the list from the dinners', () => {
     expect(changes()).toBeNull()
     home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }]) })
     expect(changes()).toMatchObject({ add: ['Beef'] })
-    home.run(home.alex, 'remakeList', { tripId, foods: changes()!.foods })
+    home.run(home.alex, 'remakeList', { tripId, keys: changes()!.keys })
     expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Beef'])
+  })
+
+  it('makes only the changes that were shown, not one that came after', () => {
+    const home = testHousehold()
+    const tacos = home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }])
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: tacos }).value
+    const tripId = home.addTrip()
+    const beef = () => home.shopping(tripId).items[0]!.amount
+    home.run(home.alex, 'setDayServings', { plannedId, servings: 4 })
+    const { keys } = listChangesOf(home.shopping(tripId))!
+    home.run(home.sam, 'setDayServings', { plannedId, servings: 6 })
+    expect(() => home.run(home.alex, 'remakeList', { tripId, keys })).toThrow('changed again')
+    expect(beef()).toBe(500)
+    home.run(home.alex, 'remakeList', { tripId, keys: listChangesOf(home.shopping(tripId))!.keys })
+    expect(beef()).toBe(1500)
+  })
+
+  it('offers to take an item off again after "Not now", once other dinners need it and then do not', () => {
+    const home = testHousehold()
+    const [tacos, chili] = ['Tacos', 'Chili'].map((n, i) => home.addDinner(n, [{ food: 'Beef', amount: 500 + i, unit: 'g' }]))
+    const pasta = home.addDinner('Pasta', [])
+    const planOn = (dinnerId: string) => home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId })
+    const changes = () => listChangesOf(home.shopping(tripId))
+    planOn(tacos!)
+    const tripId = home.addTrip()
+    planOn(pasta)
+    expect(changes()).toMatchObject({ remove: ['Beef'] })
+    for (const key of changes()!.keys) home.run(home.alex, 'answerCheck', { tripId, key, answer: 'ignore' })
+    expect(changes()).toBeNull()
+    planOn(chili!)
+    home.run(home.alex, 'remakeList', { tripId })
+    planOn(pasta)
+    expect(changes()).toMatchObject({ remove: ['Beef'] })
   })
 
   it('asks about a staple and buys it only after "no"', () => {
@@ -312,16 +348,27 @@ describe('making the list from the dinners', () => {
 })
 
 describe('a lower price at another store', () => {
-  const withPrices = (...there: { cents: number; count?: number; boughtOn: string }[]) => {
+  const sized = (here: string, ...there: { cents: number; count?: number; size?: string; boughtOn: string }[]) => {
     const home = testHousehold()
-    home.confirm(home.addReceipt({ store: 'Corner Market', boughtOn: '2026-12-05', lines: [{ name: 'Mushrooms', cents: 399 }] }))
-    for (const { boughtOn, ...line } of there) home.confirm(home.addReceipt({ store: 'Green Grocer', boughtOn, lines: [{ name: 'Mushrooms', ...line }] }))
+    home.confirm(home.addReceipt({ store: 'Corner Market', boughtOn: '2026-12-05', lines: [{ name: 'Mushrooms', cents: 399, ...parseAmount(here) }] }))
+    for (const { boughtOn, size = '', ...line } of there) home.confirm(home.addReceipt({ store: 'Green Grocer', boughtOn, lines: [{ name: 'Mushrooms', ...line, ...parseAmount(size) }] }))
     const tripId = home.addTrip()
     const itemId = home.addItem(tripId, 'Mushrooms', { amount: 2 })
     const corner = home.db.select().from(schema.store).where(eq(schema.store.name, 'Corner Market')).get()!
     home.run(home.alex, 'updateItem', { itemId, storeId: corner.id, quotedCents: 798 })
     return home.shopping(tripId).items[0]!.cheaper
   }
+  const withPrices = (...there: Parameters<typeof sized> extends [string, ...infer T] ? T : never) => sized('', ...there)
+
+  it.each([
+    ['500 g', '1 kg', 598, true],
+    ['500 g', '1 kg', 898, false],
+    ['1 kg', '200 g', 199, false],
+    ['500 g', '', 199, false],
+    ['500 g', '2 L', 199, false],
+  ])('compares %s at $3.99 with %s at %d cents: %s', (here, size, cents, isCheaper) => {
+    expect(sized(here, { cents, size, boughtOn: '2026-12-02' }) !== null).toBe(isCheaper)
+  })
 
   it('compares the price of one', () => {
     expect(withPrices({ cents: 598, count: 2, boughtOn: '2026-12-02' })).toMatchObject({ store: 'Green Grocer', cents: 299, boughtOn: '2026-12-02' })
@@ -333,11 +380,23 @@ describe('a lower price at another store', () => {
 })
 
 describe('food to use soon', () => {
-  it('is fresh again once more is bought, until that is taken back', () => {
+  const tomatoesToUse = () => {
     const home = testHousehold()
     const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Tomatoes' }).value
     home.run(home.alex, 'updatePantryItem', { pantryItemId, isUseSoon: true })
+    home.setNow(NOON + 60 * MINUTE)
     const isUseSoon = () => read(home.db, home.alex, 'pantry', {}, home.now).items[0]!.isUseSoon
+    return { home, pantryItemId, isUseSoon }
+  }
+
+  it('stays marked after a receipt for an earlier day', () => {
+    const { home, isUseSoon } = tomatoesToUse()
+    home.confirm(home.addReceipt({ store: 'Corner Market', boughtOn: '2026-11-20', lines: [{ name: 'Tomatoes', cents: 399 }] }))
+    expect(isUseSoon()).toBe(true)
+  })
+
+  it('is fresh again once more is bought, until that is taken back', () => {
+    const { home, pantryItemId, isUseSoon } = tomatoesToUse()
     home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 2 })
     expect(isUseSoon()).toBe(true)
     const itemId = home.addItem(home.addTrip(), 'Tomatoes')

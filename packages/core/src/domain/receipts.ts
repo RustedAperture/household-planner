@@ -1,4 +1,4 @@
-import { isCountable } from './amounts'
+import { isCountable, parseAmount } from './amounts'
 import { foodKey, foodWords, isSameShelf } from './food'
 import { allocate, splitEqually, type Cents } from './money'
 import { shiftPeriod, type PeriodKey } from './periods'
@@ -77,6 +77,14 @@ export function suggestKind(line: BoughtLine, item: PlannedItem | null): LineKin
     if (line.amount * bought[1] * line.count >= 2 * item.amount * planned[1]) return 'stock-up'
   }
   return 'planned'
+}
+
+/** How much more one size is than another, such as 2 for "1 kg" and "500 g". Null when they cannot be compared. */
+export function timesLarger(size: string, than: string): number | null {
+  if (size === than) return 1
+  const [a, b] = [parseAmount(size), parseAmount(than)]
+  const [x, y] = [BASE_UNITS[a.unit], BASE_UNITS[b.unit]]
+  return x && y && x[0] === y[0] && a.amount && b.amount ? (a.amount * x[1]) / (b.amount * y[1]) : null
 }
 
 export const countOf = (item: Pick<PlannedItem, 'amount' | 'unit'>): number | null => (isCountable(item.unit) ? (item.amount ?? 1) : null)

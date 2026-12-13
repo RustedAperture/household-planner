@@ -1,6 +1,6 @@
 import { schema } from '@planner/database'
 import { and, desc, eq, isNull } from 'drizzle-orm'
-import { countOf, monthDay, type Day } from '../domain'
+import { countOf, monthDay, timesLarger, type Day } from '../domain'
 import type { Reader, Row } from './change'
 
 const { receipt, receiptLine, pricePoint, store } = schema
@@ -48,16 +48,20 @@ export function pricesFor(db: Reader, householdId: string, food: string, limit =
   return [...fromReceipts, ...imported].sort((a, b) => b.boughtOn.localeCompare(a.boughtOn)).slice(0, limit)
 }
 
-/** The lowest of each other store's latest price, if one of them costs less than this item does now. */
+/** The lowest of each other store's latest price, if one of them costs less than this item does now. Sizes that cannot be compared are left out. */
 export function cheaperElsewhere(db: Reader, householdId: string, item: Pick<Row<'tripItem'>, 'foodKey' | 'storeId' | 'quotedCents' | 'amount' | 'unit'>) {
   if (item.quotedCents === null || item.storeId === null) return null
   const each = item.quotedCents / (countOf(item) ?? 1)
   const latest = new Map<string, PastPrice>()
   for (const price of pricesFor(db, householdId, item.foodKey)) {
-    if (price.storeId && price.storeId !== item.storeId && price.weightGrams === null && !latest.has(price.storeId)) latest.set(price.storeId, price)
+    if (price.storeId && price.weightGrams === null && !latest.has(price.storeId)) latest.set(price.storeId, price)
   }
-  const best = [...latest.values()].sort((a, b) => a.cents - b.cents)[0]
-  return best && best.cents < each ? { store: best.store!, cents: best.cents, quantity: best.quantity, boughtOn: best.boughtOn } : null
+  // The price on the list is for what this store sold last time.
+  const size = latest.get(item.storeId)?.quantity ?? ''
+  const costFor = (price: PastPrice) => price.cents * (timesLarger(size, price.quantity) ?? Infinity)
+  latest.delete(item.storeId)
+  const best = [...latest.values()].sort((a, b) => costFor(a) - costFor(b))[0]
+  return best && costFor(best) < each ? { store: best.store!, cents: best.cents, quantity: best.quantity, boughtOn: best.boughtOn } : null
 }
 
 export const priceSource = (price: PastPrice): string => `Paid ${monthDay(price.boughtOn)}${price.store ? ` at ${price.store}` : ''}`

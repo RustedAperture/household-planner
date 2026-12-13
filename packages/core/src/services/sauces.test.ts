@@ -15,6 +15,10 @@ const setSauces = (home: Home, dinnerId: string, sauceIds: string[]) => home.run
 const plan = (home: Home, dinnerId: string, ...days: string[]) => days.map((day) => home.run(home.alex, 'planDinner', { day, dinnerId }).value.plannedId as string)
 const amounts = (home: Home, tripId: string) => Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.amount]))
 const stock = (home: Home, name: string, dinnersLeft: number) => home.run(home.alex, 'addPantryItem', { name, trackBy: 'dinners', dinnersLeft })
+const remade = (home: Home, tripId: string) => {
+  home.run(home.alex, 'remakeList', { tripId })
+  return amounts(home, tripId)
+}
 const makeBatch = (home: Home, sauceId: string) => {
   const batchId = randomUUID()
   home.run(home.alex, 'makeBatch', { batchId, sauceId })
@@ -59,18 +63,18 @@ describe('sauces on the shopping list', () => {
     expect(amounts(home, home.addTrip())).toEqual({ 'Chicken wings': 6, Peanuts: 400, 'Sour cream': 500 })
   })
 
-  it('follows a list that is already made when a batch is made, taken back, or the sauce changes', () => {
+  it('changes what a list needs when a batch is made, taken back, or the sauce changes', () => {
     const { home, wingsId, sauceId } = wings(1)
     const tripId = home.addTrip()
     stock(home, 'Peanut sauce', 2)
     const batchId = makeBatch(home, sauceId)
-    expect(amounts(home, tripId).Peanuts).toBe(100)
+    expect(remade(home, tripId).Peanuts).toBe(100)
     home.run(home.alex, 'undoBatch', { batchId })
-    expect(amounts(home, tripId).Peanuts).toBe(200)
+    expect(remade(home, tripId).Peanuts).toBe(200)
     home.run(home.alex, 'updateDinner', { dinnerId: sauceId, makes: 2 })
-    expect(amounts(home, tripId).Peanuts).toBe(100)
+    expect(remade(home, tripId).Peanuts).toBe(100)
     setSauces(home, wingsId, [])
-    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+    expect(remade(home, tripId)).not.toHaveProperty('Peanuts')
   })
 })
 
@@ -81,54 +85,34 @@ describe('lists after a correction', () => {
     const tripId = home.addTrip()
     home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [dip] })
     home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'all', sauceIds: [dip] })
-    expect(amounts(home, tripId)).toEqual({ 'Chicken wings': 4, 'Sour cream': 1000 })
+    expect(remade(home, tripId)).toEqual({ 'Chicken wings': 4, 'Sour cream': 1000 })
   })
 
   it('buys the ingredients again when the batch turns out smaller or is gone, and not when that is undone', () => {
     const { home, sauceId } = wings(4)
     const tripId = home.addTrip()
     makeBatch(home, sauceId)
-    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+    expect(remade(home, tripId)).not.toHaveProperty('Peanuts')
     const pantryItemId = read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Peanut sauce')!.id
     const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
-    expect(amounts(home, tripId).Peanuts).toBe(100)
+    expect(remade(home, tripId).Peanuts).toBe(100)
     home.run(home.alex, 'undo', { mutationId: id })
-    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+    expect(remade(home, tripId)).not.toHaveProperty('Peanuts')
     home.run(home.alex, 'removePantryItem', { pantryItemId })
-    expect(amounts(home, tripId).Peanuts).toBe(100)
+    expect(remade(home, tripId).Peanuts).toBe(100)
   })
 })
 
-describe('undoing "Used up" on a batch', () => {
-  it.each([
-    ['', false],
-    [' when the other person already added it again', true],
-  ])('puts an ingredient that left the list back once%s', (_, isAddedAgain) => {
-    const home = testHousehold()
-    const wingsId = home.addDinner('Wings', [])
-    setSauces(home, wingsId, [addSauce(home, 'Peanut sauce', 2, [{ food: 'Peanuts', amount: 100, unit: 'g' }])])
-    plan(home, wingsId, '2026-12-05', '2026-12-13')
-    const { pantryItemId } = stock(home, 'Peanut sauce', 1).value
-    const tripId = home.addTrip()
-    home.setNow(NOON + DAY)
-    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
-    expect(amounts(home, tripId)).toEqual({})
-    if (isAddedAgain) home.addItem(tripId, 'Peanuts', { amount: 100, unit: 'g' }, home.sam)
-    home.run(home.alex, 'undo', { mutationId: id })
-    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Peanuts', 100]])
-  })
-
-  it.each([3, 4])('still buys the ingredients when the other person also says %d dinners of it are gone', (atHome) => {
-    const { home } = wings(1)
-    const { pantryItemId } = stock(home, 'Peanut sauce', atHome).value
-    const tripId = home.addTrip()
-    home.setNow(NOON + DAY)
-    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
-    home.setNow(NOON + DAY + 1000)
-    home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
-    home.run(home.alex, 'undo', { mutationId: id })
-    expect(amounts(home, tripId).Peanuts).toBe(400)
-  })
+it.each([3, 4])('still buys the ingredients when the other person also says %d dinners of it are gone', (atHome) => {
+  const { home } = wings(1)
+  const { pantryItemId } = stock(home, 'Peanut sauce', atHome).value
+  const tripId = home.addTrip()
+  home.setNow(NOON + DAY)
+  const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+  home.setNow(NOON + DAY + 1000)
+  home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+  home.run(home.alex, 'undo', { mutationId: id })
+  expect(remade(home, tripId).Peanuts).toBe(400)
 })
 
 it('offers to take the ingredients off once ready-made sauce is bought, and leaves the row until then', () => {

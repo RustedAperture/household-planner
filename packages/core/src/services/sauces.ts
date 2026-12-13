@@ -1,11 +1,10 @@
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { dayIn, foodKey, planSauces, sauceFor, type Day, type DaySauce, type DinnerToCook, type Sauce } from '../domain'
-import type { Change, Reader } from './change'
+import type { Reader } from './change'
 import { plannedBetween, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
-import { householdOf, today } from './periods'
+import { householdOf } from './periods'
 import { findByFood, pantryItems } from './stock'
-import { openTrips, remakeList } from './trips'
 
 const { dinner } = schema
 
@@ -54,18 +53,4 @@ export function dinnersToCook(db: Reader, householdId: string, first: Day, last:
         }]
       : [],
   )
-}
-
-/** When someone corrects how much of a batch is left, the lists buy more or less for that sauce. */
-export function followBatch(change: Change, pantryItemId: string) {
-  const { foodKeys } = change.need('pantryItem', pantryItemId)
-  const sauces = allSauces(change.db, change.householdId).filter((s) => foodKeys.includes(foodKey(s.name)))
-  if (sauces.length > 0) updateListsForSauces(change, sauces.map(toSauce))
-}
-
-/** A sauce's batch can cover any later dinner, so every open list follows a change to it. */
-export function updateListsForSauces(change: Change, sauces: readonly Sauce[]) {
-  const foods = new Set(sauces.flatMap((s) => s.recipe.ingredients.map((i) => foodKey(i.food))))
-  const day = today(change.db, change.householdId, change.now)
-  for (const trip of openTrips(change.db, change.householdId)) if (trip.lastDinner >= day) remakeList(change, trip, foods)
 }

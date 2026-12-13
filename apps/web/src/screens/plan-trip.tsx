@@ -19,6 +19,7 @@ export function PlanTrip() {
   const dinners = useRead('dinners')
   const today = useRead('home').data?.today
   const [pickedDay, setPickedDay] = useState<string>()
+  const [filledDay, setFilledDay] = useState('')
   const plan = useChange('planDinner')
   const eatOut = useChange('planEatingOut')
   const clear = useChange('clearDay')
@@ -28,14 +29,14 @@ export function PlanTrip() {
   const days = Array.from({ length: planned.data.dayCount }, (_, i) => addDays(first, i))
   const on = new Map(planned.data.dinners.map((d) => [d.day, d]))
   const empty = days.filter((d) => !on.has(d))
-  const day = pickedDay ?? empty[0] ?? days[0]!
+  const day = pickedDay ?? empty.find((d) => d > filledDay) ?? empty[0] ?? (filledDay || days[0]!)
   const now = on.get(day)
   const isBusy = plan.isBusy || eatOut.isBusy || clear.isBusy
 
   const then = (done: { id: string } | null, text: string) => {
     if (!done) return
-    const left = empty.filter((d) => d !== day)
-    setPickedDay(left.find((d) => d > day) ?? left[0] ?? day)
+    setPickedDay(undefined)
+    setFilledDay(day)
     toast(text, { label: 'Undo', run: () => void undo(done.id) })
   }
   return (

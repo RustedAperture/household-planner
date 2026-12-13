@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
+import { listChangesOf } from '../domain'
 import { read } from '../index'
 import { DAY, NOON, testHousehold } from './household.testing'
 
@@ -135,5 +136,22 @@ describe('easy dinners', () => {
     const tripId = home.addTrip()
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Frozen pizza', 1]])
     expect(read(home.db, home.alex, 'dinners', {}, home.now)[0]!.atHome).toEqual({ count: 2, place: 'Freezer' })
+  })
+
+  it('are offered to a list that is already made, and again when more are needed', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const dinnerId = randomUUID()
+    const planOn = (day: string) => home.run(home.alex, 'planDinner', { day, dinnerId })
+    const changes = () => listChangesOf(home.shopping(tripId))
+    home.run(home.alex, 'addEasyDinner', { dinnerId, name: 'Frozen pizza', keepOnHand: 2, atHome: 2 })
+    planOn('2026-12-14')
+    expect(changes()).toMatchObject({ add: ['Frozen pizza'] })
+    home.run(home.alex, 'remakeList', { tripId })
+    planOn('2026-12-15')
+    expect(changes()).toMatchObject({ change: ['Frozen pizza'] })
+    home.run(home.alex, 'remakeList', { tripId })
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Frozen pizza', 2]])
+    expect(changes()).toBeNull()
   })
 })

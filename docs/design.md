@@ -68,7 +68,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Same item added twice** stays as two rows with a Check entry. Merge is a person's choice.
 
-**A changed dinner never changes a list by itself.** The open list offers what would be added, changed and removed. "Not now" is remembered for exactly those changes, so a later one asks again.
+**A changed dinner never changes a list by itself.** Nor does a changed recipe, sauce, batch, number of servings or an undo. The open list offers what would be added, changed and removed. "Update list" does exactly what was offered, and "Not now" is remembered for exactly that, so a later change asks again.
 
 **Rows stay put.** Order is department, then store, then creation order. Ticking never moves a row, and skipping moves it to the end of its department. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
@@ -90,6 +90,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 ## Pantry
 
 - An item is counted in dinners left, or is only in stock, low or out.
+- `use_soon_since` is when someone chose Use soon. Anything bought after that makes it Good again, so an undone or late purchase needs nothing extra.
 - `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it. Cooking is written down even when the pantry shows none left, and a purchase that arrives late checks for dinners already cooked since.
 - A receipt only knows the day. So a purchase is dated by its tick, or by noon if nobody ticked it that day. Lines without a list item look for one again when they are renamed and when the receipt is confirmed.
 - Each list item owns one "bought" movement, or one a day if it is on receipts from several days. Its amount is the confirmed receipt's lines if there are any, else the dinners it covers if purchased, else zero. Receipt lines that match no list item own their own movement. Changing a match recomputes both.

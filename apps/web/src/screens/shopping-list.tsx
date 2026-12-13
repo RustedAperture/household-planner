@@ -46,7 +46,7 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
 function List({ store, state, view, openItemId }: { store: ShoppingStore; state: ShoppingState; view: ShoppingSnapshot; openItemId?: string }) {
   const myNew = useMemo(() => new Set(view.items.filter((i) => i.addedBy === view.me.userId).map((i) => i.id)), [view])
   const { touchedAt, onTouch } = useTouch()
-  const { items, showMine } = useSteadyRows(store, view.items, myNew, touchedAt)
+  const { items, stores, showMine } = useSteadyRows(store, view, myNew, touchedAt)
   const isOnline = state.connection === 'online'
   // These sit above the rows, so they also wait for a quiet moment before they push the rows up or down.
   const connection = useSteady(state.connection, touchedAt)
@@ -105,7 +105,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
           {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
           <main className="order-4 flex flex-col gap-4" onPointerDown={onTouch}>
             {items.length === 0 && <Empty>Nothing on the list yet.</Empty>}
-            {byStore(here, view.stores).map((s) => (
+            {byStore(here, stores).map((s) => (
               <StoreGroup key={`${at!.department}:${s.id}`} name={s.name} items={s.items}>
                 {s.items.map((item) => <ItemRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} />)}
               </StoreGroup>
@@ -163,8 +163,10 @@ function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
 }
 
 /** Anything from the other phone waits for a quiet moment, because even a longer name can push rows down. What I do shows at once. */
-function useSteadyRows(store: ShoppingStore, items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>) {
-  const shown = useSteady(items, touchedAt)
+function useSteadyRows(store: ShoppingStore, { items, stores }: ShoppingSnapshot, mine: ReadonlySet<string>, touchedAt: RefObject<number>) {
+  // Stores wait together with the rows, because a new order moves whole groups.
+  const steady = useSteady(useMemo(() => ({ items, stores }), [items, stores]), touchedAt)
+  const shown = steady.items
   const acted = useRef({ since: shown, marks: new Map<string, ListItem['marks'] | 'live'>() })
   if (acted.current.since !== shown) acted.current = { since: shown, marks: new Map() }
   const live = new Map(items.map((i) => [i.id, i]))
@@ -174,6 +176,7 @@ function useSteadyRows(store: ShoppingStore, items: ListItem[], mine: ReadonlySe
     return marks ? { ...i, marks: marks === 'live' ? (live.get(i.id)?.marks ?? i.marks) : marks } : i
   }
   return {
+    stores: steady.stores,
     items: [...shown.map(inPlace), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))],
     /** Shows a row as my change left it. What the other phone does to that row afterwards waits like the rest. */
     showMine: async <T,>(itemId: string, save: () => Promise<T>): Promise<T> => {
@@ -369,7 +372,7 @@ function ListChanges({ changes, tripId }: { changes: NonNullable<ReturnType<type
           await shoppingStore(tripId).sync()
         }}>Not now</Button>
         <Button size="small" disabled={isBusy} onClick={async () => {
-          await remake.run({ tripId, foods: changes.foods })
+          await remake.run({ tripId, keys: changes.keys })
           await shoppingStore(tripId).sync()
         }}>Update list</Button>
       </div>

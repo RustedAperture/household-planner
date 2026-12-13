@@ -194,7 +194,7 @@ export function listChangesOf(snapshot: ShoppingSnapshot) {
   const open = snapshot.checks.filter((c) => c.kind === 'list-change' && !snapshot.answered.includes(c.key))
   if (open.length === 0) return null
   const named = (how: ServerCheck['how']) => open.filter((c) => c.how === how).map((c) => c.title)
-  return { add: named('add'), change: named('change'), remove: named('remove'), foods: open.flatMap((c) => c.foods ?? []), keys: open.map((c) => c.key) }
+  return { add: named('add'), change: named('change'), remove: named('remove'), keys: open.map((c) => c.key) }
 }
 
 export function tripTotals(items: readonly ListItem[]) {

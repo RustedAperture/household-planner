@@ -357,8 +357,8 @@ export const pantryItem = sqliteTable(
     /** Worked out from the movements each time they change. Null means nobody knows yet. */
     dinnersLeft: integer('dinners_left'),
     level: text('level', { enum: ['in', 'low', 'out'] }),
-    /** Someone saw it needs eating. Buying more clears it. */
-    isUseSoon: bool('is_use_soon').notNull().default(false),
+    /** When someone saw it needs eating. Food bought after that makes it fresh again. */
+    useSoonSince: time('use_soon_since'),
     note: text('note').notNull().default(''),
     /** When a person last said how much there is, or bought some. */
     checkedAt: time('checked_at'),

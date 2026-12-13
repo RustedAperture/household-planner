@@ -13,6 +13,7 @@ const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt 
 
 - Start with get_overview. It has today's date, the plan, the weekly plan, favourites and what the household wants you to know.
 - All money is in whole cents. Dates are YYYY-MM-DD. Ids come from the read tools.
+- A shopping list never changes by itself. After you change dinners, recipes, sauces or the pantry, look at preview_list_changes for each open trip, tell the person what it says, and use remake_list when they want it.
 - Never make up an amount, a price or a receipt line. Leave it empty (null) and say what is missing. When you give a price, say where it came from in priceSource.
 - Receipts you save are drafts. Only a person can confirm one, and it counts in the budget only then. Copy each line's printed text into rawText, and set isNameUnsure when you are guessing what it means. The lines, tax and discount must add up to the total. If they do not, say so.
 - Add the receipt's photo with add_photo. If that fails, tell the person to tap "Add missing photo" in the app.
@@ -88,7 +89,7 @@ const WRITES: Record<string, Write> = {
   rate_dinner: { name: 'rateDinner', about: 'Save someone’s own rating, note and what is left. Never rate a dinner yourself.' },
   create_trip: { name: 'createTrip', newId: 'tripId', about: 'Start a shopping trip. Its list is made from the dinners between the first and last dinner, less what is at home.' },
   update_trip: { name: 'updateTrip', about: 'Change a trip’s shopping day or dinner dates.' },
-  remake_list: { name: 'remakeList', about: 'Make a trip’s list again from the plan. Prices, stores and ticks stay. Use preview_list_changes first.' },
+  remake_list: { name: 'remakeList', about: 'Make a trip’s list again from the plan. Prices, stores and ticks stay. Use preview_list_changes first.', preset: { keys: undefined } },
   add_list_item: { name: 'addItem', newId: 'itemId', about: 'Add an item to a trip’s list.' },
   add_foods_to_list: { name: 'addFoods', about: 'Put several foods on a trip’s list at once, with their last price and store. Foods already on it are skipped.' },
   tick_list_item: { name: 'tickItem', about: 'Mark an item as bought, only when the person says they bought it. It goes into the pantry. Only a person can untick it.', preset: { seen: [] } },

@@ -43,7 +43,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
 
   const changeServings = (next: number) => {
     setServings(next)
-    if (planned && !planned.isCooked) void setDayServings.run({ plannedId: planned.id, servings: next }).then((done) => !done && setServings(data.servings))
+    if (planned && !planned.isCooked) return setDayServings.run({ plannedId: planned.id, servings: next }).then((done) => !done && setServings(data.servings))
   }
   const ingredients = scaleIngredients(data.ingredients, data.servings, servings) as DinnerData['ingredients']
   // A batch is made whole, so only a sauce for one dinner grows with it.

@@ -38,9 +38,11 @@ const BLACK = '#000000'
 export function shadesOf(hex: string, page: { light: string; dark: string }) {
   const soft = { light: mix(hex, WHITE, 0.9), dark: mix(hex, '#101010', 0.82) }
   const fill = until(hex, BLACK, (c) => contrast(c, WHITE) >= 4.6)
+  // Still dark enough for white text: the two limits leave room for each other.
+  const darkFill = until(fill, WHITE, (c) => contrast(c, page.dark) >= 2.7)
   const link = until(hex, BLACK, (c) => contrast(c, page.light) >= 4.6 && contrast(c, soft.light) >= 4.6)
   return {
-    light: { fill, soft: soft.light, onSoft: until(hex, BLACK, (c) => contrast(c, soft.light) >= 7), bar: mix(hex, WHITE, 0.55), link, linkHover: mix(link, BLACK, 0.25) },
-    dark: { fill, soft: soft.dark, onSoft: until(hex, WHITE, (c) => contrast(c, soft.dark) >= 9), bar: mix(hex, BLACK, 0.5), link: until(hex, WHITE, (c) => contrast(c, page.dark) >= 7 && contrast(c, soft.dark) >= 7), linkHover: WHITE },
+    light: { fill, soft: soft.light, onSoft: until(hex, BLACK, (c) => contrast(c, soft.light) >= 7), bar: mix(fill, WHITE, 0.55), link, linkHover: mix(link, BLACK, 0.25) },
+    dark: { fill: darkFill, soft: soft.dark, onSoft: until(hex, WHITE, (c) => contrast(c, soft.dark) >= 9), bar: mix(darkFill, BLACK, 0.5), link: until(hex, WHITE, (c) => contrast(c, page.dark) >= 7 && contrast(c, soft.dark) >= 7), linkHover: WHITE },
   }
 }
