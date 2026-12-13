@@ -28,7 +28,7 @@ export function toast(text: string, action?: Toast['action']) {
 export function Toasts() {
   const shown = useSyncExternalStore((listener) => (listeners.add(listener), () => listeners.delete(listener)), () => current)
   return (
-    <div aria-live="polite" className="pointer-events-none fixed right-0 bottom-(--keyboard) left-(--side) z-50 mx-auto max-w-lg px-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
+    <div aria-live="polite" className="pointer-events-none fixed right-[env(safe-area-inset-right)] bottom-(--keyboard) left-[calc(var(--side)+env(safe-area-inset-left))] z-50 mx-auto max-w-lg px-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
       {shown && (
         <div key={shown.id} role="status" className="fade-in pointer-events-auto flex min-h-14 items-center gap-2 rounded-xl bg-toast py-1.5 pr-1.5 pl-4 text-[15px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,.22)]">
           <span className="flex-1">{shown.text}</span>

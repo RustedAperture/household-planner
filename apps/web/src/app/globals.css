@@ -109,12 +109,27 @@
   }
 }
 
-/* A bar along the bottom. The shadow covers the hairline that rounding can leave under it. */
+/* Keeps clear of what the phone draws over the sides, such as the clock beside the page on a folding iPhone. */
+@utility clear-sides {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+/* The same for a pop-up with its own padding. One in the middle of a wide screen may be clear already. */
+@utility clear-sides-sheet {
+  --beside: max(0px, (100vw - 42rem) / 2);
+  padding-right: calc(1.25rem + max(0px, env(safe-area-inset-right) - var(--beside)));
+  padding-left: calc(1.25rem + max(0px, env(safe-area-inset-left) - var(--beside)));
+}
+
+/* A bar along the bottom, out to both edges of the screen. The shadow covers the hairline that rounding can leave under it. */
 @utility bottom-bar {
   position: sticky;
   bottom: 0;
   z-index: 10;
-  margin-top: auto;
+  margin: auto calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left));
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
   border-top-width: 1px;
   background: var(--card);
   box-shadow: 0 4px 0 var(--card);

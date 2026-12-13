@@ -38,7 +38,7 @@ export function Screen({ children, isWide }: { children: ReactNode; isWide?: boo
   }, [place])
   return (
     <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', isWide ? '[--page:68rem]' : '[--page:42rem]')}>
-      <div className="flex min-h-full flex-col pt-[env(safe-area-inset-top)]">{children}</div>
+      <div className="clear-sides flex min-h-full flex-col pt-[env(safe-area-inset-top)]">{children}</div>
     </div>
   )
 }

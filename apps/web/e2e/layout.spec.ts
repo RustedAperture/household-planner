@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, swipe, test } from './app'
 
 const DESKTOP = { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false }
@@ -88,6 +88,22 @@ test('a pop-up stays above the keyboard, and the page behind it stays still', as
   await expect.poll(() => bottomOf(page, 'Next')).toBeLessThanOrEqual(height - 336)
   await swipe(page, page.getByRole('dialog').getByRole('heading'), 60)
   expect(await frame(page).evaluate((el) => el.scrollTop)).toBe(top)
+})
+
+test('nothing sits under the clock a folding iPhone draws beside the page', async ({ demo, browser }) => {
+  const { page, context } = await demo.phone(browser, 'alex', { viewport: { width: 466, height: 678 } })
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { right: 75 } })
+  const rightOf = async (target: Locator) => {
+    const box = (await target.boundingBox())!
+    return box.x + box.width
+  }
+  await page.goto('/pantry')
+  await expect.poll(() => rightOf(page.getByRole('main'))).toBe(391)
+  expect(await rightOf(page.getByRole('navigation', { name: 'Main' }))).toBe(466)
+  await page.getByRole('button', { name: 'Add an item' }).click()
+  expect(await rightOf(page.getByRole('dialog'))).toBe(466)
+  expect(await rightOf(page.getByRole('dialog').getByRole('button', { name: 'Next', exact: true }))).toBeLessThanOrEqual(391)
 })
 
 test('everything a finger can do on a list, a mouse can do on a desktop', async ({ demo, browser }) => {
