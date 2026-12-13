@@ -1,6 +1,8 @@
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { createHousehold, makePhoneCode, RuleError } from '@planner/core'
-import { appUrl, open } from './data'
+import { backup, restore } from './backup'
+import { appUrl, backupDir, dataDir, migrationsDir, open } from './data'
 import { makeDemo } from './demo'
 
 const HELP = `Household planner
@@ -8,11 +10,13 @@ const HELP = `Household planner
   install --name "Our house" [--time-zone America/Toronto]   Create the household and the first invite code
   phone-code --email you@example.com                         A new-phone code, for when nobody can sign in
   demo                                                       Create a made-up household to try the app
+  backup [--to folder] [--keep 30]                           Copy the database and photos. Safe while the app runs
+  restore <backup file>                                      Put a backup in place. Stop the app first
 `
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { name: { type: 'string' }, 'time-zone': { type: 'string' }, email: { type: 'string' } },
+  options: { name: { type: 'string' }, 'time-zone': { type: 'string' }, email: { type: 'string' }, to: { type: 'string' }, keep: { type: 'string' } },
 })
 
 const joinLink = (code: string) => `${appUrl()}/join#${encodeURIComponent(code)}`
@@ -32,6 +36,18 @@ const commands: Record<string, () => void | Promise<void>> = {
     const { codes } = makeDemo(open())
     console.log('The demo household is ready. Each link works once, for 24 hours.\n')
     for (const { name, code } of codes) console.log(`  ${name}: ${joinLink(code)}`)
+  },
+  async backup() {
+    const { file, photosCopied, lostPhotos, removed } = await backup({ dataDir: dataDir(), to: path.resolve(values.to ?? backupDir()), keep: Number(values.keep ?? 30) })
+    console.log(`Saved and checked: ${file}\nNew photos copied: ${photosCopied}. Old backups removed: ${removed}.`)
+    if (lostPhotos) console.error(`${lostPhotos} photos were already missing from the app’s data folder.`)
+  },
+  restore() {
+    const from = positionals[1]
+    if (!from) throw new RuleError('bad-input', 'Add the backup file to restore.')
+    const { aside, lostPhotos } = restore({ from: path.resolve(from), dataDir: dataDir(), migrationsDir: migrationsDir() })
+    console.log(`Restored. Start the app again.${aside ? `\nWhat was there before is at ${aside}.` : ''}\nIf you removed a person, phone or ChatGPT since this backup, remove them again in Settings.`)
+    if (lostPhotos) console.error(`${lostPhotos} photos are missing from this backup.`)
   },
 }
 
