@@ -149,13 +149,14 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
 
 /**
  * A receipt only knows the day, so a tick on that day says better when the food came home. A tick made
- * on a later day, or after the receipt was confirmed, is someone catching up.
+ * on another day, or after the receipt was confirmed, does not.
  */
 function boughtAt(db: Reader, householdId: string, tickedAt: number, receipts: readonly Row<'receipt'>[]): number {
   if (receipts.length === 0) return tickedAt
   const guesses = receipts.map((r) => {
     const midday = noon(db, householdId, r.boughtOn)
-    return tickedAt <= Math.min(midday + 12 * 3_600_000, r.confirmedAt!) ? tickedAt : Math.min(midday, r.confirmedAt!)
+    const isSameDay = Math.abs(tickedAt - midday) <= 12 * 3_600_000
+    return isSameDay && tickedAt <= r.confirmedAt! ? tickedAt : Math.min(midday, r.confirmedAt!)
   })
   return Math.min(...guesses)
 }

@@ -55,13 +55,13 @@ function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   const items = row.tripId ? itemsOnList(change.db, change.householdId, row.tripId) : []
   const match = suggestMatch(line, row.storeId, items)
   const item = items.find((i) => i.id === match?.id) ?? null
-  change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(change, line, item) })
+  change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(line, item, item && originalPlan(change.db, change.householdId, item.tripId)) })
 }
 
 /** Compared with the original plan, so changing the list in the shop does not hide a swap or a stock-up. */
-function kindOf(change: Change, line: LineRow, item: TripItemRow | null): LineRow['kind'] {
+function kindOf(line: LineRow, item: TripItemRow | null, plan: readonly TripItemRow[] | null): LineRow['kind'] {
   if (!item) return 'unplanned'
-  const planned = originalPlan(change.db, change.householdId, item.tripId)?.find((i) => i.id === item.id)
+  const planned = plan?.find((i) => i.id === item.id)
   const isSwapped = item.swappedFrom !== null && planned?.foodKey !== item.foodKey
   return isSwapped ? 'substitution' : suggestKind(line, planned ?? item)
 }
@@ -70,7 +70,9 @@ function kindOf(change: Change, line: LineRow, item: TripItemRow | null): LineRo
 export function relabelLines(change: Change, tripId: string) {
   const { db, householdId } = change
   const rows = db.select({ line: receiptLine }).from(receiptLine).innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId))).where(and(eq(receiptLine.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt), eq(receiptLine.isMatchChosen, false))).all()
-  for (const { line } of rows) if (line.tripItemId) change.update('receiptLine', line.id, { kind: kindOf(change, line, change.need('tripItem', line.tripItemId)) })
+  if (rows.length === 0) return
+  const plan = originalPlan(db, householdId, tripId)
+  for (const { line } of rows) if (line.tripItemId) change.update('receiptLine', line.id, { kind: kindOf(line, change.need('tripItem', line.tripItemId), plan) })
 }
 
 function checkReceipt(change: Change, row: ReceiptRow) {
@@ -230,9 +232,10 @@ export const receiptMutations = {
           tripItemId,
           isMatchChosen: true,
           extraCount: null,
-          kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? kindOf(change, line, item) : item ? 'substitution' : 'unplanned'),
+          kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? kindOf(line, item, originalPlan(change.db, change.householdId, item.tripId)) : item ? 'substitution' : 'unplanned'),
         }),
       })
+      if (patch.name) matchLine(change, change.need('receiptLine', lineId), row)
       bump(change, row)
       refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
     },
@@ -279,6 +282,8 @@ export const receiptMutations = {
       const row = draft(change, receiptId, version)
       if (row.status === 'confirmed') return
       checkReceipt(change, row)
+      // An item can reach the list after the receipt was typed in, from a phone that had no signal.
+      for (const line of linesOf(change.db, change.householdId, receiptId)) if (!line.tripItemId) matchLine(change, line, row)
       change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })
       keepPeriod(change, row.period)
       refreshReceiptStock(change, receiptId)

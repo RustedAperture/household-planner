@@ -125,10 +125,16 @@ function itemsBefore(db: Reader, householdId: string, tripId: string, moment: nu
     .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), inArray(changeLog.entityId, ids)))
     .orderBy(changeLog.seq)
     .all()
-  const swaps = new Set(changes.filter((c) => c.field === 'swappedFrom' && c.at >= moment - TYPED_JUST_BEFORE).map((c) => c.mutationId))
+  // From such a swap on, everything about the item is about what replaced it.
+  const swaps = new Set(changes.filter((c) => c.field === 'swappedFrom' && c.after !== null && c.at >= moment - TYPED_JUST_BEFORE).map((c) => c.mutationId))
+  const swapped = new Set<string>()
   const rows = new Map<string, Record<string, unknown>>()
   for (const c of changes) {
-    if (c.at >= moment || swaps.has(c.mutationId)) continue
+    if (c.at >= moment || swapped.has(c.entityId)) continue
+    if (swaps.has(c.mutationId)) {
+      swapped.add(c.entityId)
+      continue
+    }
     if (c.field === '*') rows.set(c.entityId, { ...(c.after as object) })
     else if (rows.has(c.entityId)) rows.get(c.entityId)![c.field] = c.after
   }

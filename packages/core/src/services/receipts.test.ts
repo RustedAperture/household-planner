@@ -113,6 +113,19 @@ describe('what a receipt adds to the pantry', () => {
     expect(home.pantry()).toEqual({ 'Chicken thighs': 4 })
   })
 
+  it.each([
+    ['the line is given the item’s name', (home: Home, receiptId: string) => home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[0]!.id, name: 'Chicken thighs' }), 'Poulet', true],
+    ['the item arrives from a phone after the receipt', (home: Home, _: string, tripId: string) => home.run(home.sam, 'tickItem', { itemId: home.addItem(tripId, 'Chicken thighs'), seen: [] }), 'Chicken thighs', false],
+  ] as const)('counts a purchase once when %s', (_, act, printed, isOnList) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    if (isOnList) home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Chicken thighs'), seen: [] })
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: printed, cents: 1000 }] })
+    act(home, receiptId, tripId)
+    home.confirm(receiptId)
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
+  })
+
   it('keeps the food when the item on a confirmed receipt is merged into another', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -190,6 +203,7 @@ describe('confirming a receipt', () => {
     const itemId = home.addItem(tripId, 'Bread', { quotedCents: 300 })
     home.setNow(NOON + DAY)
     home.run(home.alex, 'swapItem', { itemId, name: 'Bagels' })
+    home.run(home.alex, 'updateItem', { itemId, quotedCents: 500 })
     home.setNow(NOON + DAY + 1000)
     home.run(home.alex, 'tickItem', { itemId, seen: [] })
     home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Bagels', cents: 400 }] }))

@@ -1,4 +1,4 @@
-import { type Amount, formatAmount, NUMBER_PATTERN, parseAmount, parseNumber } from './amounts'
+import { type Amount, formatAmount, isUnit, NUMBER_PATTERN, parseAmount, parseNumber } from './amounts'
 import { foodKey, foodWords } from './food'
 
 export interface Ingredient extends Amount {
@@ -27,8 +27,8 @@ export interface DayChange {
   addedSteps?: Step[]
 }
 
-/** "2 minutes" next to "eggs" is never two eggs. */
-const NEVER_LINKED = /^(second|sec|minute|min|hour|hr|day|degree|cm|inch)$/
+/** What follows the number in "2 minutes", "2-minute", "2 to 3 hrs", "300°" or "2-inch". None of them scale. */
+const FIXED_SIZE = new RegExp(`^(?:\\s*(?:-|–|—|to|or)\\s*${NUMBER_PATTERN})?[\\s-]*(?:(?:more|extra|full)\\s+)?(?:°|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?|degrees?|cm|mm|inch|inches)\\b)`, 'i')
 
 const TOKEN = /\{i:([^}]+)\}/g
 
@@ -53,8 +53,12 @@ export function linkStep(text: string, ingredients: readonly Ingredient[]): stri
   const linked = [...text.matchAll(TOKEN)].map((t) => [t.index, t.index + t[0].length] as const)
   return text.replace(pattern, (match, offset: number) => {
     if (linked.some(([start, end]) => start <= offset && offset < end)) return match
-    const after = foodWords(text.slice(offset + match.length).split(/[.;!?]/)[0]!.split(/\s+/).slice(0, 5).join(' '))
     const [bare] = new RegExp(`^${NUMBER_PATTERN}`).exec(match)!
+    if (FIXED_SIZE.test(text.slice(offset + bare.length))) return match
+    const rest = text.slice(offset + match.length)
+    // "2 tbsp. olive oil" goes on after its full stop. "Cook 2 minutes. Eggs" does not.
+    const sentence = (isUnit(match.slice(bare.length).trim()) ? rest.replace(/^\./, '') : rest).split(/[.;!?]/)[0]!
+    const after = foodWords(sentence.split(/\s+/).slice(0, 5).join(' '))
     const isSame = (i: Ingredient, amount: Amount) =>
       i.amount !== null && amount.amount !== null && Math.abs(i.amount - amount.amount) < 0.001 && i.unit === amount.unit
     const named = (i: Ingredient, words: string[]) => foodWords(i.food).some((w) => words.includes(w))
@@ -65,7 +69,6 @@ export function linkStep(text: string, ingredients: readonly Ingredient[]): stri
 
     // "2 eggs" has no unit, so the word after the number is the food itself.
     const words = foodWords(match.slice(bare.length)).concat(after)
-    if (words[0] && NEVER_LINKED.test(words[0])) return match
     const unitless = ingredients.filter((i) => isSame(i, { amount: parseNumber(bare), unit: '' }) && named(i, words.slice(0, 2)))
     return unitless.length === 1 ? `{i:${unitless[0]!.id}}${match.slice(bare.length)}` : match
   })

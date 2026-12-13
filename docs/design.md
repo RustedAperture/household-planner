@@ -81,7 +81,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 - An item is counted in dinners left, or is only in stock, low or out.
 - `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it. Cooking is written down even when the pantry shows none left, and a purchase that arrives late checks for dinners already cooked since.
-- A receipt only knows the day. So a purchase is dated by its tick, or by noon if nobody ticked it that day.
+- A receipt only knows the day. So a purchase is dated by its tick, or by noon if nobody ticked it that day. Lines without a list item look for one again when they are renamed and when the receipt is confirmed.
 - Each list item owns one "bought" movement. Its amount is the confirmed receipt's lines if there are any, else the dinners it covers if purchased, else zero. Receipt lines that match no list item own their own movement. Changing a match recomputes both.
 - Once a receipt from that store is confirmed, a ticked item that is not on it adds nothing until someone answers a Check entry.
 - Cooking adds one movement per counted ingredient, keyed by the planned dinner, so two taps count once and Undo removes exactly those.
