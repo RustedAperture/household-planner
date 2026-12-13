@@ -4,7 +4,7 @@ import type { QueryResult } from '@planner/core'
 import { foodKey, PLACES, shortDate, weekdayNumber, type Place } from '@planner/core/domain'
 import { ChevronDown, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { useChange, useRead } from '@/client/api'
+import { undo, useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Body, Empty, Head, Nav, Screen, Waiting } from '@/components/parts'
 import { Badge, Button, Chips, Choose, cn, Field, Forward, Input, Row, Rows, SearchField, Segments, Sheet, StepperRow } from '@/components/ui'
@@ -109,9 +109,10 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
         <div className="flex flex-col gap-1.5"><span className="text-[15px] font-medium">Best before</span><DatePick label="Best before" className="h-12 w-full" value={item.bestBefore ?? ''} onChange={(bestBefore) => void update.run({ pantryItemId: item.id, bestBefore })} /></div>
       </div>
       <Button look="outline" disabled={setStock.isBusy} onClick={async () => {
-        if (!(await setStock.run({ pantryItemId: item.id, ...(isCounted ? { dinnersLeft: 0 } : { level: 'out' }) }))) return
+        const done = await setStock.run({ pantryItemId: item.id, ...(isCounted ? { dinnersLeft: 0 } : { level: 'out' }) })
+        if (!done) return
         onClose()
-        toast(`${item.name} used up`, { label: 'Undo', run: () => void setStock.run({ pantryItemId: item.id, ...(isCounted ? { dinnersLeft: item.dinnersLeft } : { level: item.level }) }) })
+        toast(`${item.name} used up`, { label: 'Undo', run: () => void undo(done.id) })
       }}>Used up</Button>
     </Sheet>
   )

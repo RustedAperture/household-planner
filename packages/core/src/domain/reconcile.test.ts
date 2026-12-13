@@ -114,6 +114,7 @@ describe('matching lines to the list', () => {
     { id: 'oil', name: 'Olive oil', amount: 500, unit: 'mL', storeId: 'a' },
     { id: 'turkey', name: 'Turkey', amount: 1, unit: '', storeId: 'b' },
     { id: 'peas', name: 'Peas', amount: 1, unit: '', storeId: 'b' },
+    { id: 'tomatoes', name: 'Tomatoes', amount: 1, unit: '', storeId: 'b' },
   ]
   const bought = (name: string, amount: number | null = null, unit = '') => ({ name, count: 1, amount, unit })
 
@@ -125,6 +126,8 @@ describe('matching lines to the list', () => {
     ['Navel oranges', null],
     ['Ground turkey', 'turkey'],
     ['Turkey breast with broth', 'turkey'],
+    ['Tomatoes on the vine', 'tomatoes'],
+    ['Whole peeled tomatoes in tomato juice', null],
     ['Turkey gravy sauce', null],
     ['Frozen peas', 'peas'],
   ])('%s', (name, id) => {

@@ -3,7 +3,8 @@ import { DEPARTMENTS, foodKey, PLACES } from '../../domain'
 import { RuleError, type Change } from '../change'
 import { day, id, name, note } from '../inputs'
 import { mutation } from '../runner'
-import { pantryItemFor, refreshPantryItem, setMovement } from '../stock'
+import { followBatch } from '../sauces'
+import { countMovement, levelMovement, pantryItemFor, refreshPantryItem, setMovement } from '../stock'
 
 const left = z.int().min(0).max(99)
 const level = z.enum(['in', 'low', 'out'])
@@ -13,13 +14,14 @@ function setStock(change: Change, itemId: string, input: { dinnersLeft?: number;
   if (isCounted ? input.dinnersLeft === undefined : input.level === undefined) {
     throw new RuleError('bad-input', isCounted ? 'This item is counted in dinners.' : 'This item is in stock, low or out.')
   }
-  setMovement(change, `${isCounted ? 'count' : 'level'}:${change.mutationId}`, {
+  setMovement(change, (isCounted ? countMovement : levelMovement)(change.mutationId), {
     pantryItemId: itemId,
     kind: isCounted ? 'counted' : 'level',
     amount: input.dinnersLeft ?? 0,
     level: isCounted ? null : input.level,
     at: change.now,
   })
+  followBatch(change, itemId)
 }
 
 export const pantryMutations = {
@@ -59,6 +61,7 @@ export const pantryMutations = {
     run(change, { pantryItemId }) {
       change.need('pantryItem', pantryItemId)
       change.update('pantryItem', pantryItemId, { removedAt: change.now })
+      followBatch(change, pantryItemId)
     },
   }),
 }

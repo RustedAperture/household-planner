@@ -187,7 +187,7 @@ export const shoppingMutations = {
     input: z.object({ tripId: id, foods: z.array(name).min(1).max(40) }),
     run(change, { tripId, foods }) {
       const { db, householdId } = change
-      openTrip(change, tripId)
+      if (openTrip(change, tripId).doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that list. Try again for the next one.')
       const onList = new Set(tripItems(db, householdId, tripId).filter((i) => i.removedAt === null).map((i) => i.foodKey))
       let position = lastPosition(db, householdId, tripId)
       const added: string[] = []

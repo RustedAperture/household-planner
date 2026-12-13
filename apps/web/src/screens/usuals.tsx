@@ -110,10 +110,8 @@ function UsualSheet({ usual: u, onEdit, onClose }: { usual: Usual; onEdit: () =>
   const setStock = useChange('setPantryStock')
   const atHome = [...new Map([u.own, ...u.kinds.flatMap((k) => k.foods)].flatMap((f) => (f.stock ? [[f.stock.pantryItemId, f] as const] : []))).values()]
   const useUp = async ({ name, stock }: Food) => {
-    const { pantryItemId, trackBy, dinnersLeft, level } = stock!
-    const isCounted = trackBy === 'dinners'
-    if (!(await setStock.run({ pantryItemId, ...(isCounted ? { dinnersLeft: 0 } : { level: 'out' }) }))) return
-    toast(`${name} used up`, { label: 'Undo', run: () => void setStock.run({ pantryItemId, ...(isCounted ? { dinnersLeft: dinnersLeft! } : { level: level! }) }) })
+    const done = await setStock.run({ pantryItemId: stock!.pantryItemId, ...(stock!.trackBy === 'dinners' ? { dinnersLeft: 0 } : { level: 'out' }) })
+    if (done) toast(`${name} used up`, { label: 'Undo', run: () => void undo(done.id) })
   }
   return (
     <Sheet title={u.name} isOpen onClose={onClose}>

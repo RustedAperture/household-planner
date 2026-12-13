@@ -105,7 +105,7 @@ async function writeExport() {
   addPage('Recipes', 'Bean stew', { Type: 'Gym', Servings: '2' }, recipe(['1 can beans'], 'Simmer.'))
   addPage('Recipes', 'Air fryer wings', { Type: 'Gym', Servings: '2' }, recipe(['1 kg chicken wings'], 'Fry.'))
   addPage('Recipes', 'Mystery bowl', { Type: 'Gym', Servings: '2' }, recipe(['1 cup quinoa'], 'Stir.'))
-  addPage('Recipes', 'Sticky sauce', { Type: 'Sauce' }, recipe(['2 tbsp honey'], 'Mix.'))
+  addPage('Recipes', 'Sticky sauce', { Type: 'Sauce' }, recipe(['2 limes'], 'Mix.'))
   mkdirSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta'))
   writeFileSync(path.join(folder, 'Planner/Databases/Recipes/Mushroom pasta/photo.png'), await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer())
 

@@ -8,7 +8,8 @@ import { peopleOf } from '../trips'
 import { mutation } from '../runner'
 import { recipesOn, updateLists } from './dinners'
 import { relabelLines } from './receipts'
-import { refreshItemStock, refreshReceiptStock } from '../stock'
+import { followBatch } from '../sauces'
+import { refreshItemStock, refreshReceiptStock, undoStock } from '../stock'
 
 const { changeLog, mutationLog } = schema
 
@@ -16,7 +17,7 @@ const { changeLog, mutationLog } = schema
 const CAN_UNDO = new Set([
   'tickItem', 'clearItem', 'skipItem', 'addItem', 'updateItem', 'swapItem', 'removeItem', 'answerCheck', 'addFoods',
   'planDinner', 'planEatingOut', 'clearDay', 'setDayServings', 'removeDinner', 'removeUsual',
-  'updateReceiptLine', 'removeReceipt', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget',
+  'updateReceiptLine', 'removeReceipt', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget', 'setPantryStock',
 ])
 
 const nameOf = (change: Change, userId: string) => peopleOf(change.db, change.householdId).find((p) => p.userId === userId)?.name ?? 'Someone'
@@ -49,6 +50,7 @@ export const undoMutations = {
       if (target.undoneBy) return { changedBy: null }
       if (!CAN_UNDO.has(target.name)) throw new RuleError('cannot-undo', 'This change cannot be undone here.')
 
+      if (target.name === 'setPantryStock') followBatch(change, undoStock(change, mutationId))
       const marks = undoMarks(change, target)
       let changedBy = marks?.changedBy ?? null
 

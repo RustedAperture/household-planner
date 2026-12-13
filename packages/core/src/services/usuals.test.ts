@@ -72,6 +72,24 @@ describe('breakfasts and snacks', () => {
     expect(usuals(home).trip).toBeNull()
   })
 
+  it('keeps what the other person counted when "Used up" is undone', () => {
+    const home = testHousehold()
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Smoked salmon', dinnersLeft: 1 }).value
+    home.setNow(NOON + 1000)
+    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    home.setNow(NOON + 2000)
+    home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 3 })
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(home.pantry()).toEqual({ 'Smoked salmon': 3 })
+  })
+
+  it('does not add to a list that the other person just finished', () => {
+    const home = bagels()
+    const tripId = home.addTrip()
+    home.run(home.sam, 'finishTrip', { tripId, isDone: true })
+    expect(home.tryRun(home.alex, 'addFoods', { tripId, foods: ['Bagels'] })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
   it('puts what can be eaten now first', () => {
     const home = bagels()
     home.run(home.alex, 'saveUsual', { usualId: randomUUID(), area: 'Breakfast', name: 'Yogurt', kinds: [] })

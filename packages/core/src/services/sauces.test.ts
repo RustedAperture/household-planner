@@ -73,6 +73,31 @@ describe('sauces on the shopping list', () => {
   })
 })
 
+describe('lists after a correction', () => {
+  it('drops the old sauce of every day when the new one is saved from a day that had its own', () => {
+    const { home, wingsId, days } = wings(1)
+    const dip = addSauce(home, 'Garlic dip', 1, [{ food: 'Sour cream', amount: 250, unit: 'mL' }])
+    const tripId = home.addTrip()
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'day', sauceIds: [dip] })
+    home.run(home.alex, 'setSauces', { dinnerId: wingsId, plannedId: days[0]!, scope: 'all', sauceIds: [dip] })
+    expect(amounts(home, tripId)).toEqual({ 'Chicken wings': 4, 'Sour cream': 1000 })
+  })
+
+  it('buys the ingredients again when the batch turns out smaller or is gone, and not when that is undone', () => {
+    const { home, sauceId } = wings(4)
+    const tripId = home.addTrip()
+    makeBatch(home, sauceId)
+    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+    const pantryItemId = read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Peanut sauce')!.id
+    const { id } = home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 0 })
+    expect(amounts(home, tripId).Peanuts).toBe(100)
+    home.run(home.alex, 'undo', { mutationId: id })
+    expect(amounts(home, tripId)).not.toHaveProperty('Peanuts')
+    home.run(home.alex, 'removePantryItem', { pantryItemId })
+    expect(amounts(home, tripId).Peanuts).toBe(100)
+  })
+})
+
 describe('sauces in the pantry', () => {
   it('takes a batch from its ingredients, then one dinner from the batch each time', () => {
     const { home, sauceId, days } = wings(4)
@@ -115,6 +140,17 @@ describe('sauces in the pantry', () => {
     home.run(home.sam, 'tickItem', { itemId, seen: [] }, { at: NOON + 11 * DAY, seenAt: NOON + 10 * DAY })
     const needed = home.shopping(tripId).items.find((i) => i.id === itemId)!.covers
     expect(home.pantry().Peanuts ?? 0).toBe(Math.max(1, needed) - 1)
+  })
+
+  it('goes back to low when a batch of something tracked as in or low is taken back', () => {
+    const home = testHousehold()
+    const sauceId = addSauce(home, 'Garlic butter', 3, [])
+    home.run(home.alex, 'addPantryItem', { name: 'Garlic butter', level: 'low' })
+    home.setNow(NOON + DAY)
+    const batchId = makeBatch(home, sauceId)
+    expect(home.pantry()).toEqual({ 'Garlic butter': 3 })
+    home.run(home.alex, 'undoBatch', { batchId })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 'low' })
   })
 
   it('still finds the batch after the sauce gets a new name, and counts one that sounds like a staple', () => {

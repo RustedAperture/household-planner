@@ -21,7 +21,7 @@ import { recipeOn, type PlannedRow } from '../dinners'
 import { amount, day, id, name, note, servings, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
-import { allSauces, batchesAtHome, sauceIdsOn, toSauce, updateListsForSauces } from '../sauces'
+import { allSauces, batchesAtHome, followBatch, sauceIdsOn, toSauce, updateListsForSauces } from '../sauces'
 import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { openTripsFor, peopleOf, remakeList } from '../trips'
 
@@ -216,7 +216,7 @@ export const dinnerMutations = {
       if (planned && planned.dinnerId !== dinner.id) throw new RuleError('changed-since', 'That day’s dinner has changed.')
       if (input.scope === 'day' && !planned) throw new RuleError('bad-input', 'Choose the day to change.')
       if (input.scope === 'day' && planned!.cookedAt) throw new RuleError('already-cooked', 'This dinner is already cooked, so that day keeps the version you made.')
-      const before = allSauces(change.db, change.householdId).filter((s) => sauceIdsOn(planned, dinner).includes(s.id))
+      const before = allSauces(change.db, change.householdId).filter((s) => [...dinner.sauceIds, ...(planned?.sauceIds ?? [])].includes(s.id))
       if (input.scope === 'day') change.update('plannedDinner', planned!.id, { sauceIds })
       else {
         change.update('dinner', dinner.id, { sauceIds })
@@ -500,6 +500,7 @@ export const dinnerMutations = {
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
+        followBatch(change, pantryItemId)
       }
     },
   }),
@@ -507,8 +508,13 @@ export const dinnerMutations = {
 
 /** Forgets everything one dinner or batch did to the pantry. */
 function takeBack(change: Change, movementsOf: string) {
-  const took = change.db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
-  for (const movement of took) setMovement(change, movement.id, null)
+  const took = change.db.select({ id: pantryMovement.id, pantryItemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
+  for (const { id: movementId, pantryItemId } of took) {
+    setMovement(change, movementId, null)
+    const item = change.need('pantryItem', pantryItemId)
+    // Only a batch counts something that was tracked as in or low.
+    if (item.dinnersLeft === null && item.level !== null) change.update('pantryItem', pantryItemId, { trackBy: 'level' })
+  }
 }
 
 function refuseIfServed(change: Change, sauceId: string) {

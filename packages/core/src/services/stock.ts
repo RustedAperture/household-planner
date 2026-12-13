@@ -86,6 +86,15 @@ export function setMovement(change: Change, id: string, movement: Omit<MovementR
   for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
 }
 
+/** Takes back one person's own correction. Anything counted since then stays. */
+export function undoStock(change: Change, mutationId: string): string {
+  const movement = change.db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), inArray(pantryMovement.id, [countMovement(mutationId), levelMovement(mutationId)]))).get()!
+  setMovement(change, movement.id, null)
+  return movement.pantryItemId
+}
+
+export const countMovement = (mutationId: string) => `count:${mutationId}`
+export const levelMovement = (mutationId: string) => `level:${mutationId}`
 export const cookMovement = (plannedId: string, itemId: string) => `cook:${plannedId}:${itemId}`
 
 /**
