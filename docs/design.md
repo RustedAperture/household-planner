@@ -6,7 +6,8 @@
 - [x] Every row has a household, every query filters by it
 - [x] Shopping works from the phone; the server settles conflicts
 - [x] The original plan is computed from history, so arrival order does not matter
-- [x] Bought stock is a target that is recomputed, so nothing is added twice
+- [x] The pantry replays dated movements, so nothing is added twice
+- [x] Reviewed by council: Claude Opus 7/10, GPT Sol 6/10, and their findings are in this version
 
 ## Layout
 
@@ -28,20 +29,24 @@
 
 A rule failure (such as "the total does not add up") is a saved, final result. A network or server failure is not saved, so the phone tries again.
 
-`at` is when the person acted. The phone corrects its clock using the server's time from its last sync, and the server never accepts a time in the future.
+An `id` sent again with different input is refused, so a reused id cannot hide a new change.
+
+**Whose clock.** The server's order decides every change except the four that work offline: tick, skip, undo and quick-add. Those carry `at`, when the person acted. It is corrected by the server time of the phone's last sync, and kept between that time and now. MCP always uses server time.
 
 ## Live sync
 
 - `GET /api/live` is a server-sent event stream carrying the household `rev`. A device that sees a newer `rev` fetches its open screens again. On reconnect or wake it compares `rev`, so nothing is missed.
 - Only the shopping list is saved on the phone. IndexedDB holds the last server snapshot and the waiting changes, keyed by person and household.
 - What the screen shows is always `waiting changes applied to snapshot`. The apply function is in `core/domain` and has the same rules as the server.
-- `POST /api/shopping/sync` takes the waiting changes and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing.
+- `POST /api/shopping/sync` takes the waiting changes in order and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing.
+- A snapshot carries `rev` and a database id. The phone never replaces a newer `rev` with an older one, unless the database id changed because a backup was restored.
+- A change the server refuses moves to a visible "couldn't be saved" list. It is never dropped silently.
 - Only one tab sends at a time (Web Locks). Sending twice is safe anyway because of the change `id`.
-- 401 means the login expired: keep everything and ask to sign in. 410 means the person was removed: clear the saved data. Sync sends the person id, so a removed phone gets 410 even though its session is gone.
+- 401 means the login expired: keep everything and ask to sign in. 410 means this membership was removed: clear its saved data. The phone sends its random membership id, so a removed phone gets 410 even though its session is gone. Removing someone also closes their live streams.
 
 ## Conflict rules
 
-**Purchased and Skip are marks, not a status field.** `item_mark` rows have an id, kind, person and time. A change lists the marks its device could see:
+**Purchased and Skip are marks, not a status field.** An `item_mark` has an id, kind, person and time. A change lists the marks its device could see, and each removal is stored with the change that made it:
 
 | Action | Effect |
 | --- | --- |
@@ -49,11 +54,13 @@ A rule failure (such as "the total does not add up") is a saved, final result. A
 | Untick, Put back | remove the marks it saw |
 | Skip | add a skip mark, remove the purchased marks it saw |
 
-An item is purchased if any purchased mark is left, else skipped if any skip mark is left, else still to buy. So two ticks count once, Purchased beats an unseen Skip in either order, and undoing my tick never removes yours.
+A mark is live if its own change is not undone and nobody's removal of it stands. An item is purchased if any purchased mark is live, else skipped if any skip mark is live, else still to buy. So two ticks count once, Purchased beats an unseen Skip in either order, and undoing my tick never removes yours.
 
-**Other details are latest-wins per field.** `change_log` stores each field change: old value, new value, person, `at`, mutation id. A field change only applies if its `at` is not older than the last applied change to that field. Otherwise it is stored as superseded, and the person is told who won.
+**Other details: the latest change to reach the server wins.** They need a connection. `change_log` stores every field change with old value, new value, person and mutation. If someone replaces a value I set, I see who did it and can undo.
 
-**Undo** takes a mutation id. Only the same person can undo it. Marks: remove the ones it added, restore the ones it removed. Fields: restore the old value only if that mutation is still the last change to the field. If not, return who changed it since.
+**Undo** takes a mutation id, and only for my own change. Fields go back only if that change is still the last one to the field; the undo is itself a new dated change. Marks: if someone else has acted on the item since, only my own mark is removed and nothing is restored. Either way the answer says who changed it. Undoing twice does nothing more.
+
+**Nothing is hard-deleted.** List items are removed or merged with a marker. Marks follow a merge, and an item with a live purchased mark stays visible, so an offline tick on a removed row is never lost.
 
 **Recipe text** carries the version it was edited from. A mismatch is refused with the other person's name, and the screen offers to overwrite.
 
@@ -63,17 +70,18 @@ An item is purchased if any purchased mark is left, else skipped if any skip mar
 
 ## The original plan
 
-- Shopping starts at the earliest tick, skip or extra item that has not been undone.
-- The original plan is every planned item rebuilt from `change_log` using only changes with `at` before that moment.
-- It is stored in `trip_baseline_item` and rebuilt only when an earlier start, an earlier plan change or an undone start arrives. Later edits cannot alter it.
-- So it depends on the set of changes, not the order they arrive in.
-- An item typed in on the shopping day or later is an extra. One typed in before that is part of the plan.
+- It is computed when read, never stored, so it cannot go stale and later edits cannot change it.
+- Shopping starts at the earliest tick or skip that was not undone, unticked or put back. If an item was typed in during the 10 minutes before that, shopping started with that item.
+- The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
+- It depends only on the set of changes, so two phones that started offline agree.
 
 ## Pantry
 
 - An item is counted in dinners left, or is only in stock, low or out.
-- `stock_source` records how much each trip item or receipt line has put into the pantry. On every tick, untick, skip, undo, receipt confirm or correction, the app works out the target for that source and applies only the difference. Target: the confirmed receipt's amount if there is one, else the dinners it covers if purchased, else zero.
-- Cooking saves exactly what it took from each item, so Undo puts back the same amount. It is stored on the planned dinner, so two taps count once.
+- `pantry_movement` holds dated movements: bought, cooked, counted, level set. The current value is worked out by replaying them in time order, never below zero. So a tick that syncs late still lands before the count or the cooking that came after it.
+- Each list item owns one "bought" movement. Its amount is the confirmed receipt's lines if there are any, else the dinners it covers if purchased, else zero. Receipt lines that match no list item own their own movement. Changing a match recomputes both.
+- Once a receipt from that store is confirmed, a ticked item that is not on it adds nothing until someone answers a Check entry.
+- Cooking adds one movement per counted ingredient, keyed by the planned dinner, so two taps count once and Undo removes exactly those.
 
 ## Dinners
 
@@ -84,10 +92,10 @@ An item is purchased if any purchased mark is left, else skipped if any skip mar
 ## Receipts and budget
 
 - Money is integer cents. Tax is shared across taxable lines by largest remainder, so lines always add up to the total.
-- A receipt is a draft until a person confirms it. It cannot be confirmed while the sum is wrong or a possible duplicate is unanswered. Agents can only create and edit drafts.
-- Each line is planned, a substitution, a stock-up, or not on the plan, with an extra quantity. The trip summary is a pure function: planned total plus each group always equals what was spent.
-- Pay periods are an endless sequence named by year, month and half. A start date is the default day, moved by a nearby trip or set by hand. Nothing is stored for a period until its date is changed.
-- Each receipt stores its period and whether a person chose it. A date change that would move receipts returns the list and needs a second, explicit confirm.
+- A receipt is a draft until a person confirms it. It cannot be confirmed while the sum is wrong, a possible duplicate is unanswered, or the draft has changed since the person opened it. Agents can only create and edit drafts.
+- Each line is planned, a substitution, a stock-up, or not on the plan. Extra quantity is worked out across all the trip's receipts, and the user picks which ones were extra. The trip summary is a pure function: planned total plus each group always equals what was spent.
+- Pay periods are an endless sequence named by year, month and half. A start date is the default day, moved by a nearby trip or set by hand. A start is stored when its date is changed or it gets its first receipt, so changing the usual days never moves the past.
+- Each receipt stores its period and whether a person chose it. A date change that would move receipts returns the list and needs a second, explicit confirm of exactly those receipts. A new trip never moves a receipt by itself.
 - A split stores only the number of periods. Shares are computed from the line's current cost.
 
 ## Tables
@@ -96,8 +104,8 @@ Auth (Better Auth): `user`, `session`, `account`, `verification`, `passkey`, `jw
 
 Household: `household`, `member`, `invite`, `mutation_log`, `change_log`, `photo`.
 Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`, `store`, `preferred_item`.
-Dinners: `dinner`, `planned_dinner`. Pantry: `pantry_item`, `stock_source`.
-Shopping: `trip`, `trip_item`, `item_mark`, `trip_baseline_item`, `check_ignore`.
+Dinners: `dinner`, `planned_dinner`. Pantry: `pantry_item`, `pantry_movement`.
+Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
 Receipts: `receipt`, `receipt_line`, `product_alias`, `price_point` (imported prices without a receipt).
 
 Foreign keys between household tables include `household_id`, so SQLite itself refuses a link to another household's row.

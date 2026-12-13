@@ -1,0 +1,49 @@
+/** A calendar day, YYYY-MM-DD. It has no time or time zone. */
+export type Day = string
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+export type Weekday = (typeof WEEKDAYS)[number]
+export const WEEK: readonly Weekday[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+const DAY_MS = 86_400_000
+
+export function isDay(text: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && toDay(Date.parse(`${text}T00:00:00Z`)) === text
+}
+
+function toDay(ms: number): Day {
+  return Number.isNaN(ms) ? '' : new Date(ms).toISOString().slice(0, 10)
+}
+
+const utc = (day: Day) => Date.parse(`${day}T00:00:00Z`)
+
+export const addDays = (day: Day, count: number): Day => toDay(utc(day) + count * DAY_MS)
+export const daysBetween = (from: Day, to: Day): number => Math.round((utc(to) - utc(from)) / DAY_MS)
+export const weekday = (day: Day): Weekday => WEEKDAYS[new Date(utc(day)).getUTCDay()]!
+export const dayOfMonth = (day: Day): number => Number(day.slice(8))
+export const monthName = (day: Day): string => MONTHS[Number(day.slice(5, 7)) - 1]!
+
+export function daysFrom(first: Day, count: number): Day[] {
+  return Array.from({ length: count }, (_, i) => addDays(first, i))
+}
+
+/** The household's day at a moment in time. */
+export function dayIn(timeZone: string, at: number): Day {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+}
+
+/** Saturday, December 12 */
+export const longDate = (day: Day): string => `${weekday(day)}, ${monthName(day)} ${dayOfMonth(day)}`
+/** Sat, Dec 12 */
+export const shortDate = (day: Day): string => `${weekday(day).slice(0, 3)}, ${monthName(day).slice(0, 3)} ${dayOfMonth(day)}`
+/** December 12 */
+export const monthDay = (day: Day): string => `${monthName(day)} ${dayOfMonth(day)}`
+/** Sat 12 */
+export const weekdayNumber = (day: Day): string => `${weekday(day).slice(0, 3)} ${dayOfMonth(day)}`
+
+/** December 12 to 25, or December 26 to January 8 */
+export function dayRange(first: Day, last: Day): string {
+  const isSameMonth = first.slice(0, 7) === last.slice(0, 7)
+  return `${monthDay(first)} to ${isSameMonth ? dayOfMonth(last) : monthDay(last)}`
+}

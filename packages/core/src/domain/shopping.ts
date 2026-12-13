@@ -1,0 +1,213 @@
+import type { Amount } from './amounts'
+import type { Day } from './dates'
+import { DEPARTMENTS, foodKey, guessDepartment } from './food'
+
+export interface Mark {
+  id: string
+  kind: 'purchased' | 'skipped'
+  userId: string
+  at: number
+}
+
+export interface ItemDinner {
+  plannedId: string
+  day: Day
+  name: string
+  amount: number | null
+  unit: string
+}
+
+export interface ListItem extends Amount {
+  id: string
+  name: string
+  foodKey: string
+  storeId: string | null
+  department: string
+  quotedCents: number | null
+  priceSource: string
+  isOptional: boolean
+  covers: number
+  swappedFrom: string | null
+  position: number
+  addedBy: string
+  dinners: ItemDinner[]
+  /** Only the marks that still count. */
+  marks: Mark[]
+}
+
+export interface Person {
+  userId: string
+  name: string
+  position: number
+}
+
+/** Checks that need more than the list itself, so the server works them out. */
+export interface ServerCheck {
+  key: string
+  kind: 'missing' | 'ask' | 'not-needed' | 'not-on-receipt'
+  title: string
+  dinner: string
+  itemId?: string
+  foods?: string[]
+}
+
+export interface ShoppingSnapshot {
+  databaseId: string
+  rev: number
+  serverTime: number
+  me: Person & { memberId: string }
+  people: Person[]
+  stores: { id: string; name: string }[]
+  trip: { id: string; shopOn: Day; firstDinner: Day; lastDinner: Day; doneAt: number | null; budgetCents: number | null }
+  items: ListItem[]
+  checks: ServerCheck[]
+  answered: string[]
+}
+
+/** The four changes that work with no signal. */
+export type ShoppingChange = { id: string; at: number } & (
+  | { name: 'tickItem' | 'clearItem' | 'skipItem'; input: { itemId: string; seen: string[] } }
+  | { name: 'addItem'; input: AddItemInput }
+  | { name: 'undo'; input: { mutationId: string }; /** What the phone saw, so it can show the undo before it syncs. */ hint?: { itemId: string; restored: Mark[] } }
+)
+
+export interface AddItemInput {
+  tripId: string
+  itemId: string
+  name: string
+  amount?: number | null
+  unit?: string
+  storeId?: string | null
+  department?: string
+}
+
+export type ItemStatus = 'todo' | 'purchased' | 'skipped'
+
+/** Purchased beats Skip whichever phone syncs first, because a mark is only removed by someone who saw it. */
+export function statusOf(marks: readonly Mark[]): ItemStatus {
+  if (marks.some((m) => m.kind === 'purchased')) return 'purchased'
+  return marks.some((m) => m.kind === 'skipped') ? 'skipped' : 'todo'
+}
+
+/** The mark that explains the status: who bought or skipped it first. */
+export function statusMark(marks: readonly Mark[]): Mark | null {
+  const status = statusOf(marks)
+  return marks.filter((m) => m.kind === status).sort((a, b) => a.at - b.at)[0] ?? null
+}
+
+/** The list as this person should see it: the server's last answer plus their changes it has not answered yet. */
+export function applyChanges(snapshot: ShoppingSnapshot, waiting: readonly ShoppingChange[]): ShoppingSnapshot {
+  const ids = new Set(waiting.map((c) => c.id))
+  // An undo of a change that has not been sent yet cancels it, as if neither had happened.
+  const cancelled = new Set(waiting.flatMap((c) => (c.name === 'undo' && ids.has(c.input.mutationId) ? [c.id, c.input.mutationId] : [])))
+  return waiting.filter((c) => !cancelled.has(c.id)).reduce(applyChange, snapshot)
+}
+
+function applyChange(snapshot: ShoppingSnapshot, change: ShoppingChange): ShoppingSnapshot {
+  const update = (id: string, edit: (item: ListItem) => ListItem) => ({
+    ...snapshot,
+    items: snapshot.items.map((i) => (i.id === id ? edit(i) : i)),
+  })
+  const me = snapshot.me.userId
+
+  switch (change.name) {
+    case 'addItem': {
+      const { input } = change
+      if (snapshot.items.some((i) => i.id === input.itemId)) return snapshot
+      const item: ListItem = {
+        id: input.itemId,
+        name: input.name,
+        foodKey: foodKey(input.name),
+        amount: input.amount ?? null,
+        unit: input.unit ?? '',
+        storeId: input.storeId ?? null,
+        department: input.department ?? guessDepartment(input.name),
+        quotedCents: null,
+        priceSource: '',
+        isOptional: false,
+        covers: 0,
+        swappedFrom: null,
+        position: Math.max(0, ...snapshot.items.map((i) => i.position)) + 1,
+        addedBy: me,
+        dinners: [],
+        marks: [],
+      }
+      return { ...snapshot, items: [...snapshot.items, item] }
+    }
+    case 'undo':
+      return change.hint
+        ? update(change.hint.itemId, (item) => {
+            const marks = item.marks.filter((m) => m.id !== change.input.mutationId)
+            const restored = change.hint!.restored.filter((r) => !marks.some((m) => m.id === r.id))
+            return { ...item, marks: [...marks, ...restored] }
+          })
+        : snapshot
+    default: {
+      const { itemId, seen } = change.input
+      return update(itemId, (item) => {
+        const kept = item.marks.filter((m) => m.id !== change.id && !isCleared(change.name, m, seen))
+        if (change.name === 'clearItem') return { ...item, marks: kept }
+        const kind = change.name === 'tickItem' ? 'purchased' : 'skipped'
+        return { ...item, marks: [...kept, { id: change.id, kind, userId: me, at: change.at }] }
+      })
+    }
+  }
+}
+
+/** A tick replaces skips, a skip replaces ticks, and clearing removes both, but only the marks that person saw. */
+export function isCleared(change: 'tickItem' | 'clearItem' | 'skipItem', mark: Pick<Mark, 'id' | 'kind'>, seen: readonly string[]): boolean {
+  if (!seen.includes(mark.id)) return false
+  return change === 'clearItem' || (change === 'tickItem' ? mark.kind === 'skipped' : mark.kind === 'purchased')
+}
+
+export type Check =
+  | { kind: 'duplicate'; key: string; title: string; itemId: string; otherId: string }
+  | { kind: 'no-price'; key: string; title: string; itemId: string }
+  | ServerCheck
+
+export function checksFor(snapshot: ShoppingSnapshot): Check[] {
+  const answered = new Set(snapshot.answered)
+  const found: Check[] = []
+  const first = new Map<string, ListItem>()
+  for (const item of snapshot.items) {
+    const earlier = first.get(item.foodKey)
+    if (earlier) {
+      found.push({ kind: 'duplicate', key: `duplicate:${earlier.id}:${item.id}`, title: `${item.name} added twice`, itemId: earlier.id, otherId: item.id })
+    } else first.set(item.foodKey, item)
+  }
+  found.push(...snapshot.checks)
+  for (const item of snapshot.items) {
+    if (item.quotedCents === null && statusOf(item.marks) === 'todo') {
+      found.push({ kind: 'no-price', key: `no-price:${item.id}`, title: `${item.name} has no price`, itemId: item.id })
+    }
+  }
+  return found.filter((c) => !answered.has(c.key))
+}
+
+export function tripTotals(items: readonly ListItem[]) {
+  let listCents = 0
+  let cartCents = 0
+  for (const item of items) {
+    const status = statusOf(item.marks)
+    if (status === 'skipped') continue
+    listCents += item.quotedCents ?? 0
+    if (status === 'purchased') cartCents += item.quotedCents ?? 0
+  }
+  return { listCents, cartCents }
+}
+
+const departmentOrder = (name: string) => {
+  const at = DEPARTMENTS.indexOf(name as (typeof DEPARTMENTS)[number])
+  return at < 0 ? DEPARTMENTS.length : at
+}
+
+/** Items stay in the order they were added. Ticking one never moves it. */
+export function byDepartment<T extends Pick<ListItem, 'department' | 'position' | 'id'>>(items: readonly T[]): { department: string; items: T[] }[] {
+  const groups = new Map<string, T[]>()
+  for (const item of [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))) {
+    groups.set(item.department, [...(groups.get(item.department) ?? []), item])
+  }
+  return [...groups]
+    .map(([department, list]) => ({ department, items: list }))
+    .sort((a, b) => departmentOrder(a.department) - departmentOrder(b.department))
+}

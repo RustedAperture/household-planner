@@ -1,0 +1,572 @@
+import { sql } from 'drizzle-orm'
+import { foreignKey, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { user } from './auth-schema'
+
+export * from './auth-schema'
+
+const bool = (name: string) => integer(name, { mode: 'boolean' })
+const json = <T>(name: string) => text(name, { mode: 'json' }).$type<T>()
+/** Milliseconds since 1970. Calendar days are text, YYYY-MM-DD. Money is integer cents. */
+const time = (name: string) => integer(name)
+
+export interface AgentAccess {
+  dinners: boolean
+  shopping: boolean
+  receipts: boolean
+  pantry: boolean
+  settings: boolean
+}
+
+export const household = sqliteTable('household', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  timeZone: text('time_zone').notNull(),
+  /** Goes up by one with every change, so a device can tell that it is behind. */
+  rev: integer('rev').notNull().default(0),
+  firstPeriodDay: integer('first_period_day').notNull().default(1),
+  secondPeriodDay: integer('second_period_day').notNull().default(14),
+  isPeriodMovedByTrip: bool('is_period_moved_by_trip').notNull().default(true),
+  dinnersPerWeek: json<Record<string, number>>('dinners_per_week').notNull(),
+  gymDays: json<string[]>('gym_days').notNull(),
+  favouriteSources: json<string[]>('favourite_sources').notNull(),
+  agentAccess: json<AgentAccess>('agent_access').notNull(),
+  agentNote: text('agent_note').notNull().default(''),
+  createdAt: time('created_at').notNull(),
+})
+
+const householdId = () =>
+  text('household_id')
+    .notNull()
+    .references(() => household.id)
+
+/**
+ * Household tables are keyed by household and id, and link to each other by both, so SQLite itself
+ * refuses a link to another household's row.
+ */
+const key = (t: { householdId: AnySQLiteColumn; id: AnySQLiteColumn }) => primaryKey({ columns: [t.householdId, t.id] })
+const link = (
+  t: { householdId: AnySQLiteColumn },
+  column: AnySQLiteColumn,
+  parent: () => { householdId: AnySQLiteColumn; id: AnySQLiteColumn },
+) => {
+  const p = parent()
+  return foreignKey({ columns: [t.householdId, column], foreignColumns: [p.householdId, p.id] })
+}
+
+export const member = sqliteTable(
+  'member',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    userId: text('user_id').notNull().references(() => user.id),
+    name: text('name').notNull(),
+    /** Picks the fixed colour of the person's initial. */
+    position: integer('position').notNull(),
+    theme: text('theme').notNull().default('Green'),
+    mode: text('mode').notNull().default('Match phone'),
+    joinedAt: time('joined_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), uniqueIndex('member_active_user').on(t.userId).where(sql`removed_at is null`)],
+)
+
+export const invite = sqliteTable(
+  'invite',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    codeHash: text('code_hash').notNull().unique(),
+    kind: text('kind', { enum: ['person', 'phone'] }).notNull(),
+    /** The person a new-phone code belongs to. */
+    userId: text('user_id').references(() => user.id),
+    createdBy: text('created_by'),
+    expiresAt: time('expires_at').notNull(),
+    usedAt: time('used_at'),
+  },
+  (t) => [key(t)],
+)
+
+export const mutationLog = sqliteTable(
+  'mutation_log',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    userId: text('user_id').notNull(),
+    /** Set when an agent made the change for this person. */
+    agentId: text('agent_id'),
+    name: text('name').notNull(),
+    inputHash: text('input_hash').notNull(),
+    result: json<unknown>('result').notNull(),
+    isOk: bool('is_ok').notNull(),
+    rev: integer('rev').notNull(),
+    at: time('at').notNull(),
+    receivedAt: time('received_at').notNull(),
+    undoneBy: text('undone_by'),
+  },
+  (t) => [key(t), index('mutation_log_rev').on(t.householdId, t.rev)],
+)
+
+export const changeLog = sqliteTable(
+  'change_log',
+  {
+    seq: integer('seq').primaryKey({ autoIncrement: true }),
+    householdId: householdId(),
+    mutationId: text('mutation_id').notNull(),
+    userId: text('user_id').notNull(),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id').notNull(),
+    /** "*" holds the whole row when it was created. */
+    field: text('field').notNull(),
+    before: json<unknown>('before'),
+    after: json<unknown>('after'),
+    at: time('at').notNull(),
+    rev: integer('rev').notNull(),
+  },
+  (t) => [
+    index('change_log_entity').on(t.householdId, t.entity, t.entityId, t.field, t.seq),
+    index('change_log_mutation').on(t.householdId, t.mutationId),
+    index('change_log_rev').on(t.householdId, t.rev),
+  ],
+)
+
+export const photo = sqliteTable(
+  'photo',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    kind: text('kind', { enum: ['receipt', 'dinner'] }).notNull(),
+    bytes: integer('bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: time('created_at').notNull(),
+  },
+  (t) => [key(t)],
+)
+
+// Settings
+
+export const budgetCategory = sqliteTable(
+  'budget_category',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    position: integer('position').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+/** The amount for each pay period from this one on, until a later row replaces it. */
+export const budgetAmount = sqliteTable(
+  'budget_amount',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    categoryId: text('category_id').notNull(),
+    fromPeriod: text('from_period').notNull(),
+    cents: integer('cents'),
+  },
+  (t) => [key(t), link(t, t.categoryId, () => budgetCategory), uniqueIndex('budget_amount_period').on(t.householdId, t.categoryId, t.fromPeriod)],
+)
+
+export const payPeriodStart = sqliteTable(
+  'pay_period_start',
+  {
+    householdId: householdId(),
+    /** The period's key, such as 2026-12-1. */
+    id: text('id').notNull(),
+    startsOn: text('starts_on').notNull(),
+    /** "usual" is a normal date that was kept because a receipt already uses the period. */
+    source: text('source', { enum: ['manual', 'trip', 'usual'] }).notNull(),
+  },
+  (t) => [key(t)],
+)
+
+export const paymentCard = sqliteTable(
+  'payment_card',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    isUsual: bool('is_usual').notNull().default(false),
+    position: integer('position').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+export const store = sqliteTable(
+  'store',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    bestFor: text('best_for').notNull().default(''),
+    loyalty: text('loyalty').notNull().default(''),
+    position: integer('position').notNull(),
+    /** A store seen on a receipt, but not one the household chose to prefer. */
+    isPreferred: bool('is_preferred').notNull().default(true),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+export const preferredItem = sqliteTable(
+  'preferred_item',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    foodKey: text('food_key').notNull(),
+    prefer: json<string[]>('prefer').notNull(),
+    avoid: json<string[]>('avoid').notNull(),
+    isOnlyPreferred: bool('is_only_preferred').notNull().default(false),
+    keepOnHand: integer('keep_on_hand').notNull().default(0),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+// Dinners
+
+export interface RecipeDocument {
+  ingredients: { id: string; food: string; amount: number | null; unit: string; isOptional?: boolean }[]
+  steps: { id: string; text: string; minutes?: number | null }[]
+}
+
+export const dinner = sqliteTable(
+  'dinner',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy'] }).notNull(),
+    servings: real('servings').notNull().default(2),
+    source: text('source').notNull().default(''),
+    sourceUrl: text('source_url').notNull().default(''),
+    isOwn: bool('is_own').notNull().default(false),
+    recipe: json<RecipeDocument>('recipe').notNull(),
+    /** Kept the first time the dinner is changed, so the household can always see it. */
+    original: json<{ recipe: RecipeDocument; servings: number }>('original'),
+    note: text('note').notNull().default(''),
+    /** Goes up with every edit. An edit made from an older version is refused instead of overwriting. */
+    version: integer('version').notNull().default(1),
+    photoId: text('photo_id'),
+    /** For an easy dinner: the item that holds its brands and how many to keep. */
+    preferredItemId: text('preferred_item_id'),
+    importId: text('import_id'),
+    createdAt: time('created_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.photoId, () => photo), link(t, t.preferredItemId, () => preferredItem)],
+)
+
+export const plannedDinner = sqliteTable(
+  'planned_dinner',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    day: text('day').notNull(),
+    /** Null means eating out. */
+    dinnerId: text('dinner_id'),
+    servings: real('servings').notNull(),
+    dayChange: json<unknown>('day_change'),
+    cookedAt: time('cooked_at'),
+    cookedBy: text('cooked_by'),
+    /** The exact version that was cooked, so later edits do not change history. */
+    cooked: json<{ name: string; servings: number; recipe: RecipeDocument }>('cooked'),
+    /** The household said it was not cooked, so the app does not ask again. */
+    isCookedAnswered: bool('is_cooked_answered').notNull().default(false),
+    rating: integer('rating'),
+    isMakeAgain: bool('is_make_again'),
+    note: text('note').notNull().default(''),
+    photoId: text('photo_id'),
+    importId: text('import_id'),
+    removedAt: time('removed_at'),
+  },
+  (t) => [
+    key(t),
+    link(t, t.dinnerId, () => dinner),
+    link(t, t.photoId, () => photo),
+    uniqueIndex('planned_dinner_day').on(t.householdId, t.day).where(sql`removed_at is null`),
+  ],
+)
+
+// Pantry
+
+export const pantryItem = sqliteTable(
+  'pantry_item',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    /** Every food name this item answers to, such as "mushroom" and "cremini mushroom". */
+    foodKeys: json<string[]>('food_keys').notNull(),
+    place: text('place', { enum: ['Fridge', 'Freezer', 'Pantry', 'Other'] }).notNull(),
+    trackBy: text('track_by', { enum: ['dinners', 'level'] }).notNull(),
+    /** Worked out from the movements each time they change. Null means nobody knows yet. */
+    dinnersLeft: integer('dinners_left'),
+    level: text('level', { enum: ['in', 'low', 'out'] }),
+    bestBefore: text('best_before'),
+    note: text('note').notNull().default(''),
+    /** When a person last said how much there is, or bought some. */
+    checkedAt: time('checked_at'),
+    importId: text('import_id'),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+export const pantryMovement = sqliteTable(
+  'pantry_movement',
+  {
+    householdId: householdId(),
+    /** What caused it, such as item:ID, line:ID or cook:ID:ITEM. One cause has one movement, so repeats cannot add up. */
+    id: text('id').notNull(),
+    pantryItemId: text('pantry_item_id').notNull(),
+    kind: text('kind', { enum: ['bought', 'cooked', 'counted', 'level'] }).notNull(),
+    amount: integer('amount').notNull().default(0),
+    level: text('level', { enum: ['in', 'low', 'out'] }),
+    at: time('at').notNull(),
+  },
+  (t) => [key(t), link(t, t.pantryItemId, () => pantryItem), index('pantry_movement_item').on(t.householdId, t.pantryItemId, t.at)],
+)
+
+// Shopping
+
+export const trip = sqliteTable(
+  'trip',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    shopOn: text('shop_on').notNull(),
+    firstDinner: text('first_dinner').notNull(),
+    lastDinner: text('last_dinner').notNull(),
+    doneAt: time('done_at'),
+    createdAt: time('created_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), index('trip_day').on(t.householdId, t.shopOn)],
+)
+
+export const tripItem = sqliteTable(
+  'trip_item',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    tripId: text('trip_id').notNull(),
+    name: text('name').notNull(),
+    foodKey: text('food_key').notNull(),
+    amount: real('amount'),
+    unit: text('unit').notNull().default(''),
+    storeId: text('store_id'),
+    department: text('department').notNull(),
+    quotedCents: integer('quoted_cents'),
+    priceSource: text('price_source').notNull().default(''),
+    isOptional: bool('is_optional').notNull().default(false),
+    covers: integer('covers').notNull().default(0),
+    /** Made from the dinners, so making the list again may change it until a person does. */
+    isFromPlan: bool('is_from_plan').notNull().default(false),
+    /** What it was before someone swapped it, such as Bread for bagels. */
+    swappedFrom: text('swapped_from'),
+    addedBy: text('added_by').notNull(),
+    createdAt: time('created_at').notNull(),
+    position: integer('position').notNull(),
+    mergedInto: text('merged_into'),
+    importId: text('import_id'),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.tripId, () => trip), link(t, t.storeId, () => store), index('trip_item_trip').on(t.householdId, t.tripId)],
+)
+
+export const tripItemNeed = sqliteTable(
+  'trip_item_need',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    tripItemId: text('trip_item_id').notNull(),
+    plannedDinnerId: text('planned_dinner_id').notNull(),
+    /** The ingredient's own name, which can differ from what is bought. */
+    foodKey: text('food_key').notNull(),
+    amount: real('amount'),
+    unit: text('unit').notNull().default(''),
+  },
+  (t) => [
+    key(t),
+    link(t, t.tripItemId, () => tripItem),
+    link(t, t.plannedDinnerId, () => plannedDinner),
+    uniqueIndex('trip_item_need_once').on(t.householdId, t.tripItemId, t.plannedDinnerId, t.foodKey),
+  ],
+)
+
+export const itemMark = sqliteTable(
+  'item_mark',
+  {
+    householdId: householdId(),
+    /** The change that made it. */
+    id: text('id').notNull(),
+    tripItemId: text('trip_item_id').notNull(),
+    kind: text('kind', { enum: ['purchased', 'skipped'] }).notNull(),
+    userId: text('user_id').notNull(),
+    at: time('at').notNull(),
+    isUndone: bool('is_undone').notNull().default(false),
+  },
+  (t) => [key(t), link(t, t.tripItemId, () => tripItem), index('item_mark_item').on(t.householdId, t.tripItemId)],
+)
+
+export const markRemoval = sqliteTable(
+  'mark_removal',
+  {
+    householdId: householdId(),
+    markId: text('mark_id').notNull(),
+    mutationId: text('mutation_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** Unticking cancels a tap. Replacing a tick with a skip does not, because shopping had started. */
+    isReplaced: bool('is_replaced').notNull(),
+    at: time('at').notNull(),
+    isUndone: bool('is_undone').notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.markId, t.mutationId] }), link(t, t.markId, () => itemMark)],
+)
+
+/** An ignored or answered entry in the Check section. */
+export const checkAnswer = sqliteTable(
+  'check_answer',
+  {
+    householdId: householdId(),
+    /** Trip id and the check's own key. */
+    id: text('id').notNull(),
+    tripId: text('trip_id').notNull(),
+    answer: text('answer', { enum: ['ignore', 'yes', 'no'] }).notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.tripId, () => trip)],
+)
+
+// Receipts
+
+export const receipt = sqliteTable(
+  'receipt',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    tripId: text('trip_id'),
+    storeId: text('store_id').notNull(),
+    boughtOn: text('bought_on').notNull(),
+    totalCents: integer('total_cents').notNull(),
+    taxCents: integer('tax_cents').notNull().default(0),
+    /** A discount on the whole receipt, as a positive number. */
+    discountCents: integer('discount_cents').notNull().default(0),
+    status: text('status', { enum: ['draft', 'confirmed'] }).notNull().default('draft'),
+    categoryId: text('category_id').notNull(),
+    period: text('period').notNull(),
+    isPeriodChosen: bool('is_period_chosen').notNull().default(false),
+    cardId: text('card_id'),
+    photoId: text('photo_id'),
+    photoProblem: text('photo_problem').notNull().default(''),
+    note: text('note').notNull().default(''),
+    /** The earlier receipt a person said this is not a copy of. */
+    notDuplicateOf: json<string[]>('not_duplicate_of').notNull(),
+    /** Goes up with every edit, so nobody confirms numbers they have not seen. */
+    version: integer('version').notNull().default(1),
+    confirmedAt: time('confirmed_at'),
+    confirmedBy: text('confirmed_by'),
+    createdAt: time('created_at').notNull(),
+    importId: text('import_id'),
+    removedAt: time('removed_at'),
+  },
+  (t) => [
+    key(t),
+    link(t, t.tripId, () => trip),
+    link(t, t.storeId, () => store),
+    link(t, t.categoryId, () => budgetCategory),
+    link(t, t.cardId, () => paymentCard),
+    link(t, t.photoId, () => photo),
+    index('receipt_period').on(t.householdId, t.period),
+  ],
+)
+
+export const receiptLine = sqliteTable(
+  'receipt_line',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    receiptId: text('receipt_id').notNull(),
+    position: integer('position').notNull(),
+    /** Exactly what the receipt says. */
+    rawText: text('raw_text').notNull().default(''),
+    name: text('name').notNull(),
+    foodKey: text('food_key').notNull(),
+    isNameUnsure: bool('is_name_unsure').notNull().default(false),
+    /** How many were bought: 2 bags is 2. Weights go in weightGrams. */
+    count: real('count').notNull().default(1),
+    amount: real('amount'),
+    unit: text('unit').notNull().default(''),
+    weightGrams: integer('weight_grams'),
+    unitPriceCents: integer('unit_price_cents'),
+    /** After the line's own discounts, before tax. */
+    cents: integer('cents').notNull(),
+    isTaxed: bool('is_taxed').notNull().default(false),
+    /** Null follows the receipt's category. */
+    categoryId: text('category_id'),
+    tripItemId: text('trip_item_id'),
+    /** A person or an exact name chose the match, so it is not guessed again. */
+    isMatchChosen: bool('is_match_chosen').notNull().default(false),
+    kind: text('kind', { enum: ['planned', 'substitution', 'stock-up', 'unplanned'] }).notNull(),
+    /** How many of these the person picked as extra. Null follows the app's suggestion. */
+    extraCount: real('extra_count'),
+    /** How many dinners this adds to the pantry. Null follows the list item. */
+    covers: integer('covers'),
+    /** Equal shares over this many pay periods, starting with the receipt's. */
+    splitPeriods: integer('split_periods').notNull().default(1),
+    removedAt: time('removed_at'),
+  },
+  (t) => [
+    key(t),
+    link(t, t.receiptId, () => receipt),
+    link(t, t.categoryId, () => budgetCategory),
+    link(t, t.tripItemId, () => tripItem),
+    index('receipt_line_receipt').on(t.householdId, t.receiptId),
+    index('receipt_line_item').on(t.householdId, t.tripItemId),
+    index('receipt_line_food').on(t.householdId, t.foodKey),
+  ],
+)
+
+/** What a store's receipt text means, learned only when a person confirms it. */
+export const productAlias = sqliteTable(
+  'product_alias',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    storeId: text('store_id').notNull(),
+    rawText: text('raw_text').notNull(),
+    name: text('name').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.storeId, () => store), uniqueIndex('product_alias_text').on(t.householdId, t.storeId, t.rawText).where(sql`removed_at is null`)],
+)
+
+/** A past price that was imported without its receipt. */
+export const pricePoint = sqliteTable(
+  'price_point',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    foodKey: text('food_key').notNull(),
+    name: text('name').notNull(),
+    storeId: text('store_id'),
+    boughtOn: text('bought_on').notNull(),
+    cents: integer('cents').notNull(),
+    quantity: text('quantity').notNull().default(''),
+    weightGrams: integer('weight_grams'),
+    unitPriceCents: integer('unit_price_cents'),
+    source: text('source').notNull().default(''),
+    importId: text('import_id'),
+  },
+  (t) => [key(t), link(t, t.storeId, () => store), index('price_point_food').on(t.householdId, t.foodKey)],
+)
+
+/** One row. Its id changes when a backup is restored, so phones know that older data is the right data. */
+export const databaseInfo = sqliteTable('database_info', { id: text('id').primaryKey() })
