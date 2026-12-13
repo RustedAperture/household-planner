@@ -90,7 +90,9 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 - A dinner's ingredients and steps are one JSON document with stable ids. Step text holds tokens such as `{i:ID}` where an amount goes, so only linked amounts scale.
 - A one-day change is a patch by ingredient and step id on the planned dinner. An all-dates change edits the dinner; patched details keep their one-day value.
-- Cooking copies the final version onto the planned dinner. The first edit of a dinner keeps the original.
+- A sauce is a dinner of type `Sauce`. It goes with a dinner for good or for one day, and a batch of it is counted in the pantry. See [sauces.md](sauces.md).
+- A planned dinner can have a note from before it is cooked, apart from the note that goes with its rating.
+- Cooking copies the final version onto the planned dinner, with the sauces it used. The first edit of a dinner keeps the original.
 
 ## Receipts and budget
 
@@ -107,7 +109,7 @@ Auth (Better Auth): `user`, `session`, `account`, `verification`, `passkey`, `jw
 
 Household: `household`, `member`, `invite`, `mutation_log`, `change_log`, `photo`.
 Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`, `store`, `preferred_item`.
-Dinners: `dinner`, `planned_dinner`. Pantry: `pantry_item`, `pantry_movement`.
+Dinners: `dinner`, `planned_dinner`, `sauce_batch`. Pantry: `pantry_item`, `pantry_movement`.
 Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
 Receipts: `receipt`, `receipt_line`, `product_alias`, `price_point` (imported prices without a receipt).
 
@@ -124,6 +126,7 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 
 - `POST /mcp` answers Streamable HTTP requests with no session. Write tools are made from the same Zod inputs as the app's own changes, and go through the same runner.
 - A tool for people, permissions, confirming a receipt or undo is not registered at all, and the runner refuses those for an agent anyway.
+- An agent can tick an item as bought. It cannot untick, skip or undo.
 - Every write tool needs a `retryKey`. The same key gives the same change id, so a repeated call counts once.
 - Photos arrive as ChatGPT file parameters. The server only downloads them over https from `AGENT_FILE_HOSTS`, then draws them again as plain JPEGs.
 
@@ -132,4 +135,5 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 - A backup is SQLite's own online copy, checked before it is kept. Photos never change, so all backups share one folder of them.
 - A restore is refused while anything has the database open. It gives the database a new id, which is how phones know that older data is right.
 - The Notion import replays the records through the normal changes, each at its real date, in one transaction. A trial run does the same on a copy and throws it away. Rows keep their Notion ids.
+- Old lists come over as finished trips. Notion kept only what was bought, so their "planned" amounts are not the first plan.
 - Old receipts are imported with the prices Notion has, and the rest of the total as one line named "Not itemised in Notion". Nothing is guessed.

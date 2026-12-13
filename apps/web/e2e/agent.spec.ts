@@ -76,6 +76,11 @@ test('an approved agent works within the household’s rules until it is disconn
   expect(two.value.receiptId).toBe(one.value.receiptId)
   expect(demo.read('receipts').drafts.filter((d) => d.totalCents === 777)).toHaveLength(1)
 
+  const { items } = (await agent.call('get_shopping_list', { tripId: overview.openTrips[0].id })).value
+  const item = items.find((i: any) => i.status === 'todo')
+  expect(await agent.call('tick_list_item', { itemId: item.id })).toMatchObject({ isError: false })
+  expect(demo.list(overview.openTrips[0].id).find((i) => i.id === item.id)!.marks).toMatchObject([{ kind: 'purchased', userId: demo.alex.userId }])
+
   const confirmed = demo.read('receipts').confirmed[0]!
   expect(await agent.call('remove_receipt', { receiptId: confirmed.id })).toMatchObject({ isError: true })
   expect(await agent.call('set_budgets', { fromPeriod: '2026-01-1', amounts: [] })).toMatchObject({ isError: true, value: { refused: expect.stringContaining('not allowed agents') } })

@@ -94,6 +94,7 @@ const typeOptions = TYPES.map((t) => ({ value: t, label: t }))
 
 export function NewDinner() {
   const [kind, setKind] = useState<'easy' | 'steps'>('steps')
+  if (useRoute().get('kind') === 'sauce') return <Screen><Top title="Add a sauce" parent="/dinners?show=sauces" /><RecipeForm isSauce /></Screen>
   return (
     <Screen>
       <Top title="Add a dinner" parent="/dinners" />
@@ -136,28 +137,35 @@ function EasyForm() {
   )
 }
 
-function RecipeForm() {
+function RecipeForm({ isSauce = false }: { isSauce?: boolean }) {
   const [dinnerId] = useState(newKey)
   const [name, setName] = useState('')
   const [type, setType] = useState<RecipeType>('Protein')
   const [servings, setServings] = useState('2')
+  const [makes, setMakes] = useState(1)
   const [source, setSource] = useState('')
   const [sourceUrl, setSourceUrl] = useState('')
   const [rows, setRows] = useState<IngredientRow[]>(() => [{ key: newKey(), amount: '', food: '' }])
   const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
   const [photoId, setPhotoId] = useState<string | null>(null)
-  const add = useChange('addDinner')
+  const addDinner = useChange('addDinner')
+  const addSauce = useChange('addSauce')
+  const kind = isSauce ? 'sauce' : 'dinner'
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      if (await add.run({ dinnerId, name, type, servings: Number(servings), source, sourceUrl, photoId, recipe: toRecipe(rows, steps) })) go(`/dinner?id=${dinnerId}`, { isReplacing: true })
+      const details = { name, source, sourceUrl, photoId, recipe: toRecipe(rows, steps) }
+      const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, servings: Number(servings), ...details })
+      if (done) go(`/dinner?id=${dinnerId}`, { isReplacing: true })
     }}>
       <Body className="gap-[22px]">
         <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <div className="grid grid-cols-2 gap-2.5">
-          <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
-          <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
-        </div>
+        {isSauce ? <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} /> : (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
+            <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
+          </div>
+        )}
         <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
         <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
         <div className="grid grid-cols-2 gap-2.5">
@@ -167,7 +175,7 @@ function RecipeForm() {
         {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
         <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
       </Body>
-      <Footer><Button type="submit" disabled={add.isBusy}>Save dinner</Button></Footer>
+      <Footer><Button type="submit" disabled={addDinner.isBusy || addSauce.isBusy}>Save {kind}</Button></Footer>
     </form>
   )
 }
@@ -185,6 +193,8 @@ export function EditDinner() {
 function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const { dinner, planned } = data
   const isEasy = dinner.type === 'Easy'
+  const isSauce = data.batch !== null
+  const [makes, setMakes] = useState(data.batch?.makes ?? 1)
   const parent = planned ? `/dinner?planned=${planned.id}` : `/dinner?id=${dinner.id}`
   const [rows, setRows] = useState<IngredientRow[]>(() => data.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: formatAmount(i), isOptional: i.isOptional, was: i.was, exact: { text: formatAmount(i), amount: i.amount, unit: i.unit } })))
   const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
@@ -198,7 +208,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const save = async (scope: 'all' | 'day', isOverwriting = false) => {
     if (scope === 'all') {
       const { type, ...rest } = about
-      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(!isEasy && { type }), photoId }))) return
+      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(isSauce ? { makes } : !isEasy && { type }), photoId }))) return
     }
     if (!isEasy) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe: toRecipe(rows, steps), seenRev: data.rev, isOverwriting }, {
@@ -215,17 +225,18 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
 
   return (
     <Screen>
-      <Top title="Edit dinner" parent={parent} />
+      <Top title={isSauce ? 'Edit sauce' : 'Edit dinner'} parent={parent} />
       <Body>
+        {isSauce && <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} />}
         {!isEasy && (
           <>
-            <Section title="Ingredients" side={<span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>
+            <Section title="Ingredients" side={!isSauce && <span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>
             <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
           </>
         )}
         <Section title="About" className="gap-4">
           <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
-          {!isEasy && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
+          {!isEasy && !isSauce && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
             <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>

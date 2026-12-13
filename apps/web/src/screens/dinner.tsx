@@ -2,7 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatAmount, longDate, monthDay, scaleIngredients, stepText } from '@planner/core/domain'
-import { ArrowLeftRight, CalendarPlus, Check, Clock, ExternalLink, Pencil, Star } from 'lucide-react'
+import { ArrowLeftRight, CalendarPlus, Check, Clock, CookingPot, ExternalLink, Pencil, Plus, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
@@ -10,6 +10,7 @@ import { toast } from '@/client/toast'
 import { Body, Footer, Photo, PhotoButton, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
+import { BatchSheet, batchText, SauceSheet } from './sauces'
 
 type DinnerData = QueryResult<'dinner'>
 
@@ -24,12 +25,15 @@ export function Dinner() {
 function Details({ data, today, startsWithSteps }: { data: DinnerData; today: string; startsWithSteps: boolean }) {
   const { dinner, planned } = data
   const isEasy = dinner.type === 'Easy'
+  const isSauce = data.batch !== null
   const [tab, setTab] = useState(startsWithSteps && data.steps.length > 0 ? 'Steps' : 'Ingredients')
   const [servings, setServings] = useState(data.servings)
-  const [open, setOpen] = useState<'original' | 'plan' | 'remove' | null>(null)
+  const [open, setOpen] = useState<'original' | 'plan' | 'remove' | 'sauces' | 'note' | null>(null)
+  const [batchId, setBatchId] = useState<string | null>(null)
   const timers = useTimers()
   const setDayServings = useChange('setDayServings')
   const cooked = useChange('markCooked')
+  const makeBatch = useChange('makeBatch')
   useEffect(() => setServings(data.servings), [data.servings])
 
   const changeServings = (next: number) => {
@@ -37,6 +41,8 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
     if (planned && !planned.isCooked) void setDayServings.run({ plannedId: planned.id, servings: next }).then((done) => !done && setServings(data.servings))
   }
   const ingredients = scaleIngredients(data.ingredients, data.servings, servings) as DinnerData['ingredients']
+  // A batch is made whole, so only a sauce for one dinner grows with it.
+  const sauces = data.sauces.map((s) => ({ ...s, ingredients: (s.makes > 1 ? s.ingredients : scaleIngredients(s.ingredients, data.servings, servings)) as DinnerData['ingredients'] }))
   const isSplit = planned !== null && !planned.isCooked && data.isOnOpenList
   const toBuy = ingredients.filter((i) => !i.isAtHome)
   const atHome = ingredients.filter((i) => i.isAtHome)
@@ -45,7 +51,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
 
   return (
     <Screen>
-      <Top title={planned ? longDate(planned.day) : 'Dinner'} parent={planned ? `/?day=${planned.day}` : '/dinners'} right={<IconButton icon={Pencil} label="Edit dinner" href={editHref} />} />
+      <Top title={planned ? longDate(planned.day) : isSauce ? 'Sauce' : 'Dinner'} parent={planned ? `/?day=${planned.day}` : isSauce ? '/dinners?show=sauces' : '/dinners'} right={<IconButton icon={Pencil} label={isSauce ? 'Edit sauce' : 'Edit dinner'} href={editHref} />} />
       <div className="flex items-center gap-3.5 px-5 pt-1 pb-[18px]">
         <Photo id={dinner.photoId} alt="" className="size-24 rounded-[14px]" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -54,29 +60,30 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
             <a href={dinner.sourceUrl} target="_blank" rel="noopener noreferrer" className="-my-2 flex h-11 items-center gap-[5px] text-[15px] font-medium text-link no-underline">{dinner.source || 'Recipe'}<ExternalLink aria-hidden size={15} /></a>
           ) : <span className="text-[15px] text-muted-foreground">{dinner.atHome ? `${dinner.atHome.count} in the ${dinner.atHome.place.toLowerCase()}` : dinner.source || 'Our own'}</span>}
           {dinner.rating > 0 && <Stars count={dinner.rating} size={18} />}
+          {data.batch && <span className="text-[15px] text-muted-foreground">{batchText(data.batch.makes, data.batch.dinnersLeft)}</span>}
         </div>
       </div>
-      {!isEasy && <div className="mx-5 mb-[18px] flex"><TabLinks tabs={[['Ingredients', ''], ['Steps', '']]} at={tab} onPick={setTab} /></div>}
+      {(!isEasy || sauces.length > 0) && <div className="mx-5 mb-[18px] flex"><TabLinks tabs={[['Ingredients', ''], ['Steps', '']]} at={tab} onPick={setTab} /></div>}
 
-      {tab === 'Steps' && !isEasy ? (
+      {tab === 'Steps' && (!isEasy || sauces.length > 0) ? (
         <Body className="gap-1.5">
           <KeepScreenOn />
-          {data.steps.length === 0 && <p className="py-6 text-center text-muted-foreground">No steps yet.</p>}
-          <ol>
-            {data.steps.map((s, i) => (
-              <li key={s.id} className={cn('flex gap-3.5 py-[18px]', i > 0 && 'border-t')}>
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-link">{i + 1}</span>
-                <div className="flex flex-1 flex-col items-start gap-2.5">
-                  <p className="text-lg leading-[1.45]">{stepText(s.text, ingredients)}</p>
-                  {s.minutes ? <StepTimer minutes={s.minutes} timer={timers.of(s.id)} onStart={() => timers.start(s.id, s.minutes!)} onStop={() => timers.stop(s.id)} /> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
+          {data.steps.length === 0 && !isEasy && <p className="py-6 text-center text-muted-foreground">No steps yet.</p>}
+          <Steps steps={data.steps} ingredients={ingredients} timers={timers} />
+          {sauces.map((s) => (
+            <Section key={s.id} title={s.name} className="gap-1 border-t pt-[18px]">
+              {s.isFresh ? <Steps steps={s.steps} ingredients={s.ingredients} timers={timers} /> : <p className="py-2 text-muted-foreground">From your batch.</p>}
+            </Section>
+          ))}
         </Body>
       ) : (
         <Body className="gap-[18px]">
-          {!isEasy && (
+          {planned && (!planned.isCooked || planned.note) && (
+            <Section title="Note for this day" side={!planned.isCooked && planned.note && <Button look="outline" size="small" onClick={() => setOpen('note')}>Edit note</Button>}>
+              {planned.note ? <p className="whitespace-pre-line">{planned.note}</p> : <Button look="outline" size="small" icon={Plus} onClick={() => setOpen('note')}>Add a note</Button>}
+            </Section>
+          )}
+          {!isEasy && !isSauce && (
             <div className="flex items-center gap-3">
               <span className="flex-1 font-medium">Servings</span>
               {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} />}
@@ -85,6 +92,12 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
           {!isEasy && ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
           {toBuy.length > 0 && <Section title={isSplit ? 'To buy' : 'Ingredients'}><Ingredients list={toBuy} isSplit={isSplit} /></Section>}
           {atHome.length > 0 && <Section title="At home"><Ingredients list={atHome} isSplit={false} /></Section>}
+          {sauces.map((s) => (
+            <Section key={s.id} title={s.name} side={<span className="text-sm text-muted-foreground">{s.isFresh ? (s.makes > 1 ? `Makes ${s.makes} dinners` : '') : 'From your batch'}</span>}>
+              {s.isFresh && s.ingredients.length > 0 && <Ingredients list={s.ingredients} isSplit={isSplit} />}
+            </Section>
+          ))}
+          {!isSauce && !planned?.isCooked && <Button look="outline" icon={sauces.length > 0 ? Pencil : Plus} onClick={() => setOpen('sauces')}>{sauces.length > 0 ? 'Change sauces' : 'Add sauce'}</Button>}
           {(dinner.note || data.original) && (
             <Section title="Your changes">
               <Card className="gap-3 py-3.5">
@@ -107,12 +120,16 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
           )}
           {planned && !planned.isCooked ? (
             <Button look="outline" icon={ArrowLeftRight} href={`/pick?day=${planned.day}`}>Change dinner</Button>
-          ) : !planned && <Button look="danger" onClick={() => setOpen('remove')}>Remove dinner</Button>}
+          ) : !planned && <Button look="danger" onClick={() => setOpen('remove')}>{isSauce ? 'Remove sauce' : 'Remove dinner'}</Button>}
         </Body>
       )}
 
       <Footer>
-        {!planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
+        {isSauce ? <Button icon={CookingPot} disabled={makeBatch.isBusy} onClick={async () => {
+          const id = crypto.randomUUID()
+          if (await makeBatch.run({ batchId: id, sauceId: dinner.id })) setBatchId(id)
+        }}>Made a batch</Button>
+          : !planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
           : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
           : tab === 'Steps' || isEasy ? (
             <Button icon={Check} disabled={!canCook || cooked.isBusy} onClick={async () => {
@@ -128,8 +145,38 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
         </Sheet>
       )}
       {open === 'plan' && <PlanSheet dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
-      {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} onClose={() => setOpen(null)} />}
+      {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} isSauce={isSauce} onClose={() => setOpen(null)} />}
+      {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={sauces.map((s) => s.id)} onClose={() => setOpen(null)} />}
+      {open === 'note' && planned && <NoteSheet plannedId={planned.id} day={planned.day} note={planned.note} onClose={() => setOpen(null)} />}
+      {batchId && <BatchSheet batchId={batchId} onClose={() => setBatchId(null)} />}
     </Screen>
+  )
+}
+
+function Steps({ steps, ingredients, timers }: { steps: DinnerData['steps']; ingredients: DinnerData['ingredients']; timers: ReturnType<typeof useTimers> }) {
+  return (
+    <ol>
+      {steps.map((s, i) => (
+        <li key={s.id} className={cn('flex gap-3.5 py-[18px]', i > 0 && 'border-t')}>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-link">{i + 1}</span>
+          <div className="flex flex-1 flex-col items-start gap-2.5">
+            <p className="text-lg leading-[1.45]">{stepText(s.text, ingredients)}</p>
+            {s.minutes ? <StepTimer minutes={s.minutes} timer={timers.of(s.id)} onStart={() => timers.start(s.id, s.minutes!)} onStop={() => timers.stop(s.id)} /> : null}
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function NoteSheet({ plannedId, day, note, onClose }: { plannedId: string; day: string; note: string; onClose: () => void }) {
+  const [text, setText] = useState(note)
+  const save = useChange('setDayNote')
+  return (
+    <Sheet title="Note" sub={longDate(day)} isOpen onClose={onClose}>
+      <TextArea aria-label="Note" value={text} onChange={(e) => setText(e.target.value)} />
+      <Button disabled={save.isBusy} onClick={async () => { if (await save.run({ plannedId, note: text })) onClose() }}>Save note</Button>
+    </Sheet>
   )
 }
 
@@ -140,7 +187,7 @@ function Ingredients({ list, isSplit }: { list: DinnerData['ingredients']; isSpl
         <Row key={i.id} className="min-h-12 gap-2">
           <span className="font-medium">{i.food}</span>
           {i.was && <span className="text-sm text-muted-foreground line-through"><span className="sr-only">was </span>{i.was}</span>}
-          {isSplit && !i.isOnList && !i.isOptional && <Badge look="warning">Not on list</Badge>}
+          {isSplit && !i.isOnList && !i.isAtHome && !i.isOptional && <Badge look="warning">Not on list</Badge>}
           <span className="flex-1 text-right text-[15px] text-muted-foreground">{[formatAmount(i), i.isOptional && 'optional'].filter(Boolean).join(', ')}</span>
         </Row>
       ))}
@@ -148,9 +195,9 @@ function Ingredients({ list, isSplit }: { list: DinnerData['ingredients']; isSpl
   )
 }
 
-function RemoveDinner({ dinnerId, name, onClose }: { dinnerId: string; name: string; onClose: () => void }) {
+function RemoveDinner({ dinnerId, name, isSauce, onClose }: { dinnerId: string; name: string; isSauce: boolean; onClose: () => void }) {
   const remove = useChange('removeDinner')
-  return <Confirm title={`Remove ${name}?`} text="Days when you cooked it stay in your history." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { if (await remove.run({ dinnerId })) go('/dinners', { isReplacing: true }); else onClose() }} />
+  return <Confirm title={`Remove ${name}?`} text="Days when you cooked it stay in your history." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { if (await remove.run({ dinnerId })) go(isSauce ? '/dinners?show=sauces' : '/dinners', { isReplacing: true }); else onClose() }} />
 }
 
 const KEEP_KEY = 'planner-keep-screen-on'

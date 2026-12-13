@@ -62,6 +62,13 @@ export function makeDemo(db: Database, now = Date.now()) {
     run('addDinner', { dinnerId, name, type, source, note, recipe: { ingredients: parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: steps.map((s) => (typeof s === 'string' ? { text: s } : { text: s[0], minutes: s[1] })) } })
     return dinnerId
   })
+  const sauce = (name: string, makes: number, parts: [string, number, string][], step: string) => {
+    const sauceId = randomUUID()
+    run('addSauce', { sauceId, name, makes, recipe: { ingredients: parts.map(([food, amount, unit]) => ({ food, amount, unit })), steps: [{ text: step }] } })
+    return sauceId
+  }
+  const peanut = sauce('Peanut sauce', 4, [['Peanut butter', 125, 'mL'], ['Soy sauce', 60, 'mL'], ['Limes', 2, '']], 'Whisk 125 mL peanut butter with 60 mL soy sauce and the juice of 2 limes.')
+  const dressing = sauce('Yogurt dressing', 1, [['Yogurt', 125, 'mL'], ['Lemons', 1, '']], 'Stir 125 mL yogurt with the juice of 1 lemon.')
   const pizza = randomUUID()
   run('addEasyDinner', { dinnerId: pizza, name: 'Frozen pizza', brands: ['Oven King'], keepOnHand: 1, atHome: 2 })
 
@@ -111,6 +118,11 @@ export function makeDemo(db: Database, now = Date.now()) {
   // This trip: shopping today, dinners for the next 13 days.
   ;[0, 2, 1, 3, 5, 4, 6, 7, 9, 8].forEach((index, i) => run('planDinner', { day: addDays(today, i + 1), dinnerId: dinners[index]! }))
   run('planDinner', { day: today, dinnerId: pizza })
+  run('setSauces', { dinnerId: dinners[0]!, scope: 'all', sauceIds: [dressing] })
+  run('makeBatch', { batchId: randomUUID(), sauceId: peanut })
+  const tomorrow = run('planDinner', { day: addDays(today, 1), dinnerId: dinners[0]! }).plannedId
+  run('setSauces', { dinnerId: dinners[0]!, plannedId: tomorrow, scope: 'day', sauceIds: [dressing, peanut] })
+  run('setDayNote', { plannedId: tomorrow, note: 'Use the vegetable stock in the freezer.' })
   for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
   run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
 

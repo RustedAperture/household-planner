@@ -7,8 +7,9 @@ import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, Top, Waiting } from '@/components/parts'
+import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
 import { Button, Card, Chips, SearchField, Sheet } from '@/components/ui'
+import { SauceList } from './sauces'
 import { DatePick } from './trips'
 
 type DinnerCard = QueryResult<'dinners'>[number]
@@ -67,10 +68,12 @@ function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
 
 export function Dinners() {
   const { data, error, refetch } = useRead('dinners')
+  const isSauces = useRoute().get('show') === 'sauces'
   return (
     <Screen>
       <Head group="Home" at="Dinners" />
-      {data ? (
+      <div className="flex px-5 pb-3.5"><TabLinks tabs={[['Dinners', ''], ['Sauces', '']]} at={isSauces ? 'Sauces' : 'Dinners'} onPick={(name) => go(name === 'Sauces' ? '/dinners?show=sauces' : '/dinners', { isReplacing: true })} /></div>
+      {isSauces ? <Body className="gap-3.5"><SauceList /></Body> : data ? (
         <Body className="gap-3.5">
           <Finder dinners={data} />
           <Button look="outline" icon={Plus} href="/dinners/new">Add a dinner</Button>
