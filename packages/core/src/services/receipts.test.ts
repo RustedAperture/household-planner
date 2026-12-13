@@ -72,6 +72,17 @@ describe('what a receipt adds to the pantry', () => {
     expect(pantryItemId).toBeTruthy()
   })
 
+  it('keeps the food when the item on a confirmed receipt is merged into another', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const other = home.addItem(tripId, 'Chicken thighs')
+    home.confirm(home.addReceipt({ tripId, lines: [{ name: 'Chicken thighs', cents: 1000 }] }))
+    const kept = home.addItem(tripId, 'Boneless chicken')
+    home.run(home.alex, 'mergeItems', { itemId: kept, otherId: other })
+    expect(Object.values(home.pantry())).toEqual([1])
+    expect(read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.flatMap((g) => g.entries)).toHaveLength(1)
+  })
+
   it('does not bring back food someone took out of the pantry when an old receipt is corrected', () => {
     const home = testHousehold()
     const receiptId = home.addReceipt({ lines: [{ name: 'Salmon', cents: 900 }, { name: 'Milk', cents: 500 }] })

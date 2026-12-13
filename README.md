@@ -34,7 +34,7 @@ The last command prints the link for the first person. That person invites the o
 
 ## Backups
 
-The `backup` container makes a checked copy every day in `backups` and keeps the newest 30. Copy that whole folder, `photos` included, to another machine. Anyone who has it can read your records. Keep `AUTH_SECRET` somewhere else.
+The `backup` container makes a checked copy every day in `backups` and keeps the newest 30. Copy that whole folder, `photos` included, to another machine. Anyone who has it can read your records. Keep `AUTH_SECRET` somewhere else. If `docker compose ps` says `backup` is unhealthy, there has been no backup for 26 hours. `docker compose logs backup` says why.
 
 ```sh
 docker compose stop

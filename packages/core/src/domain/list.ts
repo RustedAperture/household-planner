@@ -45,13 +45,23 @@ const SURE_FOR_DAYS = 60
 
 const NEVER_BOUGHT = new Set(['water'])
 
+interface Use {
+  plannedId: string
+  ingredient: Ingredient
+}
+
 export function planList(dinners: readonly DinnerToCook[], pantry: readonly PantryStock[], today: Day, buyAnyway: ReadonlySet<string> = new Set()): ListPlan {
   const plan: ListPlan = { buy: [], ask: [], atHome: [] }
-  const uses = new Map<string, { plannedId: string; ingredient: Ingredient }[]>()
+  const uses = new Map<string, Use[]>()
   for (const dinner of [...dinners].sort((a, b) => a.day.localeCompare(b.day))) {
     for (const ingredient of dinner.ingredients) {
       const food = foodKey(ingredient.food)
-      if (food && !NEVER_BOUGHT.has(food)) uses.set(food, [...(uses.get(food) ?? []), { plannedId: dinner.plannedId, ingredient }])
+      if (!food || NEVER_BOUGHT.has(food)) continue
+      const all = uses.get(food) ?? []
+      const same = all.find((u) => u.plannedId === dinner.plannedId)
+      // A recipe can name one food twice, such as oil for the pan and for the dressing. It is still one dinner.
+      if (same) Object.assign(same.ingredient, addAmounts(same.ingredient, ingredient) ?? { amount: null, unit: '' }, { isOptional: same.ingredient.isOptional && ingredient.isOptional })
+      else uses.set(food, [...all, { plannedId: dinner.plannedId, ingredient: { ...ingredient } }])
     }
   }
 
@@ -76,7 +86,7 @@ export function planList(dinners: readonly DinnerToCook[], pantry: readonly Pant
   return plan
 }
 
-function toItem(food: string, uses: { plannedId: string; ingredient: Ingredient }[]): NeededItem {
+function toItem(food: string, uses: Use[]): NeededItem {
   const total = uses
     .map((u): Amount | null => ({ amount: u.ingredient.amount, unit: u.ingredient.unit }))
     .reduce((sum, next) => (sum && next ? addAmounts(sum, next) : null))
@@ -86,7 +96,7 @@ function toItem(food: string, uses: { plannedId: string; ingredient: Ingredient 
     amount: total?.amount ?? null,
     unit: total?.unit ?? '',
     isOptional: uses.every((u) => u.ingredient.isOptional),
-    covers: new Set(uses.map((u) => u.plannedId)).size,
+    covers: uses.length,
     needs: uses.map((u) => ({ plannedId: u.plannedId, foodKey: food, amount: u.ingredient.amount, unit: u.ingredient.unit })),
   }
 }

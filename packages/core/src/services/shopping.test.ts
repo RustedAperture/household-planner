@@ -197,6 +197,19 @@ describe('the original plan', () => {
     expect(summaryOf(home, tripId).plannedCount).toBe(1)
   })
 
+  it('keeps a price that was typed between an extra item and the first tick', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const milk = home.addItem(tripId, 'Milk')
+    home.setNow(NOON + 60 * MINUTE)
+    home.addItem(tripId, 'Gum', { quotedCents: 100 })
+    home.setNow(NOON + 61 * MINUTE)
+    home.run(home.alex, 'updateItem', { itemId: milk, quotedCents: 500 })
+    home.setNow(NOON + 62 * MINUTE)
+    home.run(home.alex, 'tickItem', { itemId: milk, seen: [] })
+    expect(summaryOf(home, tripId)).toMatchObject({ plannedCount: 1, plannedCents: 500 })
+  })
+
   it('does not start from a tick that was taken back', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
@@ -245,6 +258,21 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'planDinner', { day: '2026-12-15', dinnerId: home.addDinner('Bolognese', [{ food: 'Spaghetti', amount: 250, unit: 'g' }]) })
     home.run(home.alex, 'remakeList', { tripId })
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount, i.covers])).toEqual([['Spaghetti', 900, 2]])
+  })
+
+  it('brings an item back when the plan changes back', () => {
+    const home = testHousehold()
+    const tacos = home.addDinner('Tacos', [{ food: 'Beef', amount: 500, unit: 'g' }])
+    const pasta = home.addDinner('Pasta', [{ food: 'Penne', amount: 500, unit: 'g' }])
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: tacos })
+    const tripId = home.addTrip()
+    const names = () => home.shopping(tripId).items.map((i) => i.name)
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: pasta })
+    home.run(home.alex, 'remakeList', { tripId })
+    expect(names()).toEqual(['Penne'])
+    home.run(home.alex, 'planDinner', { day: '2026-12-14', dinnerId: tacos })
+    home.run(home.alex, 'remakeList', { tripId })
+    expect(names()).toEqual(['Beef'])
   })
 
   it('says what is missing after a dinner is planned later', () => {

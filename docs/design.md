@@ -38,7 +38,7 @@ An `id` sent again with different input is refused, so a reused id cannot hide a
 - `GET /api/live` is a server-sent event stream carrying the household `rev`. A device that sees a newer `rev` fetches its open screens again. On reconnect or wake it compares `rev`, so nothing is missed.
 - Only the shopping list is saved on the phone. IndexedDB holds the last server snapshot and the waiting changes, keyed by person and household.
 - What the screen shows is always `waiting changes applied to snapshot`. The apply function is in `core/domain` and has the same rules as the server.
-- `POST /api/shopping/sync` takes the waiting changes in order and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing. If the trip was deleted meanwhile, the results come back without a snapshot, so no change waits for ever.
+- `POST /api/shopping/sync` takes the waiting changes in order and returns results plus a fresh snapshot. The phone saves the snapshot and deletes the settled changes in one IndexedDB transaction, so closing the page at any point loses nothing. If the trip was deleted meanwhile, the results come back without a snapshot, so no change waits for ever. Changes waiting on any list are sent while the app is open, not only those of the list on screen.
 - A snapshot carries `rev` and a database id. The phone never replaces a newer `rev` with an older one, unless the database id changed because a backup was restored.
 - A change the server refuses moves to a visible "couldn't be saved" list. It is never dropped silently.
 - Only one tab sends at a time (Web Locks). Sending twice is safe anyway because of the change `id`.
@@ -60,19 +60,21 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Undo** takes a mutation id, and only for my own change. Fields go back only if that change is still the last one to the field; the undo is itself a new dated change. Marks: if someone else has acted on the item since, only my own mark is removed and nothing is restored. Either way the answer says who changed it. Undoing twice does nothing more.
 
+**A person's "no" stays.** An item someone took off while a dinner needed it stays off when the list is made again. One the app took off, or that no dinner needed, can come back.
+
 **Nothing is hard-deleted.** List items are removed or merged with a marker. Marks follow a merge, and an item with a live purchased mark stays visible, so an offline tick on a removed row is never lost. A tick, skip or quick-add on a deleted trip brings the trip back.
 
 **Recipe text** carries the version it was edited from. A mismatch is refused with the other person's name, and the screen offers to overwrite.
 
 **Same item added twice** stays as two rows with a Check entry. Merge is a person's choice.
 
-**Rows stay put.** Order is department, then creation order. Ticking never moves a row. Added or removed rows from the other phone wait until the screen has not been touched for a moment.
+**Rows stay put.** Order is department, then creation order. Ticking never moves a row. Added or removed rows from the other phone wait until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
 ## The original plan
 
 - It is computed when read, never stored, so it cannot go stale and later edits cannot change it.
-- Shopping starts at the earliest tick or skip that was not undone, unticked or put back. If an item was added to an older list during the 10 minutes before that, shopping started with that item. A list that was all written in those 10 minutes is the plan.
-- The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
+- Shopping starts at the earliest tick or skip that was not undone, unticked or put back. The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
+- An item added to an older list during the 10 minutes before that, and anything added after it, is also an extra. A list that was all written in those 10 minutes is the plan.
 - It depends only on the set of changes, so two phones that started offline agree.
 
 ## Pantry

@@ -64,6 +64,12 @@ describe('making the list', () => {
   const stock = (food: string, more: Partial<PantryStock>): PantryStock => ({ foodKeys: [food], trackBy: 'dinners', dinnersLeft: null, level: null, checkedOn: '2026-12-01', ...more })
   const today = '2026-12-12'
 
+  it('counts a food that one dinner names twice as one dinner', () => {
+    const twice = dinner('a', '2026-12-13', ['Chicken', 300, 'g'], ['Chicken', 200, 'g'])
+    expect(planList([twice], [], today).buy).toMatchObject([{ amount: 500, covers: 1, needs: [{ plannedId: 'a', amount: 500 }] }])
+    expect(planList([twice], [stock('chicken', { dinnersLeft: 1 })], today).buy).toEqual([])
+  })
+
   it('adds up one food across dinners and remembers which dinners need it', () => {
     const { buy } = planList([dinner('a', '2026-12-13', ['Green onions', 1, 'bunch']), dinner('b', '2026-12-15', ['Green onion', 2, 'bunch'])], [], today)
     expect(buy).toEqual([expect.objectContaining({ amount: 3, unit: 'bunch', covers: 2, needs: [expect.objectContaining({ plannedId: 'a' }), expect.objectContaining({ plannedId: 'b' })] })])

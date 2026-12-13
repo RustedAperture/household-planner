@@ -8,7 +8,7 @@ import { useLive, useRev } from './live'
 import type { Path } from './paths'
 import { go, useRoute } from './router'
 import { savedMember } from './saved'
-import { shoppingStore } from './shopping-store'
+import { sendAllWaiting, shoppingStore } from './shopping-store'
 import { toast, Toasts } from './toast'
 import { ShoppingList } from '@/screens/shopping-list'
 import { Home } from '@/screens/home'
@@ -85,17 +85,31 @@ function SignedIn({ path, search, children }: { path: string; search: string; ch
   return children
 }
 
-/** Saves the next open list on this phone before anyone gets to the store, even if they never opened it. */
+/**
+ * Sends what is waiting on any list, and saves the next open list on this phone before anyone gets to
+ * the store, even if they never opened it.
+ */
 function useKeepListSaved(isOn: boolean) {
   const rev = useRev()
   useEffect(() => {
     if (!isOn) return
-    const timer = setTimeout(async () => {
+    let timer: ReturnType<typeof setTimeout>
+    let isStopped = false
+    const run = async () => {
+      clearTimeout(timer)
+      const isAllSent = await sendAllWaiting()
       const trips = await fetchRead('trips').catch(() => null)
       const next = trips?.open[0]
       if (next) await shoppingStore(next.id).sync()
-    }, 1_500)
-    return () => clearTimeout(timer)
+      if (!isAllSent && !isStopped) timer = setTimeout(run, 15_000)
+    }
+    timer = setTimeout(run, 1_500)
+    window.addEventListener('online', run)
+    return () => {
+      isStopped = true
+      clearTimeout(timer)
+      window.removeEventListener('online', run)
+    }
   }, [isOn, rev])
 }
 

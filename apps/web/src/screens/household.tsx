@@ -4,6 +4,7 @@ import type { QueryResult } from '@planner/core'
 import { Link2, Plus, RefreshCw } from 'lucide-react'
 import QRCode from 'qrcode'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { sendAllWaiting } from '@/client/shopping-store'
 import { clearEverything } from '@/client/saved'
 import { queryClient, useChange, useRead } from '@/client/api'
 import { authClient } from '@/client/auth'
@@ -55,10 +56,14 @@ const usedOn = (at: number) => `Used ${new Date(at).toLocaleDateString('en-CA', 
 
 function PersonSheet({ person, onClose }: { person: Person; onClose: () => void }) {
   const [isRemoving, setIsRemoving] = useState(false)
+  const [isLosingChanges, setIsLosingChanges] = useState(false)
   const signOut = useChange('signOutDevice')
   const remove = useChange('removeMember')
   if (isRemoving) {
     return <Confirm title={`Remove ${person.name}?`} text="Their phones are signed out and cleared, and their agents are disconnected. What they added stays." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { await remove.run({ memberId: person.memberId }); onClose() }} />
+  }
+  if (isLosingChanges) {
+    return <Confirm title="Sign out anyway?" text="Some shopping changes on this phone are not saved yet. Signing out deletes them." action="Sign out" isOpen onClose={onClose} onConfirm={() => void leaveThisPhone()} />
   }
   return (
     <Sheet title={person.name} isOpen onClose={onClose}>
@@ -74,7 +79,7 @@ function PersonSheet({ person, onClose }: { person: Person; onClose: () => void 
           </Rows>
         )}
       </div>
-      {person.isMe && <Button look="outline" onClick={() => void leaveThisPhone()}>Sign out of this phone</Button>}
+      {person.isMe && <Button look="outline" onClick={async () => ((await sendAllWaiting()) ? void leaveThisPhone() : setIsLosingChanges(true))}>Sign out of this phone</Button>}
       <Button look="outline" icon={Plus} href={`/settings/phone?member=${person.memberId}`}>Add or replace a phone</Button>
       <Button look="danger" onClick={() => setIsRemoving(true)}>Remove from household</Button>
     </Sheet>

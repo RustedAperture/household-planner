@@ -1,6 +1,6 @@
 import { applyChanges, type AddItemInput, type ListItem, type ShoppingChange, type ShoppingSnapshot } from '@planner/core/domain'
 import { ApiError, post } from './api'
-import { savedData, savedMember, type RefusedChange, type WaitingChange } from './saved'
+import { savedData, savedMember, tripsWaiting, type RefusedChange, type WaitingChange } from './saved'
 
 export interface ShoppingState {
   isLoaded: boolean
@@ -193,3 +193,9 @@ export function shoppingStore(tripId: string): ShoppingStore {
   return store
 }
 
+
+/** Sends what is waiting on every list, not only the one on screen. Answers whether it all went. */
+export async function sendAllWaiting(): Promise<boolean> {
+  for (const tripId of await tripsWaiting()) await shoppingStore(tripId).sync()
+  return (await tripsWaiting()).length === 0
+}

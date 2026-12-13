@@ -7,7 +7,7 @@ import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
 import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
-import { itemsBefore, shoppingStart } from '../marks'
+import { originalPlan } from '../marks'
 import { mutation } from '../runner'
 import { refreshReceiptStock } from '../stock'
 import { tripItems, type TripItemRow } from '../trips'
@@ -61,8 +61,7 @@ function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
 /** Compared with the original plan, so changing the list in the shop does not hide a swap or a stock-up. */
 function kindOf(change: Change, line: LineRow, item: TripItemRow | null): LineRow['kind'] {
   if (!item) return 'unplanned'
-  const start = shoppingStart(change.db, change.householdId, item.tripId)
-  const planned = start === null ? undefined : itemsBefore(change.db, change.householdId, item.tripId, start).find((i) => i.id === item.id)
+  const planned = originalPlan(change.db, change.householdId, item.tripId)?.find((i) => i.id === item.id)
   const isSwapped = item.swappedFrom !== null && planned?.foodKey !== item.foodKey
   return isSwapped ? 'substitution' : suggestKind(line, planned ?? item)
 }

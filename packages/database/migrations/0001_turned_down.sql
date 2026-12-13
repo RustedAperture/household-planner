@@ -1,0 +1,1 @@
+ALTER TABLE `trip_item` ADD `is_turned_down` integer DEFAULT false NOT NULL;

@@ -57,8 +57,10 @@ export async function clearEverything() {
   await Promise.all([tx.objectStore('lists').clear(), tx.objectStore('changes').clear(), tx.objectStore('refused').clear(), tx.done])
 }
 
-export async function countWaiting(): Promise<number> {
-  return (await savedData()).count('changes')
+/** Lists with changes from this person that the server does not have yet. */
+export async function tripsWaiting(): Promise<string[]> {
+  const memberId = savedMember()
+  return [...new Set((await (await savedData()).getAll('changes')).filter((c) => c.memberId === memberId).map((c) => c.tripId))]
 }
 
 /** The list to offer when the app is opened with no signal. */

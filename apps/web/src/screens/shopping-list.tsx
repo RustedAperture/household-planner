@@ -2,7 +2,7 @@
 
 import { byDepartment, checksFor, formatAmount, formatMoney, longDate, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
 import { Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, Plus, TriangleAlert, Utensils, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { fetchRead, useChange } from '@/client/api'
 import { followTrip } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
@@ -46,7 +46,13 @@ function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string 
 
 function List({ store, state, view, openItemId }: { store: ShoppingStore; state: ShoppingState; view: ShoppingSnapshot; openItemId?: string }) {
   const myNew = useMemo(() => new Set(view.items.filter((i) => i.addedBy === view.me.userId).map((i) => i.id)), [view])
-  const { items, onTouch } = useSteadyRows(view.items, myNew)
+  const touchedAt = useRef(0)
+  const items = useSteadyRows(view.items, myNew, touchedAt)
+  const isOnline = state.connection === 'online'
+  // These sit above the rows, so they also wait for a quiet moment before they push the rows up or down.
+  const connection = useSteady(state.connection, touchedAt)
+  const refused = useSteady(state.refused, touchedAt)
+  const checks = useSteady(useMemo(() => (isOnline && view.trip.doneAt === null ? checksFor(view) : []), [view, isOnline]), touchedAt)
   const [pickedStore, setPickedStore] = useState<string>()
   const waiting = useMemo(() => new Set(state.waiting.flatMap((c) => ('itemId' in c.input ? [c.input.itemId] : 'hint' in c && c.hint ? [c.hint.itemId] : []))), [state.waiting])
 
@@ -54,7 +60,6 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const at = stores.find((s) => s.id === pickedStore) ?? stores[0]
   const here = items.filter((i) => (i.storeId ?? ANY_STORE) === at?.id)
   const opened = openItemId ? view.items.find((i) => i.id === openItemId) : undefined
-  const isOnline = state.connection === 'online'
 
   const act = async (item: ListItem, kind: 'tick' | 'skip' | 'clear') => {
     const id = await store[kind](item)
@@ -64,13 +69,13 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const closeItem = () => (history.state?.plannerDepth ? history.back() : go(`/trip?id=${view.trip.id}`, { isReplacing: true }))
 
   return (
-    <div onPointerDown={onTouch}>
-      <Screen>
-        <ConnectionBanner state={state} tripId={view.trip.id} />
-        <Top title={longDate(view.trip.shopOn)} parent="/trips" right={<People view={view} isOnline={isOnline} />} />
-        <Money view={view} />
-        {state.refused.length > 0 && <Refused store={store} state={state} />}
-        {isOnline && <Checks view={view} />}
+    <Screen>
+      <ConnectionBanner connection={connection} count={state.waiting.length} tripId={view.trip.id} />
+      <Top title={longDate(view.trip.shopOn)} parent="/trips" right={<People view={view} isOnline={isOnline} />} />
+      <Money view={view} />
+      {refused.length > 0 && <Refused store={store} refused={refused} />}
+      {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
+      <div onPointerDown={() => void (touchedAt.current = Date.now())}>
         {stores.length > 0 && (
           <div role="group" aria-label="Store" className="no-bar flex gap-2 overflow-x-auto px-5 pb-1">
             {stores.map((s) => {
@@ -94,37 +99,37 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
             </Department>
           ))}
         </main>
-        <AddBar store={store} storeId={at && at.id !== ANY_STORE ? at.id : null} />
-        <ItemSheet item={opened} view={view} isOnline={isOnline} onClose={closeItem} onAct={act} />
-      </Screen>
-    </div>
+      </div>
+      <AddBar store={store} storeId={at && at.id !== ANY_STORE ? at.id : null} />
+      <ItemSheet item={opened} view={view} isOnline={isOnline} onClose={closeItem} onAct={act} />
+    </Screen>
   )
 }
 
-/**
- * Rows from the other phone wait until this screen has not been touched for a moment, so nothing moves
- * under a finger. My own new items, and all other details, show at once.
- */
-function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>) {
-  const QUIET_MS = 1_500
-  const touchedAt = useRef(0)
-  const [shown, setShown] = useState<ListItem[]>(items)
+const QUIET_MS = 1_500
+
+/** Follows a value, but only once the rows have not been touched for a moment, so nothing moves under a finger. */
+function useSteady<T>(value: T, touchedAt: RefObject<number>): T {
+  const [shown, setShown] = useState(() => value)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const settle = () => {
       const wait = touchedAt.current + QUIET_MS - Date.now()
-      if (wait <= 0) setShown(items)
+      if (wait <= 0) setShown(() => value)
       else timer = setTimeout(settle, wait)
     }
     settle()
     return () => clearTimeout(timer)
-  }, [items])
+  }, [value, touchedAt])
+  return shown
+}
+
+/** Rows from the other phone wait for a quiet moment. My own new items, and all other details, show at once. */
+function useSteadyRows(items: ListItem[], mine: ReadonlySet<string>, touchedAt: RefObject<number>): ListItem[] {
+  const shown = useSteady(items, touchedAt)
   const live = new Map(items.map((i) => [i.id, i]))
   const known = new Set(shown.map((i) => i.id))
-  return {
-    items: [...shown.map((i) => live.get(i.id) ?? i), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))],
-    onTouch: () => void (touchedAt.current = Date.now()),
-  }
+  return [...shown.map((i) => live.get(i.id) ?? i), ...items.filter((i) => !known.has(i.id) && mine.has(i.id))]
 }
 
 /** Says when someone else replaced a value I set, with a way to put mine back. */
@@ -148,16 +153,15 @@ function useReplacedNotices(view: ShoppingSnapshot | null) {
   }, [rev])
 }
 
-function ConnectionBanner({ state, tripId }: { state: ShoppingState; tripId: string }) {
-  const count = state.waiting.length
+function ConnectionBanner({ connection, count, tripId }: { connection: ShoppingState['connection']; count: number; tripId: string }) {
   const changes = `${count} change${count === 1 ? '' : 's'} waiting`
-  if (state.connection === 'online') return null
-  const text = { offline: count ? `No signal, ${changes}` : 'No signal', 'signed-out': count ? `Signed out, ${changes}` : 'Signed out', gone: 'This trip was removed' }[state.connection]
+  if (connection === 'online') return null
+  const text = { offline: count ? `No signal, ${changes}` : 'No signal', 'signed-out': count ? `Signed out, ${changes}` : 'Signed out', gone: 'This trip was removed' }[connection]
   return (
     <div role="status" className="sticky top-0 z-10 flex min-h-11 items-center gap-2.5 bg-warning px-5 py-3 text-[15px] font-semibold text-warning-foreground">
       <CloudOff aria-hidden size={20} className="shrink-0" />
       <span className="flex-1">{text}</span>
-      {state.connection === 'signed-out' && <Link href={`/sign-in?next=${encodeURIComponent(`/trip?id=${tripId}`)}`} className="-my-3 flex h-11 items-center text-inherit underline">Sign in</Link>}
+      {connection === 'signed-out' && <Link href={`/sign-in?next=${encodeURIComponent(`/trip?id=${tripId}`)}`} className="-my-3 flex h-11 items-center text-inherit underline">Sign in</Link>}
     </div>
   )
 }
@@ -266,10 +270,10 @@ function ItemRow({ item, view, isWaiting, onAct }: { item: ListItem; view: Shopp
   )
 }
 
-function Refused({ store, state }: { store: ShoppingStore; state: ShoppingState }) {
+function Refused({ store, refused }: { store: ShoppingStore; refused: ShoppingState['refused'] }) {
   return (
-    <Fold isWarning title="Couldn’t be saved" count={state.refused.length} icon={<TriangleAlert aria-hidden size={18} />}>
-      {state.refused.map((r) => (
+    <Fold isWarning title="Couldn’t be saved" count={refused.length} icon={<TriangleAlert aria-hidden size={18} />}>
+      {refused.map((r) => (
         <div key={r.id} className="flex min-h-15 items-center gap-2 py-2">
           <span className="flex flex-1 flex-col"><span className="font-medium">{r.what}</span><span className="text-sm text-muted-foreground">{r.why}</span></span>
           <IconButton icon={X} label={`Dismiss: ${r.what}`} className="-mr-3 text-muted-foreground" onClick={() => void store.dismissRefused(r.id)} />
@@ -279,12 +283,10 @@ function Refused({ store, state }: { store: ShoppingStore; state: ShoppingState 
   )
 }
 
-function Checks({ view }: { view: ShoppingSnapshot }) {
-  const checks = checksFor(view)
-  if (checks.length === 0 || view.trip.doneAt !== null) return null
+function Checks({ checks, tripId }: { checks: Check[]; tripId: string }) {
   return (
     <Fold isWarning title="Check" count={checks.length} icon={<TriangleAlert aria-hidden size={18} />}>
-      {checks.map((check) => <CheckRow key={check.key} check={check} tripId={view.trip.id} />)}
+      {checks.map((check) => <CheckRow key={check.key} check={check} tripId={tripId} />)}
     </Fold>
   )
 }

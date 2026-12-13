@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
 import { read } from '../index'
 import { DAY, NOON, testHousehold } from './household.testing'
@@ -43,6 +44,20 @@ describe('editing a dinner', () => {
     home.run(home.alex, 'markCooked', { plannedId: first })
     edit(home, second, 'all', 250)
     expect([riceOn(home, first), riceOn(home, second)]).toEqual([200, 250])
+  })
+
+  it('from an old cooked day changes only what the person typed', () => {
+    const home = testHousehold()
+    const dinnerId = home.addDinner('Curry', [{ food: 'Garlic', amount: 2, unit: 'cloves' }, { food: 'Rice', amount: 300, unit: 'g' }])
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-01', dinnerId }).value
+    const recipeOf = () => home.db.select().from(schema.dinner).get()!.recipe
+    home.run(home.alex, 'markCooked', { plannedId })
+    const cooked = recipeOf()
+    const save = (recipe: typeof cooked, from: string | null) => home.run(home.alex, 'editRecipe', { dinnerId, plannedId: from, scope: 'all', servings: 2, recipe, seenRev: 1e6 })
+    const withAmount = (food: string, amount: number) => ({ ...cooked, ingredients: cooked.ingredients.map((i) => (i.food === food ? { ...i, amount } : i)) })
+    save(withAmount('Garlic', 4), null)
+    save(withAmount('Rice', 400), plannedId)
+    expect(recipeOf().ingredients.map((i) => i.amount)).toEqual([4, 400])
   })
 
   it('is refused when someone else changed it after it was opened', () => {

@@ -98,7 +98,8 @@ function create() {
           // Says nothing, so the page cannot be used to find out who lives here.
           if (!person || !actorFor(database, person.id)) return
           // Our own page asks for a tap first, because some mail apps open links before the person does.
-          await sendSignInLink(email, `${env.appUrl}/sign-in?token=${encodeURIComponent(token)}`)
+          // Not waited for: a slower answer or an error would also say that this person lives here.
+          void sendSignInLink(email, `${env.appUrl}/sign-in?token=${encodeURIComponent(token)}`).catch((error) => console.error('A sign-in link could not be sent.', error))
         },
       }),
       jwt(),

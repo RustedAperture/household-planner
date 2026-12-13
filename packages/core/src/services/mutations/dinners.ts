@@ -199,7 +199,9 @@ export const dinnerMutations = {
       const edited = toRecipe(input.recipe)
       const dayChange = (planned?.dayChange ?? null) as DayChange | null
       const current = planned ? recipeForDay(dinner.recipe, dayChange) : dinner.recipe
-      const shown = { ...current, ingredients: scaleIngredients(current.ingredients, dinner.servings, input.servings) }
+      // A cooked day shows the version that was cooked. Only what the person changed on it goes into the recipe.
+      const opened = planned?.cooked ?? { recipe: current, servings: dinner.servings }
+      const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
       const before = planned ? recipeOn(planned, dinner) : dinner.recipe
 
       if (input.scope === 'day') {

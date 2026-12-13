@@ -22,7 +22,7 @@ import {
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, periodKey } from './inputs'
-import { itemsBefore, shoppingStart } from './marks'
+import { originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
@@ -383,9 +383,8 @@ export const queries = {
       if (!row) throw new RuleError('not-found', 'That trip is no longer here.')
       const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
       const food = foodCategories(db, householdId)
-      const start = shoppingStart(db, householdId, tripId)
       const merged = new Map(db.select({ id: schema.tripItem.id, into: schema.tripItem.mergedInto }).from(schema.tripItem).where(and(eq(schema.tripItem.householdId, householdId), eq(schema.tripItem.tripId, tripId))).all().map((i) => [i.id, i.into]))
-      const planned = start === null ? tripItems(db, householdId, tripId).filter((i) => i.removedAt === null) : itemsBefore(db, householdId, tripId, start)
+      const planned = originalPlan(db, householdId, tripId) ?? tripItems(db, householdId, tripId).filter((i) => i.removedAt === null)
       const onTrip = receiptsWhere(db, householdId, 'confirmed').filter((r) => r.tripId === tripId)
       const lines = onTrip.flatMap((r) => costedLines(db, r).filter((l) => food.has(l.categoryId ?? r.categoryId)).map((l) => ({ ...l, store: stores.get(r.storeId)! })))
       const ids = new Set(planned.map((p) => p.id))

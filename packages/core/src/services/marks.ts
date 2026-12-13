@@ -38,10 +38,11 @@ export function liveMarks(db: Reader, householdId: string, tripId: string): Map<
 }
 
 /**
- * When shopping started: the first tick or skip that was not taken back, or an item added to an older
- * list just before it. It depends only on what happened, not on which phone synced first.
+ * The list as it was when shopping started, or null if it has not. It starts with the first tick or
+ * skip that was not taken back. An item added to an older list just before that is already an extra,
+ * but a price typed then still counts. It depends only on what happened, not on which phone synced first.
  */
-export function shoppingStart(db: Reader, householdId: string, tripId: string): number | null {
+export function originalPlan(db: Reader, householdId: string, tripId: string): (typeof tripItem.$inferSelect)[] | null {
   const { marks, removals } = allMarks(db, householdId, tripId)
   const takenBack = new Set(removals.filter((r) => !r.isReplaced).map((r) => r.markId))
   const times = marks.filter((m) => !m.isUndone && !takenBack.has(m.id)).map((m) => m.at)
@@ -50,10 +51,11 @@ export function shoppingStart(db: Reader, householdId: string, tripId: string): 
   const items = db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.tripId, tripId))).all()
   const isRecent = (i: { createdAt: number }) => i.createdAt >= first - TYPED_JUST_BEFORE
   // A list written right before the shop is the plan itself, not a set of extras.
-  if (items.every(isRecent)) return first
+  if (items.every(isRecent)) return itemsBefore(db, householdId, tripId, first)
   // One removed later was still there when shopping started, so it keeps its place in the history.
   const typed = items.filter((i) => !i.isFromPlan && (i.removedAt === null || i.removedAt >= first) && i.createdAt <= first && isRecent(i))
-  return Math.min(first, ...typed.map((i) => i.createdAt))
+  const start = Math.min(first, ...typed.map((i) => i.createdAt))
+  return itemsBefore(db, householdId, tripId, first).filter((i) => i.createdAt < start)
 }
 
 /** Someone may delete a trip while another phone is shopping with no signal. A purchase brings the trip back. */
@@ -114,7 +116,7 @@ export function undoMarks(change: Change, target: { id: string; rev: number }): 
 }
 
 /** List items as they were just before a moment, rebuilt from every change made to them. */
-export function itemsBefore(db: Reader, householdId: string, tripId: string, moment: number): (typeof tripItem.$inferSelect)[] {
+function itemsBefore(db: Reader, householdId: string, tripId: string, moment: number): (typeof tripItem.$inferSelect)[] {
   const ids = db.select({ id: tripItem.id }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.tripId, tripId))).all().map((i) => i.id)
   if (ids.length === 0) return []
   const changes = db

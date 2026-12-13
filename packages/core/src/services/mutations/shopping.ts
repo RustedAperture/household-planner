@@ -11,7 +11,7 @@ import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds, tripItems } from '../trips'
 
-const { trip, tripItem, receipt, tripItemNeed, payPeriodStart } = schema
+const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
 
 const tripDates = { shopOn: day, firstDinner: day, lastDinner: day }
 
@@ -47,6 +47,11 @@ function releasePeriod(change: Change, shopOn: string) {
   }
 }
 
+function refuseSameDay({ db, householdId }: Change, shopOn: string, tripId?: string) {
+  const same = db.select().from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, shopOn), isNull(trip.removedAt))).all().find((t) => t.id !== tripId)
+  if (same) throw new RuleError('trip-exists', 'There is already a trip on that day.', { tripId: same.id })
+}
+
 function openTrip(change: Change, tripId: string) {
   const row = change.need('trip', tripId)
   if (row.removedAt !== null) throw new RuleError('not-found', 'That trip is no longer here.')
@@ -71,9 +76,7 @@ export const shoppingMutations = {
     input: z.object({ tripId: id, ...tripDates }),
     run(change, input) {
       checkDates(input)
-      const { db, householdId } = change
-      const same = db.select().from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, input.shopOn), isNull(trip.removedAt))).get()
-      if (same) throw new RuleError('trip-exists', 'There is already a trip on that day.', { tripId: same.id })
+      refuseSameDay(change, input.shopOn)
       change.insert('trip', { id: input.tripId, shopOn: input.shopOn, firstDinner: input.firstDinner, lastDinner: input.lastDinner, createdAt: change.now })
       movePeriodToTrip(change, input.shopOn)
       remakeList(change, change.need('trip', input.tripId))
@@ -89,6 +92,7 @@ export const shoppingMutations = {
       const before = openTrip(change, tripId)
       change.update('trip', tripId, dates)
       if (before.shopOn === dates.shopOn) return
+      refuseSameDay(change, dates.shopOn, tripId)
       releasePeriod(change, before.shopOn)
       movePeriodToTrip(change, dates.shopOn)
     },
@@ -226,7 +230,9 @@ export const shoppingMutations = {
       const item = change.need('tripItem', itemId)
       const marks = liveMarks(change.db, change.householdId, item.tripId).get(itemId) ?? []
       if (statusOf(marks) === 'purchased') throw new RuleError('is-purchased', 'This is already in the cart. Untick it first.')
-      change.update('tripItem', itemId, { removedAt: change.now })
+      // Taking off something no dinner needs is not a "no" to it, so it can come back with a later dinner.
+      const isUnneeded = compareList(change.db, change.householdId, change.need('trip', item.tripId), change.now).remove.some((i) => i.itemId === itemId)
+      change.update('tripItem', itemId, { removedAt: change.now, isTurnedDown: !isUnneeded })
     },
   }),
 
@@ -252,6 +258,7 @@ export const shoppingMutations = {
       for (const need of needs) {
         db.insert(tripItemNeed).values({ ...need, id: randomUUID(), tripItemId: itemId }).onConflictDoNothing().run()
       }
+      for (const line of db.select().from(receiptLine).where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.tripItemId, otherId))).all()) change.update('receiptLine', line.id, { tripItemId: itemId })
       refreshItemStock(change, otherId)
     },
   }),

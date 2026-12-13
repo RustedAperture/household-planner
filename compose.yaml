@@ -29,9 +29,12 @@ services:
 
   backup:
     <<: *planner
-    command: sh -c 'while :; do planner backup; sleep 86400; done'
+    command: sh -c 'while :; do if planner backup; then sleep 86400; else sleep 3600; fi; done'
+    # Unhealthy means there is no backup from the last 26 hours.
     healthcheck:
-      disable: true
+      test: find /backups -maxdepth 1 -name 'planner-*.db' -mmin -1560 | grep -q .
+      interval: 5m
+      start_period: 1m
     depends_on:
       app:
         condition: service_healthy

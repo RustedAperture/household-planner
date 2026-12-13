@@ -93,9 +93,9 @@ export class App {
     return result.value
   }
 
-  addTrip(items: string[]) {
+  addTrip(items: string[], shopOn = '2026-12-12') {
     const tripId = randomUUID()
-    this.run('createTrip', { tripId, shopOn: '2026-12-12', firstDinner: '2026-12-13', lastDinner: '2026-12-26' })
+    this.run('createTrip', { tripId, shopOn, firstDinner: '2026-12-13', lastDinner: '2026-12-26' })
     for (const name of items) this.run('addItem', { tripId, itemId: randomUUID(), name, quotedCents: 300 })
     return tripId
   }

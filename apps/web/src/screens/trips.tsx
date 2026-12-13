@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { fetchRead, useChange, useRead } from '@/client/api'
 import { go } from '@/client/router'
+import { toast } from '@/client/toast'
 import { Body, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, Confirm, Forward, Row, Rows, Section, Sheet } from '@/components/ui'
 import { checksFor } from '@planner/core/domain'
@@ -12,7 +13,7 @@ import { useQueries } from '@tanstack/react-query'
 
 export function Trips() {
   const { data, error, refetch } = useRead('trips')
-  const [managed, setManaged] = useState<string>()
+  const [managed, setManaged] = useState<TripDates & { id: string }>()
   // How many things to check is worked out from each whole list, the same way the list itself does it.
   const lists = useQueries({ queries: (data?.open ?? []).map((t) => ({ queryKey: ['shopping', { tripId: t.id }], queryFn: () => fetchRead('shopping', { tripId: t.id }) })) })
   return (
@@ -38,7 +39,7 @@ export function Trips() {
                 </div>
                 <div className="flex gap-2.5">
                   <Button href={`/trip?id=${trip.id}`} className="flex-1">Open list</Button>
-                  <Button look="outline" onClick={() => setManaged(trip.id)} aria-label={`More for ${longDate(trip.shopOn)}`}>More</Button>
+                  <Button look="outline" onClick={() => setManaged(trip)} aria-label={`More for ${longDate(trip.shopOn)}`}>More</Button>
                 </div>
               </Card>
             )
@@ -52,15 +53,18 @@ export function Trips() {
         </Body>
       )}
       <Nav at="Trip" />
-      {managed && <ManageTrip tripId={managed} onClose={() => setManaged(undefined)} />}
+      {managed && <ManageTrip trip={managed} onClose={() => setManaged(undefined)} />}
     </Screen>
   )
 }
 
-function ManageTrip({ tripId, onClose }: { tripId: string; onClose: () => void }) {
+function ManageTrip({ trip, onClose }: { trip: TripDates & { id: string }; onClose: () => void }) {
+  const tripId = trip.id
   const { data } = useRead('listChanges', { tripId })
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [isRemoving, setIsRemoving] = useState(false)
+  const [dates, setDates] = useState<TripDates>()
+  const move = useChange('updateTrip')
   const remake = useChange('remakeList')
   const finish = useChange('finishTrip')
   const remove = useChange('removeTrip')
@@ -68,6 +72,14 @@ function ManageTrip({ tripId, onClose }: { tripId: string; onClose: () => void }
 
   if (isRemoving) {
     return <Confirm title="Remove this trip?" text="Its list goes away. A trip with purchases or receipts stays." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { await remove.run({ tripId }); onClose() }} />
+  }
+  if (dates) {
+    return (
+      <Sheet title="Change dates" isOpen onClose={onClose}>
+        <DateRows dates={dates} onChange={setDates} />
+        <Button disabled={move.isBusy || dates.lastDinner < dates.firstDinner} onClick={async () => { if (await move.run({ tripId, ...dates })) onClose() }}>Save</Button>
+      </Sheet>
+    )
   }
   if (isPreviewing && data) {
     return (
@@ -86,7 +98,12 @@ function ManageTrip({ tripId, onClose }: { tripId: string; onClose: () => void }
   return (
     <Sheet title="This trip" isOpen onClose={onClose}>
       <Button look="outline" onClick={() => setIsPreviewing(true)} disabled={!data}>Make the list again</Button>
-      <Button look="outline" disabled={finish.isBusy} onClick={async () => { if (await finish.run({ tripId, isDone: true })) onClose() }}>Shopping is done</Button>
+      <Button look="outline" onClick={() => setDates({ shopOn: trip.shopOn, firstDinner: trip.firstDinner, lastDinner: trip.lastDinner })}>Change dates</Button>
+      <Button look="outline" disabled={finish.isBusy} onClick={async () => {
+        if (!(await finish.run({ tripId, isDone: true }))) return
+        toast('Shopping is done', { label: 'Undo', run: () => void finish.run({ tripId, isDone: false }) })
+        onClose()
+      }}>Shopping is done</Button>
       <Button look="danger" onClick={() => setIsRemoving(true)}>Remove trip</Button>
     </Sheet>
   )
@@ -112,26 +129,40 @@ export function DatePick({ label, value, onChange, className }: { label: string;
   )
 }
 
-function TripForm({ start }: { start: { shopOn: string; firstDinner: string; lastDinner: string } }) {
+interface TripDates {
+  shopOn: string
+  firstDinner: string
+  lastDinner: string
+}
+
+function DateRows({ dates, onChange }: { dates: TripDates; onChange: (dates: TripDates) => void }) {
+  const rows: [string, keyof TripDates][] = [['Shopping day', 'shopOn'], ['First dinner', 'firstDinner'], ['Last dinner', 'lastDinner']]
+  const set = (patch: Partial<TripDates>) => onChange({ ...dates, ...patch })
+  return (
+    <>
+      <Rows>
+        {rows.map(([label, field]) => (
+          <Row key={field} className="min-h-[58px]">
+            <span className="flex-1 font-medium">{label}</span>
+            <DatePick label={label} value={dates[field]} onChange={(day) => (field === 'shopOn' ? set({ shopOn: day, firstDinner: addDays(day, 1) > dates.lastDinner ? addDays(day, 1) : dates.firstDinner }) : set({ [field]: day }))} />
+          </Row>
+        ))}
+      </Rows>
+      {dates.lastDinner < dates.firstDinner && <p role="alert" className="text-danger">The last dinner is before the first one.</p>}
+    </>
+  )
+}
+
+function TripForm({ start }: { start: TripDates }) {
   const [dates, setDates] = useState(start)
   const [tripId] = useState(() => crypto.randomUUID())
   const create = useChange('createTrip')
   const { data } = useRead('tripDinners', { first: dates.firstDinner, last: dates.lastDinner })
-  const set = (patch: Partial<typeof dates>) => setDates({ ...dates, ...patch })
-  const rows: [string, keyof typeof dates][] = [['Shopping day', 'shopOn'], ['First dinner', 'firstDinner'], ['Last dinner', 'lastDinner']]
   const isOrderWrong = dates.lastDinner < dates.firstDinner
   return (
     <>
       <Body>
-        <Rows>
-          {rows.map(([label, field]) => (
-            <Row key={field} className="min-h-[58px]">
-              <span className="flex-1 font-medium">{label}</span>
-              <DatePick label={label} value={dates[field]} onChange={(day) => (field === 'shopOn' ? set({ shopOn: day, firstDinner: addDays(day, 1) > dates.lastDinner ? addDays(day, 1) : dates.firstDinner }) : set({ [field]: day }))} />
-            </Row>
-          ))}
-        </Rows>
-        {isOrderWrong && <p role="alert" className="text-danger">The last dinner is before the first one.</p>}
+        <DateRows dates={dates} onChange={setDates} />
         {data && !isOrderWrong && (
           <Section title="Dinners" side={<span className="text-sm text-muted-foreground">{data.dinners.length} of {data.dayCount} days planned</span>}>
             {data.dinners.length > 0 && (

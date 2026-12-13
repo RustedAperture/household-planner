@@ -108,7 +108,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const rows = tripItems(db, householdId, row.id)
   const items = rows.filter((i) => i.removedAt === null)
   // Something a person took off the list stays off until they add it again.
-  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && !items.some((o) => o.foodKey === i.foodKey)).map((i) => i.foodKey))
+  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown && !items.some((o) => o.foodKey === i.foodKey)).map((i) => i.foodKey))
   const needs = needsOf(db, householdId, items.map((i) => i.id))
   const marks = liveMarks(db, householdId, row.id)
   const needed = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]

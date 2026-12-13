@@ -366,6 +366,8 @@ export const tripItem = sqliteTable(
     covers: integer('covers').notNull().default(0),
     /** Made from the dinners, so making the list again may change it until a person does. */
     isFromPlan: bool('is_from_plan').notNull().default(false),
+    /** A person took it off while a dinner needed it, so making the list again leaves it off. */
+    isTurnedDown: bool('is_turned_down').notNull().default(false),
     /** What it was before someone swapped it, such as Bread for bagels. */
     swappedFrom: text('swapped_from'),
     addedBy: text('added_by').notNull(),
