@@ -432,7 +432,7 @@ function AddBar({ store }: { store: ShoppingStore }) {
   const [name, setName] = useState('')
   return (
     <form
-      className="bottom-bar pt-3 pb-[calc(env(safe-area-inset-bottom)+14px)]"
+      className="bottom-bar pt-3 pb-[max(14px,calc(env(safe-area-inset-bottom)-10px))]"
       onSubmit={async (event) => {
         event.preventDefault()
         const typed = name.trim()
