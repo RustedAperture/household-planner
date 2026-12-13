@@ -84,6 +84,7 @@ export function setMovement(change: Change, id: string, movement: Omit<MovementR
   if (before) change.db.delete(pantryMovement).where(where).run()
   if (movement) change.db.insert(pantryMovement).values({ ...movement, id, householdId: change.householdId }).run()
   for (const item of new Set([before?.pantryItemId, movement?.pantryItemId])) if (item) refreshPantryItem(change, item)
+  if (before && !movement) restoreLevel(change, before.pantryItemId)
 }
 
 /** Takes back one person's own correction. Anything counted since then stays. */
@@ -119,7 +120,7 @@ export const batchMovement = (batchId: string, itemId: string) => `batch:${batch
 const fromLevel = (itemId: string) => `from-level:${itemId}`
 
 /** Something tracked as in or low before a batch goes back to that once nothing is left to count. */
-export function restoreLevel(change: Change, itemId: string) {
+function restoreLevel(change: Change, itemId: string) {
   const { db, householdId } = change
   const movements = db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, itemId))).all()
   const start = movements.find((m) => m.id === fromLevel(itemId))

@@ -22,7 +22,7 @@ import { amount, day, id, name, note, servings, unit, webAddress } from '../inpu
 import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, followBatch, sauceIdsOn, toSauce, updateListsForSauces } from '../sauces'
-import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, restoreLevel, setMovement, takeBatch, takeCooked } from '../stock'
+import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { openTripsFor, peopleOf, remakeList } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
@@ -510,10 +510,7 @@ export const dinnerMutations = {
 function takeBack(change: Change, movementsOf: string) {
   const { db, householdId } = change
   const took = db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
-  for (const movement of took) {
-    setMovement(change, movement.id, null)
-    restoreLevel(change, movement.pantryItemId)
-  }
+  for (const movement of took) setMovement(change, movement.id, null)
 }
 
 function refuseIfServed(change: Change, sauceId: string) {

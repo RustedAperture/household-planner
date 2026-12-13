@@ -42,6 +42,14 @@ describe('breakfasts and snacks', () => {
     expect(usuals(home).items[0]!.own.isOnList).toBe(true)
   })
 
+  it('starts a trip with the chosen foods next to what the dinners need', () => {
+    const home = bagels()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Toast', [{ food: 'Cream cheese', amount: 250, unit: 'g' }]) })
+    const tripId = randomUUID()
+    home.run(home.alex, 'createTrip', { tripId, shopOn: '2026-12-12', firstDinner: '2026-12-13', lastDinner: '2026-12-26', foods: ['Cream cheese', 'Smoked salmon'] })
+    expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Cream cheese', 250], ['Smoked salmon', null]])
+  })
+
   it('takes everything it added off again with one undo', () => {
     const home = bagels()
     const tripId = home.addTrip()

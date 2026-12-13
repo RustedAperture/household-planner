@@ -233,6 +233,19 @@ describe('sauces in the pantry', () => {
     expect(home.pantry()).toEqual({ 'Garlic butter': 5 })
   })
 
+  it('is low again once a batch and a later count are both undone', () => {
+    const home = testHousehold()
+    const sauceId = addSauce(home, 'Garlic butter', 2, [])
+    const { pantryItemId } = home.run(home.alex, 'addPantryItem', { name: 'Garlic butter', level: 'low' }).value
+    home.setNow(NOON + DAY)
+    const batchId = makeBatch(home, sauceId)
+    home.setNow(NOON + 2 * DAY)
+    const { id } = home.run(home.sam, 'setPantryStock', { pantryItemId, dinnersLeft: 5 })
+    home.run(home.alex, 'undoBatch', { batchId })
+    home.run(home.sam, 'undo', { mutationId: id })
+    expect(home.pantry()).toEqual({ 'Garlic butter': 'low' })
+  })
+
   it('makes both sauces low again when the dinner they were made for is not cooked after all', () => {
     const home = testHousehold()
     const dinnerId = home.addDinner('Steak', [])

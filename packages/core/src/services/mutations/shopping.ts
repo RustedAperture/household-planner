@@ -77,16 +77,32 @@ const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
     },
   })
 
+function putOnList(change: Change, tripId: string, foods: readonly string[]): string[] {
+  const { db, householdId } = change
+  const onList = new Set(tripItems(db, householdId, tripId).filter((i) => i.removedAt === null).map((i) => i.foodKey))
+  let position = lastPosition(db, householdId, tripId)
+  const added: string[] = []
+  for (const food of foods) {
+    const key = foodKey(food)
+    if (!key || onList.has(key)) continue
+    onList.add(key)
+    change.insert('tripItem', { id: randomUUID(), tripId, name: food, foodKey: key, covers: 0, addedBy: change.actor.userId, createdAt: change.at, position: ++position, ...knownDetails(db, householdId, key, food, { amount: null, unit: '' }) })
+    added.push(food)
+  }
+  return added
+}
+
 export const shoppingMutations = {
   createTrip: mutation({
     area: 'shopping',
-    input: z.object({ tripId: id, ...tripDates }),
+    input: z.object({ tripId: id, ...tripDates, foods: z.array(name).max(40).default([]) }),
     run(change, input) {
       checkDates(input)
       refuseSameDay(change, input.shopOn)
       change.insert('trip', { id: input.tripId, shopOn: input.shopOn, firstDinner: input.firstDinner, lastDinner: input.lastDinner, createdAt: change.now })
       movePeriodToTrip(change, input.shopOn)
       remakeList(change, change.need('trip', input.tripId))
+      putOnList(change, input.tripId, input.foods)
       return { tripId: input.tripId }
     },
   }),
@@ -186,19 +202,8 @@ export const shoppingMutations = {
     area: 'shopping',
     input: z.object({ tripId: id, foods: z.array(name).min(1).max(40) }),
     run(change, { tripId, foods }) {
-      const { db, householdId } = change
       if (openTrip(change, tripId).doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that list. Try again for the next one.')
-      const onList = new Set(tripItems(db, householdId, tripId).filter((i) => i.removedAt === null).map((i) => i.foodKey))
-      let position = lastPosition(db, householdId, tripId)
-      const added: string[] = []
-      for (const food of foods) {
-        const key = foodKey(food)
-        if (!key || onList.has(key)) continue
-        onList.add(key)
-        change.insert('tripItem', { id: randomUUID(), tripId, name: food, foodKey: key, covers: 0, addedBy: change.actor.userId, createdAt: change.at, position: ++position, ...knownDetails(db, householdId, key, food, { amount: null, unit: '' }) })
-        added.push(food)
-      }
-      return { added }
+      return { added: putOnList(change, tripId, foods) }
     },
   }),
 

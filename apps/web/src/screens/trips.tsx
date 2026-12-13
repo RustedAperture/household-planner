@@ -158,7 +158,6 @@ function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
   const [dates, setDates] = useState(start)
   const [tripId] = useState(() => crypto.randomUUID())
   const create = useChange('createTrip')
-  const addFoods = useChange('addFoods')
   const { data } = useRead('tripDinners', { first: dates.firstDinner, last: dates.lastDinner })
   const isOrderWrong = dates.lastDinner < dates.firstDinner
   return (
@@ -184,10 +183,9 @@ function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
         {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}
       </Body>
       <Footer>
-        <Button disabled={create.isBusy || addFoods.isBusy || isOrderWrong} onClick={async () => {
-          if (!(await create.run({ tripId, ...dates }))) return
-          if (foods.length > 0) await addFoods.run({ tripId, foods })
-          go(`/trip?id=${tripId}`, { isReplacing: true })
+        <Button disabled={create.isBusy || isOrderWrong} onClick={async () => {
+          const done = await create.run({ tripId, ...dates, foods })
+          if (done) go(`/trip?id=${tripId}`, { isReplacing: true })
         }}>Make the list</Button>
       </Footer>
     </>
