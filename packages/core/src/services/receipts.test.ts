@@ -141,6 +141,33 @@ describe('what a receipt adds to the pantry', () => {
     expect(Object.values(home.pantry())).toEqual([1])
   })
 
+  it.each([
+    ['still the same food', 'Boneless skinless thighs', { 'Chicken thighs': 1 }],
+    ['another food', 'Chickpeas', { 'Chicken thighs': 1, Chickpeas: 1 }],
+  ])('after a matched line is renamed to %s, counts what was bought', (_, name, pantry) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Chicken thighs'), seen: [] })
+    const receiptId = home.addReceipt({ tripId, lines: [{ name: 'Chicken thighs', cents: 1000 }] })
+    home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[0]!.id, name })
+    home.confirm(receiptId)
+    expect(home.pantry()).toEqual(pantry)
+  })
+
+  it('dates each purchase of one item by its own day', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip('2026-12-01')
+    home.addItem(tripId, 'Chicken thighs', { amount: 2, unit: 'packs' })
+    const buy = (boughtOn: string) => home.confirm(home.addReceipt({ tripId, boughtOn, lines: [{ name: 'Chicken thighs', cents: 1000, count: 2 }] }))
+    home.setNow(NOON + DAY / 4)
+    buy('2026-12-01')
+    const { id } = read(home.db, home.alex, 'pantry', {}, home.now).items[0]!
+    home.run(home.alex, 'setPantryStock', { pantryItemId: id, dinnersLeft: 0 })
+    home.setNow(NOON + DAY)
+    buy('2026-12-02')
+    expect(home.pantry()).toEqual({ 'Chicken thighs': 1 })
+  })
+
   it('keeps the food when the item on a confirmed receipt is merged into another', () => {
     const home = testHousehold()
     const tripId = home.addTrip()

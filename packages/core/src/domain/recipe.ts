@@ -27,8 +27,8 @@ export interface DayChange {
   addedSteps?: Step[]
 }
 
-/** What follows the number in "2 minutes", "2-minute", "2 to 3 hrs", "300°" or "2-inch". None of them scale. */
-const FIXED_SIZE = new RegExp(`^(?:\\s*(?:-|–|—|to|or)\\s*${NUMBER_PATTERN})?[\\s-]*(?:(?:more|extra|full)\\s+)?(?:°|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?|degrees?|cm|mm|inch|inches)\\b)`, 'i')
+/** What follows the number in "2 minutes", "2-minute", "2 to 3 hrs", "2:30", "300°" or "2-inch". None of them scale. */
+const FIXED_SIZE = new RegExp(`^(?:\\s*(?:[-‐‑–—]|to|or)\\s*${NUMBER_PATTERN})?[\\s‐‑-]*(?:(?:more|extra|full)\\s+)?(?:°|:\\d|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?|degrees?|cm|mm|inch|inches)\\b)`, 'i')
 
 const TOKEN = /\{i:([^}]+)\}/g
 

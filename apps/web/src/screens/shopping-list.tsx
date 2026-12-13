@@ -258,7 +258,7 @@ function ItemRow({ item, view, isWaiting, onAct }: { item: ListItem; view: Shopp
 
   if (status === 'skipped') {
     return (
-      <div className="flex min-h-14 items-center gap-3 py-[5px] pl-1">
+      <div className="flex min-h-[54px] items-center gap-3 py-[5px] pl-1">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-[7px] text-muted-foreground">{item.name}{who}{waiting}</span>
           {dinners}

@@ -27,6 +27,8 @@ export function foodWords(name: string): string[] {
 /** "Green onions" and "green onion" are the same food. Different words are never assumed to be. */
 export const foodKey = (name: string): string => foodWords(name).join(' ')
 
+export const isWordShared = (a: string, b: string): boolean => foodWords(a).some((w) => foodWords(b).includes(w))
+
 export const isSameFood = (a: string, b: string): boolean => foodKey(a) === foodKey(b)
 
 const DEPARTMENT_WORDS: readonly [Department, readonly string[]][] = [

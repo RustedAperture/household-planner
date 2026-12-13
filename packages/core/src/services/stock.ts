@@ -170,7 +170,7 @@ export function refreshItemStock(change: Change, itemId: string) {
   const { db, householdId } = change
   const item = change.need('tripItem', itemId)
   if (item.mergedInto) {
-    setMovement(change, `item:${itemId}`, null)
+    setPurchases(change, itemId, [])
     return refreshItemStock(change, item.mergedInto)
   }
 
@@ -180,19 +180,30 @@ export function refreshItemStock(change: Change, itemId: string) {
 
   const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
-  if (!isBought || item.department === 'Household') return setMovement(change, `item:${itemId}`, null)
+  if (!isBought || item.department === 'Household') return setPurchases(change, itemId, [])
 
-  const ticks = marks.filter((m) => m.kind === 'purchased').map((m) => m.at)
+  const tickedAt = Math.min(...marks.filter((m) => m.kind === 'purchased').map((m) => m.at))
   const needs = db.select({ food: tripItemNeed.foodKey }).from(tripItemNeed).where(and(eq(tripItemNeed.householdId, householdId), eq(tripItemNeed.tripItemId, itemId))).all()
   const target = targetOf(change, `item:${itemId}`, item.name, item.department, needs.map((n) => n.food))
-  const at = boughtAt(db, householdId, Math.min(...ticks), lines.map((l) => l.receipt))
-  setMovement(change, `item:${itemId}`, {
-    pantryItemId: target.id,
-    kind: 'bought',
-    amount: coversOf(item, lines.map((l) => l.line)),
-    at,
-  })
-  takeCookedSince(change, target.id, at)
+  const days = [...new Set(lines.map((l) => l.receipt.boughtOn))].sort()
+  // Half of it bought on each of two days is still one dinner, so each day adds what it brings the total up by.
+  const upTo = (day: string) => coversOf(item, lines.filter((l) => l.receipt.boughtOn <= day).map((l) => l.line))
+  const purchases = days.length === 0
+    ? [{ amount: coversOf(item, []), at: tickedAt }]
+    : days.map((day, i) => ({
+        amount: upTo(day) - (i === 0 ? 0 : upTo(days[i - 1]!)),
+        at: boughtAt(db, householdId, tickedAt, lines.filter((l) => l.receipt.boughtOn === day).map((l) => l.receipt)),
+      }))
+  setPurchases(change, itemId, purchases.map((p) => ({ ...p, pantryItemId: target.id, kind: 'bought' as const })))
+  takeCookedSince(change, target.id, Math.min(...purchases.map((p) => p.at)))
+}
+
+/** One movement for each day a list item was bought. Those from a day that no longer counts go away. */
+function setPurchases(change: Change, itemId: string, purchases: Omit<MovementRow, 'householdId' | 'id'>[]) {
+  const idOf = (i: number) => (i === 0 ? `item:${itemId}` : `item:${itemId}:${i}`)
+  purchases.forEach((purchase, i) => setMovement(change, idOf(i), purchase))
+  const isStored = (i: number) => change.db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), eq(pantryMovement.id, idOf(i)))).get() !== undefined
+  for (let i = purchases.length; isStored(i); i++) setMovement(change, idOf(i), null)
 }
 
 /** How many dinners were really bought: twice the packs covers twice the dinners, unless someone typed a number. */
@@ -206,15 +217,16 @@ function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
   return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
 }
 
-/** A tick can sync after the receipt. Then its line is matched now, the way it would have been before, so the food counts once. */
+/** A tick can sync after the receipt. Then its lines are matched now, the way they would have been before, so the food counts once. */
 function linkLines(change: Change, item: Row<'tripItem'>) {
-  const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => !line.tripItemId && !line.isMatchChosen)
+  const open = confirmedLines(change.db, change.householdId, eq(receipt.tripId, item.tripId)).filter(({ line }) => line.tripItemId !== item.id && !line.isMatchChosen)
   if (open.length === 0) return
   const items = itemsOnList(change.db, change.householdId, item.tripId)
   const lines = open.filter(({ line, receipt: from }) => suggestMatch(line, from.storeId, items)?.id === item.id)
   for (const { line } of lines) {
     change.update('receiptLine', line.id, { tripItemId: item.id })
-    refreshLineStock(change, line.id)
+    if (line.tripItemId) refreshItemStock(change, line.tripItemId)
+    else refreshLineStock(change, line.id)
   }
 }
 

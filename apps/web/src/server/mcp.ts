@@ -183,6 +183,8 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 
     await savePhoto(actor, photoId, receiptId ? 'receipt' : 'dinner', photo ? await download(photo.download_url) : Buffer.from(imageBase64!, 'base64'))
     return finish()
   } catch (error) {
+    // The same call can arrive twice at once, and then only one of them can save it.
+    if (isPhotoSaved(actor, photoId)) return finish()
     if (receiptId) attach({ photoProblem: 'The agent could not send this receipt’s photo.' })
     throw error instanceof RuleError ? new RuleError(error.code, `${error.message} Ask the person to tap "Add missing photo" in the app.`) : error
   }
