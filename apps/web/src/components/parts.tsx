@@ -59,7 +59,7 @@ export const Body = ({ className, children }: { className?: string; children: Re
 
 /** The main action, kept at the bottom where a thumb reaches it. */
 export const Footer = ({ children }: { children: ReactNode }) => (
-  <div className="sticky bottom-0 z-10 mt-auto border-t bg-card pt-3.5 pb-[calc(env(safe-area-inset-bottom)+14px)]">
+  <div className="bottom-bar pt-3.5 pb-[calc(env(safe-area-inset-bottom)+14px)]">
     <div className={cn(PAGE, 'flex flex-col gap-2.5 px-5')}>{children}</div>
   </div>
 )
@@ -75,7 +75,7 @@ type Place = 'Home' | 'Trip' | 'Budget' | 'Settings'
 /** The menu under a thumb. A desktop has `SideNav` instead. */
 export function Nav({ at }: { at: Place }) {
   return (
-    <nav aria-label="Main" className="sticky bottom-0 z-10 mt-auto border-t bg-card pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] desk:hidden">
+    <nav aria-label="Main" className="bottom-bar pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] desk:hidden">
       <div className={cn(PAGE, 'flex px-3')}>
         {PLACES.map(({ name, icon: Icon, href }) => (
           <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-[13px] no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>

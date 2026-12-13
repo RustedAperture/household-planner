@@ -102,6 +102,17 @@
   }
 }
 
+/* A bar along the bottom. The shadow covers the hairline that rounding can leave under it. */
+@utility bottom-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin-top: auto;
+  border-top-width: 1px;
+  background: var(--card);
+  box-shadow: 0 4px 0 var(--card);
+}
+
 @utility money {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

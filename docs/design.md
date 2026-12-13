@@ -68,7 +68,9 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Same item added twice** stays as two rows with a Check entry. Merge is a person's choice.
 
-**Rows stay put.** Order is department, then creation order. Ticking never moves a row. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
+**A changed dinner never changes a list by itself.** The open list offers what would be added, changed and removed. "Not now" is remembered for exactly those changes, so a later one asks again.
+
+**Rows stay put.** Order is department, then store, then creation order. Ticking never moves a row, and skipping moves it to the end of its department. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
 ## The original plan
 
@@ -76,6 +78,14 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - Shopping starts at the earliest tick or skip that was not undone, unticked or put back. The original plan is every list item rebuilt from `change_log` as it was just before that moment. Anything added later is an extra.
 - An item added to an older list during the 10 minutes before that, and anything added after it, is also an extra. A swap made in those 10 minutes is a substitution, so the plan keeps the item it replaced. A list that was all written in those 10 minutes is the plan.
 - It depends only on the set of changes, so two phones that started offline agree.
+
+## Screens
+
+- Only `[data-frame]` scrolls. The window never does, so the bars stay where they are whatever the browser's own bars and the keyboard do.
+- `--keyboard` is how much of the page the keyboard covers. Android makes the page shorter by itself, so there it is 0. On an iPhone it is measured.
+- Two sizes change the layout: `wide` (800 px) has two columns, and `desk` (1100 px) has the menu on the left.
+- Everything a swipe does, a button does too.
+- An own accent colour is stored as typed. The shades for text, buttons and bars are worked out from it, each with enough contrast.
 
 ## Pantry
 

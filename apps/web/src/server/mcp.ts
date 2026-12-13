@@ -98,7 +98,7 @@ const WRITES: Record<string, Write> = {
   merge_list_items: { name: 'mergeItems', about: 'Join two list items that are the same thing. The first one stays.' },
   add_pantry_item: { name: 'addPantryItem', about: 'Add something that is at home.' },
   set_pantry_stock: { name: 'setPantryStock', about: 'Correct how many dinners something still makes, or whether a staple is in, low or out.' },
-  update_pantry_item: { name: 'updatePantryItem', about: 'Change where something is kept, how it is tracked, its best-before date or its note.' },
+  update_pantry_item: { name: 'updatePantryItem', about: 'Change where something is kept, how it is tracked, whether it should be used soon, or its note.' },
   save_receipt: { name: 'saveReceipt', newId: 'receiptId', isIdOptional: true, about: 'Save a receipt as a draft for a person to review. Leave receiptId out for a new one. To correct a draft, send its receiptId, version and all its lines.' },
   update_receipt: { name: 'updateReceipt', about: 'Change a draft’s category, pay period, card, trip or note.' },
   update_receipt_line: { name: 'updateReceiptLine', about: 'Change what one draft line is: its name, category, matching list item, kind, dinners it makes, or pay periods to split it over.' },

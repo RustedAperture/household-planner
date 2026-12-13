@@ -32,7 +32,7 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
   const picked = find(pickedDay) ?? find(data.today) ?? data.days.find((d) => d.planned) ?? data.days[0]!
   const turn = (by: number) => go(`/?page=${page + by}`, { isReplacing: true })
   return (
-    <main className={cn(PAGE, 'flex flex-1 flex-col gap-3.5 px-5 pb-4 wide:grid wide:grid-cols-2 wide:grid-rows-[auto_auto_1fr] wide:gap-x-6')}>
+    <main className={cn(PAGE, 'flex flex-1 flex-col gap-3.5 px-5 pb-3 wide:grid wide:grid-cols-2 wide:grid-rows-[auto_auto_1fr] wide:gap-x-6')}>
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous 14 days" className="border" onClick={() => turn(-1)} />
         <h2 className="flex-1 text-center text-[17px] font-semibold">{data.range}</h2>
@@ -87,7 +87,7 @@ function AskCooked({ plannedId, name }: { plannedId: string; name: string }) {
   const cooked = useChange('markCooked')
   const not = useChange('answerNotCooked')
   return (
-    <Card className="flex-row items-center gap-3 p-3 pl-4">
+    <Card className="flex-row items-center gap-3 py-2 pr-2.5 pl-4">
       <p className="min-w-0 flex-1 leading-snug font-medium">Did you cook {name} yesterday?</p>
       <div className="flex shrink-0 gap-2">
         <Button look="outline" size="small" disabled={not.isBusy} onClick={() => void not.run({ plannedId })}>No</Button>
@@ -127,12 +127,11 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
     if (await cooked.run({ plannedId: planned.id })) toast(`${dinner.name} is cooked`)
   }
   return (
-    <section aria-label={label} className="relative flex min-h-40 flex-1 flex-col justify-end overflow-hidden rounded-[18px] p-4 wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
+    <section aria-label={label} className="relative flex min-h-40 flex-1 flex-col justify-end overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
       {dinner.photoId && <img src={`/api/photos/${dinner.photoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
-      {/* Dark behind the whole text block, so white text is readable over any photo. */}
-      <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,.86)_0%,rgba(0,0,0,.72)_48%,rgba(0,0,0,0)_82%)]" />
-      <div className="pointer-events-none absolute top-3.5 right-3.5"><DinnerTag type={dinner.type} /></div>
-      <div className="pointer-events-none relative flex flex-col gap-3.5">
+      <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0" />
+      {/* Dark behind the whole text block and fading out above it, so white text is readable over any photo. */}
+      <div className="pointer-events-none relative flex flex-col gap-3.5 bg-[linear-gradient(to_top,rgba(0,0,0,.86),rgba(0,0,0,.7))] p-4 before:absolute before:inset-x-0 before:bottom-full before:h-20 before:bg-[linear-gradient(to_top,rgba(0,0,0,.7),rgba(0,0,0,0))]">
         <div className="flex flex-col gap-1 text-white">
           <span className="pr-12 text-[15px] font-medium text-[#ededed]">{planned.isCooked && isToday ? 'Cooked tonight' : label}</span>
           <h3 className="text-2xl leading-tight font-semibold tracking-[-0.015em]">{dinner.name}</h3>
@@ -158,6 +157,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
           )}
         </div>
       </div>
+      <div className="pointer-events-none absolute top-3.5 right-3.5"><DinnerTag type={dinner.type} /></div>
     </section>
   )
 }

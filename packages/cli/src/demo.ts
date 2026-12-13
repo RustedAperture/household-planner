@@ -108,7 +108,10 @@ export function makeDemo(db: Database, now = Date.now()) {
   confirm(bulk, inStore)
   confirm(receipt('Green Grocer', lastShop, linesAt(1), {}, inStore), inStore)
   receipt('Value Foods', lastShop, [...linesAt(2, ['Potato chips']), { name: 'Barbecue potato chips', cents: 2_99 }, { name: 'Ketchup potato chips', cents: 2_99 }], {}, inStore)
-  confirm(receipt('Green Grocer', addDays(today, -7), [{ name: 'Mushrooms', cents: 2_99 }, { name: 'Milk', cents: 4_29 }], { tripId: null }, now - 7 * DAY), now - 7 * DAY)
+  // Cheaper than on this trip's list, and eaten since.
+  const between = receipt('Green Grocer', addDays(today, -7), [{ name: 'Mushrooms', cents: 2_99 }], { tripId: null }, now - 7 * DAY)
+  run('updateReceiptLine', { lineId: read(db, alex, 'receipt', { receiptId: between }, now - 7 * DAY).lines[0]!.id, covers: 0 }, now - 7 * DAY)
+  confirm(between, now - 7 * DAY)
   cookedIds.forEach((plannedId, i) => {
     const then = lastDay + (i + 1) * DAY
     run('markCooked', { plannedId }, then)
