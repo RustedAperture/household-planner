@@ -91,6 +91,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - A dinner's ingredients and steps are one JSON document with stable ids. Step text holds tokens such as `{i:ID}` where an amount goes, so only linked amounts scale.
 - A one-day change is a patch by ingredient and step id on the planned dinner. An all-dates change edits the dinner; patched details keep their one-day value.
 - A sauce is a dinner of type `Sauce`. It goes with a dinner for good or for one day, and a batch of it is counted in the pantry. See [sauces.md](sauces.md).
+- Breakfasts and snacks are a rotation, never planned by day. Each can have kinds with their own foods. See [food.md](food.md).
 - A planned dinner can have a note from before it is cooked, apart from the note that goes with its rating.
 - Cooking copies the final version onto the planned dinner, with the sauces it used. The first edit of a dinner keeps the original.
 
@@ -109,7 +110,7 @@ Auth (Better Auth): `user`, `session`, `account`, `verification`, `passkey`, `jw
 
 Household: `household`, `member`, `invite`, `mutation_log`, `change_log`, `photo`.
 Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`, `store`, `preferred_item`.
-Dinners: `dinner`, `planned_dinner`, `sauce_batch`. Pantry: `pantry_item`, `pantry_movement`.
+Dinners: `dinner`, `planned_dinner`, `sauce_batch`, `usual` (breakfasts and snacks). Pantry: `pantry_item`, `pantry_movement`.
 Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
 Receipts: `receipt`, `receipt_line`, `product_alias`, `price_point` (imported prices without a receipt).
 

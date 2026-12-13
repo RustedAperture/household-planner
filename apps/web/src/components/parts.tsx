@@ -54,7 +54,7 @@ export function Nav({ at }: { at: 'Home' | 'Trip' | 'Budget' }) {
 }
 
 const TABS = {
-  Home: [['Plan', '/'], ['Dinners', '/dinners'], ['Pantry', '/pantry']],
+  Home: [['Plan', '/'], ['Food', '/dinners'], ['Pantry', '/pantry']],
   Trip: [['Shopping', '/trips'], ['Receipts', '/receipts']],
 } as const
 

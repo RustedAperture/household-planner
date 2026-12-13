@@ -37,6 +37,7 @@ export const ENTITIES = {
   dinner: schema.dinner,
   plannedDinner: schema.plannedDinner,
   sauceBatch: schema.sauceBatch,
+  usual: schema.usual,
   pantryItem: schema.pantryItem,
   trip: schema.trip,
   tripItem: schema.tripItem,

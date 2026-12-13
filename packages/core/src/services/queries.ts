@@ -23,15 +23,15 @@ import { RuleError, type Actor, type Reader, type Row } from './change'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, periodKey } from './inputs'
 import { itemsOnList, tripItems } from './items'
-import { originalPlan } from './marks'
+import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
-import { batchMovement, findByFood, foodCategories, pantryItems, sauceFoods } from './stock'
+import { batchMovement, findByFood, foodCategories, isInStock, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
 
-const { trip, receipt, dinner, plannedDinner, sauceBatch, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
 const PLAN_DAYS = 14
 
@@ -185,6 +185,40 @@ export const queries = {
       const all = allSauces(db, householdId)
       const left = batchesAtHome(db, householdId, all)
       return all.map((s) => ({ id: s.id, name: s.name, source: s.source, isOwn: s.isOwn, photoId: s.photoId, makes: s.makes, dinnersLeft: dinnersLeft(left.get(s.id)!) }))
+    },
+  }),
+
+  /** The breakfasts and snacks to pick from, with what is at home and on the next list. */
+  usuals: query({
+    input: z.object({}),
+    run(db, { householdId }, _, now) {
+      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const open = tripsOf(db, householdId).filter((t) => t.doneAt === null).reverse()
+      // A list from a past day that was shopped is not the next one, even if nobody said shopping is done.
+      const next = open.find((t) => t.shopOn >= today) ?? open.findLast((t) => liveMarks(db, householdId, t.id).size === 0)
+      const onList = new Set(next ? tripItems(db, householdId, next.id).filter((i) => i.removedAt === null).map((i) => i.foodKey) : [])
+      const pantry = pantryItems(db, householdId)
+      const food = (name: string) => {
+        const stock = findByFood(pantry, foodKey(name))
+        const isAtHome = isInStock(stock)
+        return { name, isAtHome, isOnList: onList.has(foodKey(name)), stock: isAtHome ? { pantryItemId: stock!.id, trackBy: stock!.trackBy, dinnersLeft: stock!.dinnersLeft, level: stock!.level } : null }
+      }
+      const isReady = (u: { own: { isAtHome: boolean }; kinds: { missing: string[] }[] }) => u.own.isAtHome || u.kinds.some((k) => k.missing.length === 0)
+      const items = db.select().from(usual).where(and(eq(usual.householdId, householdId), isNull(usual.removedAt))).all().map((u) => ({
+        id: u.id,
+        area: u.area,
+        name: u.name,
+        photoId: u.photoId,
+        own: food(u.name),
+        kinds: u.kinds.map((k) => {
+          const foods = k.foods.map(food)
+          return { name: k.name, foods, missing: foods.filter((f) => !f.isAtHome).map((f) => f.name) }
+        }),
+      }))
+      return {
+        trip: next ? { id: next.id, shopOn: next.shopOn } : null,
+        items: items.sort((a, b) => Number(isReady(b)) - Number(isReady(a)) || a.name.localeCompare(b.name)),
+      }
     },
   }),
 

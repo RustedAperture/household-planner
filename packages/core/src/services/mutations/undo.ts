@@ -14,8 +14,8 @@ const { changeLog, mutationLog } = schema
 
 /** Changes whose whole effect is in rows and marks, so taking them back is safe. */
 const CAN_UNDO = new Set([
-  'tickItem', 'clearItem', 'skipItem', 'addItem', 'updateItem', 'swapItem', 'removeItem', 'answerCheck',
-  'planDinner', 'planEatingOut', 'clearDay', 'setDayServings', 'removeDinner',
+  'tickItem', 'clearItem', 'skipItem', 'addItem', 'updateItem', 'swapItem', 'removeItem', 'answerCheck', 'addFoods',
+  'planDinner', 'planEatingOut', 'clearDay', 'setDayServings', 'removeDinner', 'removeUsual',
   'updateReceiptLine', 'removeReceipt', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget',
 ])
 

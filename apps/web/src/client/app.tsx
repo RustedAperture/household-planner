@@ -19,7 +19,7 @@ const SCREENS: Record<Path, ComponentType> = {
   '/': Home,
   '/trip': ShoppingList,
   '/pick': from(() => import('@/screens/dinners'), 'PickDinner'),
-  '/dinners': from(() => import('@/screens/dinners'), 'Dinners'),
+  '/dinners': from(() => import('@/screens/dinners'), 'Food'),
   '/dinners/new': from(() => import('@/screens/dinner-forms'), 'NewDinner'),
   '/dinner': from(() => import('@/screens/dinner'), 'Dinner'),
   '/dinner/edit': from(() => import('@/screens/dinner-forms'), 'EditDinner'),

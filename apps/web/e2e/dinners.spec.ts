@@ -204,3 +204,38 @@ test('a note on a planned day shows on both phones before it is cooked', async (
   await expect(alex.page.getByRole('region', { name: 'Note for this day' })).toContainText('Use the good olive oil.')
   await expect(sam.page.getByText('Use the good olive oil.')).toBeVisible()
 })
+
+test('a bagel has kinds, and the chosen one goes on the list', async ({ app, browser }) => {
+  app.run('addPantryItem', { name: 'Cream cheese', trackBy: 'level', level: 'in' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners')
+  await button(page, 'Breakfast').click()
+  await button(page, 'Add a breakfast').click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByLabel('Name', { exact: true }).fill('Bagels')
+  await sheet.getByRole('button', { name: 'Add a kind' }).click()
+  await sheet.getByLabel('Name of this kind').fill('Salmon bagel')
+  for (const food of ['Cream cheese', 'Smoked salmon']) {
+    await sheet.getByLabel('Things to buy', { exact: true }).fill(food)
+    await sheet.getByRole('button', { name: 'Add to things to buy' }).click()
+  }
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Salmon bagel: needs bagels, smoked salmon')).toBeVisible()
+
+  await button(page, 'Add Bagels to list').click()
+  await button(page, /^Salmon bagel/).last().click()
+  await expect(page.getByRole('checkbox', { name: 'Cream cheese' })).not.toBeChecked()
+  await button(page, 'Start a trip with these').click()
+  await expect(page.getByRole('region', { name: 'Also on the list' })).toContainText('BagelsSmoked salmon')
+  await button(page, 'Make the list').click()
+  for (const food of ['Bagels', 'Smoked salmon']) {
+    await page.getByRole('checkbox', { name: food }).click()
+    await expect(page.getByRole('checkbox', { name: food })).toBeChecked()
+  }
+
+  await page.goto('/dinners?show=breakfast')
+  await expect(page.getByText('Salmon bagel: ready to make')).toBeVisible()
+  await button(page, /^Bagels/).click()
+  await button(page, 'Smoked salmon used up').click()
+  await expect(page.getByRole('dialog').getByText('Needs smoked salmon')).toBeVisible()
+})

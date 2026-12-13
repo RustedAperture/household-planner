@@ -4,7 +4,7 @@ import { addDays, formatMoney, longDate, monthDay, shortDate, weekdayNumber } fr
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { fetchRead, useChange, useRead } from '@/client/api'
-import { go } from '@/client/router'
+import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, Confirm, Forward, Row, Rows, Section, Sheet } from '@/components/ui'
@@ -111,10 +111,11 @@ function ManageTrip({ trip, onClose }: { trip: TripDates & { id: string }; onClo
 
 export function NewTrip() {
   const { data, error, refetch } = useRead('trips')
+  const foods = useRoute().get('foods')
   return (
     <Screen>
       <Top title="New trip" parent="/trips" />
-      {data ? <TripForm start={data.next} /> : <Waiting error={error} onRetry={refetch} />}
+      {data ? <TripForm start={data.next} foods={foods ? JSON.parse(foods) : []} /> : <Waiting error={error} onRetry={refetch} />}
     </Screen>
   )
 }
@@ -153,10 +154,11 @@ function DateRows({ dates, onChange }: { dates: TripDates; onChange: (dates: Tri
   )
 }
 
-function TripForm({ start }: { start: TripDates }) {
+function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
   const [dates, setDates] = useState(start)
   const [tripId] = useState(() => crypto.randomUUID())
   const create = useChange('createTrip')
+  const addFoods = useChange('addFoods')
   const { data } = useRead('tripDinners', { first: dates.firstDinner, last: dates.lastDinner })
   const isOrderWrong = dates.lastDinner < dates.firstDinner
   return (
@@ -179,11 +181,13 @@ function TripForm({ start }: { start: TripDates }) {
             <Button look="outline" icon={Plus} href={`/?day=${dates.firstDinner}`}>Plan more dinners</Button>
           </Section>
         )}
+        {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}
       </Body>
       <Footer>
-        <Button disabled={create.isBusy || isOrderWrong} onClick={async () => {
-          const done = await create.run({ tripId, ...dates })
-          if (done) go(`/trip?id=${tripId}`, { isReplacing: true })
+        <Button disabled={create.isBusy || addFoods.isBusy || isOrderWrong} onClick={async () => {
+          if (!(await create.run({ tripId, ...dates }))) return
+          if (foods.length > 0) await addFoods.run({ tripId, foods })
+          go(`/trip?id=${tripId}`, { isReplacing: true })
         }}>Make the list</Button>
       </Footer>
     </>

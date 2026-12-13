@@ -7,7 +7,7 @@ import { itemsOnList } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
 
-const { plannedDinner, sauceBatch, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+const { plannedDinner, sauceBatch, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
 export type PantryRow = Row<'pantryItem'>
 type MovementRow = typeof pantryMovement.$inferInsert
@@ -22,6 +22,13 @@ export function pantryItems(db: Reader, householdId: string): PantryRow[] {
 }
 
 export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.foodKeys.includes(food))
+
+/** Whether there is any of it at home. */
+export const isInStock = (item: PantryRow | undefined): boolean => item !== undefined && (item.trackBy === 'level' ? item.level === 'in' || item.level === 'low' : (item.dinnersLeft ?? 0) > 0)
+
+/** A breakfast or a snack is not counted in dinners. */
+const isUsual = (db: Reader, householdId: string, food: string) =>
+  db.select({ id: usual.id }).from(usual).where(and(eq(usual.householdId, householdId), eq(usual.foodKey, food), isNull(usual.removedAt))).get() !== undefined
 
 /** Finds the pantry item for a food, or makes one. New names are remembered so cooking can find it later. */
 export function pantryItemFor(change: Change, name: string, department: string, alsoKnownAs: readonly string[] = []): PantryRow {
@@ -38,7 +45,7 @@ export function pantryItemFor(change: Change, name: string, department: string, 
     name,
     foodKeys: keys,
     place: placeFor(department as Department),
-    trackBy: isStaple(name) ? 'level' : 'dinners',
+    trackBy: isStaple(name) || isUsual(change.db, change.householdId, foodKey(name)) ? 'level' : 'dinners',
   })
   return change.need('pantryItem', id)
 }

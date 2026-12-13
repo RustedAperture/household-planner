@@ -16,6 +16,8 @@ function screensOf(app: App): Record<string, string> {
     pick: `/pick?day=${home.days[3]!.day}`,
     dinners: '/dinners',
     'new-dinner': '/dinners/new',
+    breakfast: '/dinners?show=breakfast',
+    snacks: '/dinners?show=snacks',
     sauces: '/dinners?show=sauces',
     sauce: `/dinner?id=${app.read('sauces')[0]!.id}`,
     'new-sauce': '/dinners/new?kind=sauce',

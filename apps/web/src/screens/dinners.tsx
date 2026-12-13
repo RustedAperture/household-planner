@@ -11,6 +11,7 @@ import { Body, DINNER_TYPES, DinnerTag, Empty, Head, Nav, Photo, Screen, TabLink
 import { Button, Card, Chips, SearchField, Sheet } from '@/components/ui'
 import { SauceList } from './sauces'
 import { DatePick } from './trips'
+import { UsualList } from './usuals'
 
 type DinnerCard = QueryResult<'dinners'>[number]
 
@@ -66,14 +67,17 @@ function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
   )
 }
 
-export function Dinners() {
+const AREAS = ['Dinners', 'Breakfast', 'Snacks', 'Sauces'] as const
+
+export function Food() {
   const { data, error, refetch } = useRead('dinners')
-  const isSauces = useRoute().get('show') === 'sauces'
+  const show = useRoute().get('show')
+  const at = AREAS.find((a) => a.toLowerCase() === show) ?? 'Dinners'
   return (
     <Screen>
-      <Head group="Home" at="Dinners" />
-      <div className="flex px-5 pb-3.5"><TabLinks tabs={[['Dinners', ''], ['Sauces', '']]} at={isSauces ? 'Sauces' : 'Dinners'} onPick={(name) => go(name === 'Sauces' ? '/dinners?show=sauces' : '/dinners', { isReplacing: true })} /></div>
-      {isSauces ? <Body className="gap-3.5"><SauceList /></Body> : data ? (
+      <Head group="Home" at="Food" />
+      <div className="flex px-5 pb-3.5"><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
+      {at === 'Sauces' ? <Body className="gap-3.5"><SauceList /></Body> : at !== 'Dinners' ? <Body className="gap-3.5"><UsualList key={at} area={at} /></Body> : data ? (
         <Body className="gap-3.5">
           <Finder dinners={data} />
           <Button look="outline" icon={Plus} href="/dinners/new">Add a dinner</Button>

@@ -125,6 +125,12 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('setDayNote', { plannedId: tomorrow, note: 'Use the vegetable stock in the freezer.' })
   for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
   run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
+  const usual = (area: 'Breakfast' | 'Snacks', name: string, kinds: [string, string[]][] = []) => run('saveUsual', { usualId: randomUUID(), area, name, kinds: kinds.map(([kind, foods]) => ({ name: kind, foods })) })
+  usual('Breakfast', 'Bagels', [['Salmon bagel', ['Bagels', 'Cream cheese', 'Smoked salmon']], ['Egg bagel', ['Bagels', 'Eggs', 'Bacon', 'Lettuce', 'Tomatoes']]])
+  usual('Breakfast', 'Yogurt', [['Yogurt bowl', ['Yogurt', 'Berries', 'Granola']]])
+  usual('Breakfast', 'Cereal')
+  for (const name of ['Popcorn', 'Potato chips', 'Trail mix']) usual('Snacks', name)
+  for (const name of ['Bagels', 'Cream cheese', 'Cereal', 'Popcorn']) run('addPantryItem', { name, trackBy: 'level', level: 'in' })
 
   const tripId = randomUUID()
   run('createTrip', { tripId, shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, 13) })

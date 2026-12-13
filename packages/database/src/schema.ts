@@ -231,6 +231,23 @@ export const preferredItem = sqliteTable(
   (t) => [key(t)],
 )
 
+/** Breakfasts and snacks the household picks from by mood. They are never planned by day. */
+export const usual = sqliteTable(
+  'usual',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    area: text('area', { enum: ['Breakfast', 'Snacks'] }).notNull(),
+    name: text('name').notNull(),
+    foodKey: text('food_key').notNull(),
+    /** A salmon bagel and an egg bagel are kinds of bagel, and each needs its own things. */
+    kinds: json<{ name: string; foods: string[] }[]>('kinds').notNull(),
+    photoId: text('photo_id'),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.photoId, () => photo)],
+)
+
 // Dinners
 
 export interface RecipeDocument {

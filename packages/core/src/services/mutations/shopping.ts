@@ -11,7 +11,7 @@ import { loadPeriods } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { bump, relabelLines } from './receipts'
-import { askKey, compareList, needsOf, planTrip, remakeList, setNeeds } from '../trips'
+import { askKey, compareList, knownDetails, needsOf, planTrip, remakeList, setNeeds } from '../trips'
 
 const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
 
@@ -178,6 +178,27 @@ export const shoppingMutations = {
       })
       if (input.plannedIds?.length) setNeeds(change, input.itemId, { foodKey: food, needs: input.plannedIds.map((plannedId) => ({ plannedId, foodKey: food, amount: null, unit: '' })) })
       return { itemId: input.itemId }
+    },
+  }),
+
+  /** Puts foods on a list with their last price and store. What is already on it stays as it is. */
+  addFoods: mutation({
+    area: 'shopping',
+    input: z.object({ tripId: id, foods: z.array(name).min(1).max(40) }),
+    run(change, { tripId, foods }) {
+      const { db, householdId } = change
+      openTrip(change, tripId)
+      const onList = new Set(tripItems(db, householdId, tripId).filter((i) => i.removedAt === null).map((i) => i.foodKey))
+      let position = lastPosition(db, householdId, tripId)
+      const added: string[] = []
+      for (const food of foods) {
+        const key = foodKey(food)
+        if (!key || onList.has(key)) continue
+        onList.add(key)
+        change.insert('tripItem', { id: randomUUID(), tripId, name: food, foodKey: key, covers: 0, addedBy: change.actor.userId, createdAt: change.at, position: ++position, ...knownDetails(db, householdId, key, food, { amount: null, unit: '' }) })
+        added.push(food)
+      }
+      return { added }
     },
   }),
 

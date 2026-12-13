@@ -252,6 +252,34 @@ export const dinnerMutations = {
     },
   }),
 
+  /** Adds or changes a breakfast or a snack. */
+  saveUsual: mutation({
+    area: 'dinners',
+    input: z.object({
+      usualId: id,
+      area: z.enum(['Breakfast', 'Snacks']),
+      name,
+      kinds: z.array(z.object({ name, foods: z.array(name).min(1).max(20) })).max(20).default([]),
+      photoId: id.nullish(),
+    }),
+    run(change, { usualId, ...input }) {
+      const fields = { ...input, foodKey: foodKey(input.name) }
+      if (!fields.foodKey) throw new RuleError('bad-name', 'Give it a name.')
+      if (change.find('usual', usualId)) change.update('usual', usualId, { ...fields, removedAt: null })
+      else change.insert('usual', { id: usualId, ...fields })
+      return { usualId }
+    },
+  }),
+
+  removeUsual: mutation({
+    area: 'dinners',
+    input: z.object({ usualId: id }),
+    run(change, { usualId }) {
+      change.need('usual', usualId)
+      change.update('usual', usualId, { removedAt: change.now })
+    },
+  }),
+
   updateDinner: mutation({
     area: 'dinners',
     input: z.object({ dinnerId: id, makes: makes.optional(), name: name.optional(), type: z.enum(DINNER_TYPES).optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), photoId: details.photoId.optional() }),
