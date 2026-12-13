@@ -181,6 +181,7 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   await sheet.getByRole('button', { name: 'One more: Cashew cream' }).click()
   await sheet.getByRole('button', { name: 'One fewer: Cashews' }).click()
   await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toHaveCount(0)
   await expect(page.getByText('Makes 2 dinners, 3 dinners left at home')).toBeVisible()
   expect(Object.fromEntries(app.read('pantry').items.map((i) => [i.name, i.dinnersLeft]))).toEqual({ 'Cashew cream': 3, Cashews: 1 })
 

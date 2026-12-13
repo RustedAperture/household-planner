@@ -22,7 +22,7 @@ import { amount, day, id, name, note, servings, unit, webAddress } from '../inpu
 import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, followBatch, sauceIdsOn, toSauce, updateListsForSauces } from '../sauces'
-import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
+import { FROM_LEVEL, addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { openTripsFor, peopleOf, remakeList } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
@@ -511,9 +511,7 @@ function takeBack(change: Change, movementsOf: string) {
   const took = change.db.select({ id: pantryMovement.id, pantryItemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, change.householdId), like(pantryMovement.id, `${movementsOf}%`))).all()
   for (const { id: movementId, pantryItemId } of took) {
     setMovement(change, movementId, null)
-    const item = change.need('pantryItem', pantryItemId)
-    // Only a batch counts something that was tracked as in or low.
-    if (item.dinnersLeft === null && item.level !== null) change.update('pantryItem', pantryItemId, { trackBy: 'level' })
+    if (movementId.endsWith(FROM_LEVEL)) change.update('pantryItem', pantryItemId, { trackBy: 'level' })
   }
 }
 

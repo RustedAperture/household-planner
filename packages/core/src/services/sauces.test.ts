@@ -142,14 +142,27 @@ describe('sauces in the pantry', () => {
     expect(home.pantry().Peanuts ?? 0).toBe(Math.max(1, needed) - 1)
   })
 
-  it('goes back to low when a batch of something tracked as in or low is taken back', () => {
+  it.each(['undoBatch', 'undoCooked'] as const)('counts only the batch of something bought before as in stock, and %s makes it low again', (undoing) => {
     const home = testHousehold()
     const sauceId = addSauce(home, 'Garlic butter', 3, [])
-    home.run(home.alex, 'addPantryItem', { name: 'Garlic butter', level: 'low' })
+    const dinnerId = home.addDinner('Steak', [])
+    setSauces(home, dinnerId, [sauceId])
+    const [plannedId] = plan(home, dinnerId, '2026-12-02')
+    const tripId = home.addTrip()
+    for (let i = 0; i < 3; i++) home.run(home.alex, 'tickItem', { itemId: home.addItem(tripId, 'Garlic butter'), seen: [] })
+    home.setNow(NOON + DAY / 2)
+    const pantryItemId = read(home.db, home.alex, 'pantry', {}, home.now).items[0]!.id
+    home.run(home.alex, 'setPantryStock', { pantryItemId, level: 'low' })
     home.setNow(NOON + DAY)
-    const batchId = makeBatch(home, sauceId)
-    expect(home.pantry()).toEqual({ 'Garlic butter': 3 })
-    home.run(home.alex, 'undoBatch', { batchId })
+    if (undoing === 'undoBatch') {
+      const batchId = makeBatch(home, sauceId)
+      expect(home.pantry()).toEqual({ 'Garlic butter': 3 })
+      home.run(home.alex, 'undoBatch', { batchId })
+    } else {
+      home.run(home.alex, 'markCooked', { plannedId: plannedId! })
+      expect(home.pantry()).toEqual({ 'Garlic butter': 2 })
+      home.run(home.alex, 'undoCooked', { plannedId: plannedId! })
+    }
     expect(home.pantry()).toEqual({ 'Garlic butter': 'low' })
   })
 
