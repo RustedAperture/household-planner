@@ -51,7 +51,7 @@ export function testHousehold() {
       run(actor, 'addItem', { tripId, itemId, name, ...extra })
       return itemId
     },
-    addDinner(name: string, ingredients: { food: string; amount?: number | null; unit?: string }[], servings = 2) {
+    addDinner(name: string, ingredients: { food: string; amount?: number | null; unit?: string; isOptional?: boolean }[], servings = 2) {
       const dinnerId = randomUUID()
       run(alex, 'addDinner', { dinnerId, name, type: 'Carb', servings, recipe: { ingredients, steps: [] } })
       return dinnerId

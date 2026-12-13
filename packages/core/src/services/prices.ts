@@ -49,15 +49,19 @@ export function pricesFor(db: Reader, householdId: string, food: string, limit =
 }
 
 /** The lowest of each other store's latest price, if one of them costs less than this item does now. Sizes that cannot be compared are left out. */
-export function cheaperElsewhere(db: Reader, householdId: string, item: Pick<Row<'tripItem'>, 'foodKey' | 'storeId' | 'quotedCents' | 'amount' | 'unit'>) {
+export function cheaperElsewhere(db: Reader, householdId: string, item: Pick<Row<'tripItem'>, 'foodKey' | 'storeId' | 'quotedCents' | 'priceSource' | 'amount' | 'unit'>) {
   if (item.quotedCents === null || item.storeId === null) return null
   const each = item.quotedCents / (countOf(item) ?? 1)
   const latest = new Map<string, PastPrice>()
-  for (const price of pricesFor(db, householdId, item.foodKey)) {
+  const prices = pricesFor(db, householdId, item.foodKey)
+  for (const price of prices) {
     if (price.storeId && price.weightGrams === null && !latest.has(price.storeId)) latest.set(price.storeId, price)
   }
-  // The price on the list is for what this store sold last time.
-  const size = latest.get(item.storeId)?.quantity ?? ''
+  // A price from a receipt is for what was bought then. A typed one is for the size on the list, or for what this store sold last.
+  const isSizeOnList = item.amount !== null && countOf(item) === null
+  const past = prices.find((p) => priceSource(p) === item.priceSource) ?? (isSizeOnList ? undefined : prices.find((p) => p.storeId === item.storeId))
+  if (past && past.weightGrams !== null) return null
+  const size = past?.quantity ?? (isSizeOnList ? `${item.amount} ${item.unit}` : '')
   const costFor = (price: PastPrice) => price.cents * (timesLarger(size, price.quantity) ?? Infinity)
   latest.delete(item.storeId)
   const best = [...latest.values()].sort((a, b) => costFor(a) - costFor(b))[0]

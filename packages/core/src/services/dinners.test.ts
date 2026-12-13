@@ -153,5 +153,23 @@ describe('easy dinners', () => {
     home.run(home.alex, 'remakeList', { tripId })
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual([['Frozen pizza', 2]])
     expect(changes()).toBeNull()
+    home.run(home.alex, 'tickItem', { itemId: home.shopping(tripId).items[0]!.id, seen: [] })
+    expect(changes()).toBeNull()
+    planOn('2026-12-16')
+    expect(changes()).toMatchObject({ add: ['Frozen pizza'] })
+  })
+
+  it.each([
+    ['swapped', 'swapItem'],
+    ['renamed', 'updateItem'],
+  ] as const)('leave an item alone that someone %s', (_, change) => {
+    const home = testHousehold()
+    home.run(home.alex, 'addEasyDinner', { dinnerId: randomUUID(), name: 'Frozen pizza', keepOnHand: 2, atHome: 0 })
+    const tripId = home.addTrip()
+    const itemId = home.shopping(tripId).items[0]!.id
+    home.run(home.alex, change, { itemId, name: 'Frozen lasagna' })
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(listChangesOf(home.shopping(tripId))).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, gt, gte, inArray, isNotNull, isNull, notExists } from 'drizzle-orm'
-import { countOf, dayIn, foodKey, guessDepartment, isStaple, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
+import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
 import type { Change, Reader, Row } from './change'
 import { itemsOnList } from './items'
 import { liveMarks } from './marks'
@@ -21,21 +21,12 @@ export function pantryItems(db: Reader, householdId: string): PantryRow[] {
     .all()
 }
 
-/** Someone saw these need eating, and no more was bought since. */
-export function idsToUseSoon(db: Reader, householdId: string): Set<string> {
-  return new Set(
-    db
-      .select({ id: pantryItem.id })
-      .from(pantryItem)
-      .where(and(
-        eq(pantryItem.householdId, householdId),
-        isNotNull(pantryItem.useSoonSince),
-        notExists(db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, pantryItem.id), eq(pantryMovement.kind, 'bought'), gt(pantryMovement.at, pantryItem.useSoonSince)))),
-      ))
-      .all()
-      .map((i) => i.id),
-  )
-}
+const movementsOf = (db: Reader, householdId: string, pantryItemId: string) =>
+  db.select().from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.pantryItemId, pantryItemId))).all()
+
+/** Worked out from what happened since, so taking a purchase or a count back needs nothing extra. */
+export const isUseSoon = (db: Reader, item: PantryRow): boolean =>
+  item.useSoonSince !== null && isStillUseSoon(movementsOf(db, item.householdId, item.id), item.useSoonSince, item.trackBy)
 
 export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.foodKeys.includes(food))
 
@@ -79,11 +70,7 @@ function targetOf(change: Change, movementId: string, name: string, department: 
 
 /** Works the current stock out again from everything that happened to it. */
 export function refreshPantryItem(change: Change, pantryItemId: string) {
-  const movements = change.db
-    .select()
-    .from(pantryMovement)
-    .where(and(eq(pantryMovement.householdId, change.householdId), eq(pantryMovement.pantryItemId, pantryItemId)))
-    .all()
+  const movements = movementsOf(change.db, change.householdId, pantryItemId)
   const checks = movements.filter((m) => m.kind !== 'cooked').map((m) => m.at)
   change.db
     .update(pantryItem)

@@ -30,9 +30,8 @@ export function Home() {
 function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedDay?: string }) {
   const find = (day?: string) => data.days.find((d) => d.day === day)
   const picked = find(pickedDay) ?? find(data.today) ?? data.days.find((d) => d.planned) ?? data.days[0]!
-  // While the next 14 days load, the old ones still show. The address already knows how far the taps went.
-  const asked = useRoute().get('page')
-  const turn = (by: number) => go(`/?page=${(asked === undefined ? page : Number(asked) || 0) + by}`, { isReplacing: true })
+  // Quick taps come before the screen has caught up. The address already knows how far they went.
+  const turn = (by: number) => go(`/?page=${Number(new URLSearchParams(location.search).get('page') ?? page) + by}`, { isReplacing: true })
   return (
     <main className={cn(PAGE, 'flex flex-1 flex-col gap-3.5 px-5 pb-3 wide:grid wide:grid-cols-2 wide:grid-rows-[auto_auto_1fr] wide:gap-x-6')}>
       <div className="flex items-center gap-3">

@@ -4,6 +4,7 @@ import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import {
   countOf,
   dayIn,
+  duplicateKey,
   foodKey,
   guessDepartment,
   planList,
@@ -41,7 +42,9 @@ export function planTrip(db: Reader, householdId: string, range: { firstDinner: 
   const items = pantryItems(db, householdId)
   const dinners = dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now)
   const answers = range.id ? answersOf(db, householdId, range.id) : []
-  const buyAnyway = new Set(answers.filter((a) => a.answer === 'no' && a.id.startsWith(`${range.id}:ask:`)).map((a) => a.id.slice(`${range.id}:ask:`.length)))
+  // "No, we have none" stops counting once it is bought.
+  const bought = range.id ? foodsBought(db, householdId, range.id) : new Set<string>()
+  const buyAnyway = new Set(answers.filter((a) => a.answer === 'no' && a.id.startsWith(`${range.id}:ask:`)).map((a) => a.id.slice(`${range.id}:ask:`.length)).filter((food) => !bought.has(food)))
   const day = dayIn(timeZone, now)
   // Dinners before this trip's dates will use some of what is at home now.
   const sooner = range.firstDinner > day ? dinnersToCook(db, householdId, day, range.firstDinner, now).filter((d) => d.day < range.firstDinner) : []
@@ -54,6 +57,12 @@ export function planTrip(db: Reader, householdId: string, range: { firstDinner: 
     checkedOn: i.checkedAt === null ? null : dayIn(timeZone, i.checkedAt),
   }))
   return { plan: planList(dinners, stock, day, buyAnyway), dinners, keep: itemsToKeep(db, householdId, day) }
+}
+
+function foodsBought(db: Reader, householdId: string, tripId: string): Set<string> {
+  const marks = liveMarks(db, householdId, tripId)
+  const items = itemsOnList(db, householdId, tripId).filter((i) => statusOf(marks.get(i.id) ?? []) === 'purchased')
+  return new Set([...items, ...needsOf(db, householdId, items.map((i) => i.id))].map((i) => i.foodKey))
 }
 
 /** Anything that will be below its "keep on hand" number once the planned easy dinners are eaten. */
@@ -83,7 +92,7 @@ function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[]
 
 export interface ListDifference {
   add: { name: string; amount: number | null; unit: string; foodKey: string }[]
-  change: { itemId: string; name: string; foodKey: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; isDinnersOnly: boolean }[]
+  change: { itemId: string; name: string; foodKey: string; from: { amount: number | null; unit: string }; to: { amount: number | null; unit: string }; isOptional: boolean; isDinnersOnly: boolean }[]
   remove: { itemId: string; name: string; foodKey: string }[]
 }
 
@@ -107,30 +116,39 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const { plan, keep, dinners } = planTrip(db, householdId, row, now)
   const rows = tripItems(db, householdId, row.id)
   const items = rows.filter((i) => i.removedAt === null)
-  // Something a person took off the list stays off until they add it again.
-  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown && !items.some((o) => o.foodKey === i.foodKey)).map((i) => i.foodKey))
   const needs = needsOf(db, householdId, items.map((i) => i.id))
   const marks = liveMarks(db, householdId, row.id)
+  const isBought = (i: TripItemRow) => statusOf(marks.get(i.id) ?? []) === 'purchased'
+  // Something a person took off the list stays off until they add it again.
+  const turnedDown = new Set(rows.filter((i) => i.removedAt !== null && i.isTurnedDown && !items.some((o) => o.foodKey === i.foodKey && (!isBought(o) || o.createdAt > i.removedAt!))).map((i) => i.foodKey))
+  const oldNames = foodsBefore(db, householdId, items.filter((i) => i.isFromPlan && !needs.some((n) => n.tripItemId === i.id)))
   const needed = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]
   const result: Comparison = { needed, add: [], change: [], remove: [] }
   const used = new Set<string>()
 
   for (const want of needed) {
-    const item = items.find((i) => i.foodKey === want.foodKey) ?? items.find((i) => needs.some((n) => n.tripItemId === i.id && n.foodKey === want.foodKey))
+    const found = items.filter((i) => i.foodKey === want.foodKey || needs.some((n) => n.tripItemId === i.id && n.foodKey === want.foodKey) || oldNames.some((o) => o.itemId === i.id && o.foodKey === want.foodKey))
+    const left = found.filter((i) => !isBought(i))
+    const item = left.find((i) => i.foodKey === want.foodKey) ?? left[0]
     if (!item) {
-      if (!turnedDown.has(want.foodKey)) result.add.push(want)
+      // What is in the cart was meant for the dinners it names. Only another one can need more.
+      const isMeantFor = (plannedId: string) => found.some((i) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === plannedId))
+      const isEnough = found.length > 0 && (want.needs.length > 0
+        ? dinners.every((d) => isMeantFor(d.plannedId) || !d.ingredients.some((g) => foodKey(g.food) === want.foodKey))
+        : found.some((i) => i.foodKey !== want.foodKey))
+      if (!isEnough && !turnedDown.has(want.foodKey)) result.add.push(want)
       continue
     }
     used.add(item.id)
-    if (statusOf(marks.get(item.id) ?? []) === 'purchased') continue
     const before = needs.filter((n) => n.tripItemId === item.id && n.foodKey === want.foodKey).map((n) => [n.plannedDinnerId, n.amount, n.unit]).sort()
     const after = want.needs.map((n) => [n.plannedId, n.amount, n.unit]).sort()
-    const isTyped = isAmountTyped(db, householdId, item)
+    const isTyped = isSetByPerson(db, householdId, item, ['amount', 'unit'])
     // Something to keep on hand belongs to no dinner, so only its amount says whether it is enough.
     const isEnough = want.needs.length > 0 || isTyped || isSame([item.amount, item.unit], [want.amount, want.unit])
-    if (isSame(before, after) && isEnough) continue
+    const isOptional = item.foodKey !== want.foodKey || isSetByPerson(db, householdId, item, ['isOptional']) ? item.isOptional : want.isOptional
+    if (isSame(before, after) && isEnough && isOptional === item.isOptional) continue
     const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: want.amount, unit: want.unit }
-    result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
+    result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, isOptional, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
   }
 
   for (const item of items) {
@@ -138,11 +156,25 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     if (plan.ask.some((a) => a.foodKey === item.foodKey)) continue
     result.remove.push({ itemId: item.id, name: item.name, foodKey: item.foodKey })
   }
-  const needsIn = (itemId: string) => needs.filter((n) => n.tripItemId === itemId).map((n) => [n.plannedDinnerId, n.foodKey, n.amount, n.unit]).sort()
-  return { ...result, offers: offersIn(result, needsIn), ask: plan.ask, dinners, atHome: plan.atHome }
+  const reasonFor = (gone: ListDifference['remove'][number]) => [
+    needs.filter((n) => n.tripItemId === gone.itemId).map((n) => [n.plannedDinnerId, n.foodKey, n.amount, n.unit]).sort(),
+    plan.atHome.some((a) => a.foodKey === gone.foodKey) ? 'at home' : 'not needed',
+  ]
+  return { ...result, offers: offersIn(result, reasonFor), ask: plan.ask, dinners, atHome: plan.atHome }
 }
 
-function offersIn({ needed, add, change, remove }: Comparison, needsIn: (itemId: string) => unknown): Offer[] {
+/** What each food was called before someone renamed or swapped it. */
+function foodsBefore(db: Reader, householdId: string, items: readonly TripItemRow[]): { itemId: string; foodKey: unknown }[] {
+  const { changeLog } = schema
+  if (items.length === 0) return []
+  return db
+    .select({ itemId: changeLog.entityId, foodKey: changeLog.before })
+    .from(changeLog)
+    .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), inArray(changeLog.entityId, items.map((i) => i.id)), eq(changeLog.field, 'foodKey')))
+    .all()
+}
+
+function offersIn({ needed, add, change, remove }: Comparison, reasonFor: (gone: ListDifference['remove'][number]) => unknown): Offer[] {
   const offer = (how: Offer['how'], food: { foodKey: string; name: string }, detail: unknown, more: Partial<Offer>): Offer => ({
     key: `list:${how}:${food.foodKey}:${createHash('sha256').update(JSON.stringify(detail)).digest('hex').slice(0, 16)}`,
     how,
@@ -154,15 +186,15 @@ function offersIn({ needed, add, change, remove }: Comparison, needsIn: (itemId:
     ...needed.flatMap((want) => {
       const wanted = want.needs.map((n) => [n.plannedId, n.amount, n.unit]).sort()
       const changed = change.find((c) => c.foodKey === want.foodKey)
-      if (changed) return [offer('change', changed, [changed.itemId, changed.name, changed.from, changed.to, wanted], { want, change: changed })]
-      return add.some((a) => a.foodKey === want.foodKey) ? [offer('add', want, [want.amount, want.unit, wanted], { want })] : []
+      if (changed) return [offer('change', changed, [changed.itemId, changed.name, changed.from, changed.to, changed.isOptional, wanted], { want, change: changed })]
+      return add.some((a) => a.foodKey === want.foodKey) ? [offer('add', want, [want.amount, want.unit, want.isOptional, wanted], { want })] : []
     }),
-    ...remove.map((gone) => offer('remove', gone, [gone.itemId, gone.name, needsIn(gone.itemId)], { itemId: gone.itemId })),
+    ...remove.map((gone) => offer('remove', gone, [gone.itemId, gone.name, reasonFor(gone)], { itemId: gone.itemId })),
   ]
 }
 
-/** A person chose the amount, so making the list again keeps it. */
-function isAmountTyped(db: Reader, householdId: string, item: TripItemRow): boolean {
+/** A person chose this, so making the list again keeps it. */
+function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, fields: ('amount' | 'unit' | 'isOptional')[]): boolean {
   if (!item.isFromPlan) return true
   const { changeLog, mutationLog } = schema
   return (
@@ -170,7 +202,7 @@ function isAmountTyped(db: Reader, householdId: string, item: TripItemRow): bool
       .select({ seq: changeLog.seq })
       .from(changeLog)
       .leftJoin(mutationLog, and(eq(mutationLog.householdId, changeLog.householdId), eq(mutationLog.id, changeLog.mutationId)))
-      .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), eq(changeLog.entityId, item.id), inArray(changeLog.field, ['amount', 'unit']), eq(mutationLog.name, 'updateItem')))
+      .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), eq(changeLog.entityId, item.id), inArray(changeLog.field, fields), eq(mutationLog.name, 'updateItem')))
       .get() !== undefined
   )
 }
@@ -192,6 +224,9 @@ export function knownDetails(db: Reader, householdId: string, food: string, name
 
 function addNeeded(change: Change, tripId: string, want: NeededItem, position: number) {
   const id = randomUUID()
+  // More of something already in the cart is meant, so nobody has to be asked about it.
+  const [first] = itemsOnList(change.db, change.householdId, tripId).filter((i) => i.foodKey === want.foodKey)
+  if (first) change.insert('checkAnswer', { id: `${tripId}:${duplicateKey(first.id, id)}`, tripId, answer: 'ignore' })
   change.insert('tripItem', {
     id,
     tripId,
@@ -224,6 +259,7 @@ export function setNeeds(change: Change, itemId: string, want: Pick<NeededItem, 
 /** Does what is offered, or only the chosen part of it. Says how many things it did. */
 export function remakeList(change: Change, row: Row<'trip'>, isChosen: (offer: Offer) => boolean = () => true): number {
   const { db, householdId } = change
+  if (row.doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that list. Open it again to change it.')
   const offers = compareList(db, householdId, row, change.now).offers.filter(isChosen)
   let position = Math.max(0, ...tripItems(db, householdId, row.id).map((i) => i.position))
   for (const { want, change: changed, itemId } of offers) {
@@ -234,6 +270,7 @@ export function remakeList(change: Change, row: Row<'trip'>, isChosen: (offer: O
         amount: changed.to.amount,
         unit: changed.to.unit,
         covers: want.covers,
+        isOptional: changed.isOptional,
         quotedCents: changed.isDinnersOnly ? item.quotedCents : rescale(item, changed.to),
       })
       setNeeds(change, changed.itemId, want)

@@ -170,6 +170,8 @@ export type Check =
   | { kind: 'no-price'; key: string; title: string; itemId: string }
   | ServerCheck
 
+export const duplicateKey = (firstId: string, otherId: string) => `duplicate:${firstId}:${otherId}`
+
 export function checksFor(snapshot: ShoppingSnapshot): Check[] {
   const answered = new Set(snapshot.answered)
   const found: Check[] = []
@@ -177,7 +179,7 @@ export function checksFor(snapshot: ShoppingSnapshot): Check[] {
   for (const item of snapshot.items) {
     const earlier = first.get(item.foodKey)
     if (earlier) {
-      found.push({ kind: 'duplicate', key: `duplicate:${earlier.id}:${item.id}`, title: `${item.name} added twice`, itemId: earlier.id, otherId: item.id })
+      found.push({ kind: 'duplicate', key: duplicateKey(earlier.id, item.id), title: `${item.name} added twice`, itemId: earlier.id, otherId: item.id })
     } else first.set(item.foodKey, item)
   }
   found.push(...snapshot.checks)
