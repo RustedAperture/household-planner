@@ -6,6 +6,15 @@
   "engines": {
     "node": ">=24"
   },
+  "scripts": {
+    "dev": "pnpm --filter @planner/web dev",
+    "build": "pnpm --filter @planner/web build",
+    "start": "DATA_DIR=\"${DATA_DIR:-$PWD/data}\" MIGRATIONS_DIR=\"$PWD/packages/database/migrations\" AUTH_SECRET=\"${AUTH_SECRET:?Set AUTH_SECRET first. openssl rand -base64 32 makes one.}\" node apps/web/.next/standalone/apps/web/server.js",
+    "planner": "tsx packages/cli/src/main.ts",
+    "test": "vitest run",
+    "test:browser": "pnpm --filter @planner/web test:browser",
+    "types": "tsc -p packages/database && tsc -p packages/core && tsc -p packages/cli && tsc -p apps/web"
+  },
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@types/node": "^26.6.12",

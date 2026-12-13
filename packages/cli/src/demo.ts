@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto'
+import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName } from '@planner/core'
+import { addDays, dayIn } from '@planner/core/domain'
+import { schema, type Database } from '@planner/database'
+
+const TIME_ZONE = 'America/Toronto'
+const DAY = 24 * 60 * 60_000
+
+type Part = [food: string, amount: number | null, unit?: string]
+type DemoStep = string | [text: string, minutes: number]
+
+const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb'; source?: string; parts: Part[]; steps: DemoStep[]; note?: string }[] = [
+  { name: 'Creamy mushroom pasta', type: 'Vegetarian', source: 'Example Kitchen', note: 'Good with extra pepper.', parts: [['Mushrooms', 300, 'g'], ['Cooking cream', 185, 'mL'], ['Vegetable stock', 125, 'mL'], ['Parmesan', 30, 'g'], ['Butter', 30, 'g'], ['Garlic', 2, 'clove'], ['Fettuccine', 160, 'g'], ['Parsley', null]], steps: [['Brown 300 g mushrooms in 30 g butter over high heat, then add 2 cloves garlic.', 5], 'Meanwhile, boil 160 g fettuccine for one minute less than the package says.', ['Add 125 mL vegetable stock, 185 mL cooking cream and 30 g Parmesan. Simmer.', 2], 'Toss in the pasta and top with parsley.'] },
+  { name: 'Greek lemon chicken', type: 'Protein', source: 'Example Kitchen', parts: [['Chicken legs', 1, 'pack'], ['Yellow potatoes', 600, 'g'], ['Lemons', 2], ['Garlic', 4, 'clove'], ['Olive oil', 3, 'tbsp']], steps: ['Heat the oven to 220 °C.', ['Toss the chicken and 600 g potatoes with 3 tbsp olive oil, the lemon juice and 4 cloves garlic. Roast.', 50]] },
+  { name: 'Tofu steak with mushroom sauce', type: 'Vegetarian protein', source: 'Sample Cooks', parts: [['Firm tofu', 1, 'pack'], ['Mushrooms', 150, 'g'], ['Green onions', 1, 'bunch'], ['Soy sauce', 2, 'tbsp'], ['Rice', 1, 'cup']], steps: [['Press the tofu, then fry it until golden.', 8], 'Cook 150 g mushrooms with 2 tbsp soy sauce and pour over.', 'Serve with rice and green onions.'] },
+  { name: 'Spaghetti aglio e olio', type: 'Carb', source: 'Sample Cooks', parts: [['Spaghetti', 200, 'g'], ['Garlic', 6, 'clove'], ['Olive oil', 4, 'tbsp'], ['Parsley', 1, 'bunch']], steps: ['Boil 200 g spaghetti.', ['Gently cook 6 cloves garlic in 4 tbsp olive oil.', 4], 'Toss together with the parsley.'] },
+  { name: 'Black bean enchiladas', type: 'Vegetarian', parts: [['Black beans', 1, 'can'], ['Corn tortillas', 6], ['Cheddar', 150, 'g'], ['Enchilada sauce', 1, 'can'], ['Sour cream', null]], steps: ['Fill 6 corn tortillas with the beans and half the cheese.', ['Cover with the sauce and 150 g cheddar. Bake.', 25]] },
+  { name: 'Eggplant Parmesan', type: 'Vegetarian', source: 'Example Kitchen', parts: [['Eggplant', 1], ['Canned tomatoes', 1, 'can'], ['Parmesan', 60, 'g'], ['Mozzarella', 200, 'g'], ['Panko', 1, 'cup']], steps: ['Coat the eggplant in panko and bake until crisp.', ['Layer with the tomatoes, 200 g mozzarella and 60 g Parmesan. Bake.', 30]] },
+  { name: 'Chicken katsu with cabbage', type: 'Protein', source: 'Sample Cooks', parts: [['Chicken breasts', 400, 'g'], ['Panko', 1, 'cup'], ['Eggs', 1], ['Green cabbage', 1], ['Tonkatsu sauce', 1, 'bottle']], steps: ['Coat 400 g chicken breasts in egg and panko.', ['Fry until golden.', 8], 'Serve with shredded cabbage and sauce.'] },
+  { name: 'Chana masala', type: 'Vegetarian', source: 'Example Kitchen', parts: [['Chickpeas', 2, 'can'], ['Canned tomatoes', 1, 'can'], ['Onions', 1], ['Garlic', 3, 'clove'], ['Naan', 1, 'pack']], steps: ['Cook the onion and 3 cloves garlic until soft.', ['Add 2 cans chickpeas and the tomatoes. Simmer.', 20], 'Serve with naan.'] },
+  { name: 'Beef ragù with pappardelle', type: 'Carb', parts: [['Ground beef', 500, 'g'], ['Pappardelle', 250, 'g'], ['Canned tomatoes', 1, 'can'], ['Parmesan', 30, 'g']], steps: [['Brown 500 g ground beef, add the tomatoes and simmer.', 45], 'Toss with 250 g pappardelle and Parmesan.'] },
+  { name: 'Tomato, egg and tofu stir-fry', type: 'Vegetarian protein', parts: [['Tomatoes', 3], ['Eggs', 4], ['Firm tofu', 1, 'pack'], ['Green onions', 1, 'bunch']], steps: ['Scramble 4 eggs softly and set aside.', 'Cook 3 tomatoes and the tofu, then fold the eggs back in.'] },
+]
+
+const PRICES: Record<string, [store: number, cents: number]> = {
+  Mushrooms: [0, 399], 'Cooking cream': [0, 488], 'Vegetable stock': [0, 350], Parmesan: [0, 1449], Fettuccine: [0, 299], Parsley: [0, 249], 'Chicken legs': [1, 1317], 'Yellow potatoes': [2, 599], Lemons: [0, 178],
+  'Firm tofu': [0, 650], 'Green onions': [0, 350], Spaghetti: [0, 299], 'Black beans': [2, 150], 'Corn tortillas': [0, 350], Cheddar: [2, 499], 'Enchilada sauce': [0, 499], 'Sour cream': [2, 296], Eggplant: [0, 350], 'Canned tomatoes': [2, 498], Mozzarella: [0, 599],
+  'Chicken breasts': [2, 1094], 'Green cabbage': [1, 330], 'Tonkatsu sauce': [0, 800], Chickpeas: [0, 300], Naan: [0, 500], 'Ground beef': [1, 1150], Pappardelle: [0, 450], Tomatoes: [0, 320], Onions: [0, 99],
+}
+
+/** A made-up household with a plan, a list and some receipts, for trying the app. No real records. */
+export function makeDemo(db: Database, now = Date.now()) {
+  const today = dayIn(TIME_ZONE, now)
+  const { householdId, code } = createHousehold(db, { name: 'Maple house', timeZone: TIME_ZONE }, now)
+  const personFor = (inviteCode: string, name: string): Actor => actorFor(db, redeemInvite(db, inviteCode, { userId: randomUUID(), name, email: `${name.toLowerCase()}@example.com` }, now))!
+  const alex = personFor(code, 'Alex')
+  const run = <N extends MutationName>(name: N, input: MutationInputs[N], at = now, actor = alex): any => {
+    const result = change(db, actor, { id: randomUUID(), name, input }, at)
+    if (!result.ok) throw new Error(`${name}: ${result.message}`)
+    return result.value
+  }
+  const sam = personFor(run('createInvite', {}).code, 'Sam')
+
+  const groceries = db.select().from(schema.budgetCategory).get()!.id
+  const period = read(db, alex, 'budget', {}, now).current
+  const pets = randomUUID()
+  const leisure = randomUUID()
+  run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId: groceries, cents: 250_00 }] })
+  run('addBudget', { categoryId: leisure, name: 'Leisure', cents: 60_00, fromPeriod: '2000-01-1' })
+  run('addBudget', { categoryId: pets, name: 'Pets', cents: 40_00, fromPeriod: '2000-01-1' })
+  const stores = ['Corner Market', 'Green Grocer', 'Value Foods'].map((name, i) => {
+    const storeId = randomUUID()
+    run('saveStore', { storeId, name, bestFor: ['Fresh produce', 'First choice for meat', 'Sales'][i]!, loyalty: i === 0 ? 'Points card' : '' })
+    return storeId
+  })
+  run('savePreferredItem', { preferredItemId: randomUUID(), name: 'Olive oil', prefer: ['Sunny Grove'], avoid: ['Plain Label'] })
+  run('setWeeklyPlan', { dinnersPerWeek: { Protein: 2, 'Vegetarian protein': 1, Vegetarian: 2, Carb: 2 }, gymDays: ['Monday', 'Wednesday', 'Friday'], favouriteSources: ['Example Kitchen', 'Sample Cooks'] })
+  run('setAgentNote', { note: 'Two adults. Buy meat in bulk when it’s on sale.' })
+
+  const dinners = DINNERS.map(({ name, type, source = '', parts, steps, note = '' }) => {
+    const dinnerId = randomUUID()
+    run('addDinner', { dinnerId, name, type, source, note, recipe: { ingredients: parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: steps.map((s) => (typeof s === 'string' ? { text: s } : { text: s[0], minutes: s[1] })) } })
+    return dinnerId
+  })
+  const pizza = randomUUID()
+  run('addEasyDinner', { dinnerId: pizza, name: 'Frozen pizza', brands: ['Oven King'], keepOnHand: 1, atHome: 2 })
+
+  // The last two weeks: cooked and rated.
+  const shopBefore = addDays(today, -15)
+  dinners.slice(0, 5).forEach((dinnerId, i) => {
+    const day = addDays(shopBefore, i + 2)
+    const then = now - (13 - i) * DAY
+    const { plannedId } = run('planDinner', { day, dinnerId }, then)
+    run('markCooked', { plannedId }, then)
+    run('rateDinner', { plannedId, rating: [4, 5, 3, 4, 4][i]!, isMakeAgain: i !== 2, note: i === 0 ? 'Both enjoyed it.' : '' }, then)
+  })
+
+  // This trip: shopping today, dinners for the next 13 days.
+  ;[0, 2, 1, 3, 5, 4, 6, 7, 9, 8].forEach((index, i) => run('planDinner', { day: addDays(today, i + 1), dinnerId: dinners[index]! }))
+  run('planDinner', { day: today, dinnerId: pizza })
+  for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
+  run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
+
+  const tripId = randomUUID()
+  run('createTrip', { tripId, shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, 13) })
+  for (const item of read(db, alex, 'shopping', { tripId }, now).items) {
+    const [store, cents] = PRICES[item.name] ?? [0, null]
+    run('updateItem', { itemId: item.id, storeId: stores[store]!, quotedCents: cents })
+  }
+  const extras: [string, number, number | null][] = [['Milk', 0, 500], ['Bread', 0, null], ['Eggs', 2, 499], ['Potato chips', 2, 299]]
+  for (const [name, store, quotedCents] of extras) run('addItem', { tripId, itemId: randomUUID(), name, storeId: stores[store], quotedCents }, now, sam)
+
+  // Receipts: one confirmed with a split cost, two to review.
+  const receipt = (store: string, boughtOn: string, lines: MutationInputs['saveReceipt']['lines'], extra: Partial<MutationInputs['saveReceipt']> = {}) => {
+    const receiptId = randomUUID()
+    const taxCents = extra.taxCents ?? 0
+    run('saveReceipt', { receiptId, store, boughtOn, lines, totalCents: lines.reduce((sum, l) => sum + l.cents, 0) + taxCents, tripId: null, ...extra })
+    return receiptId
+  }
+  const confirm = (receiptId: string) => run('confirmReceipt', { receiptId, version: read(db, alex, 'receipt', { receiptId }, now).version })
+  const bulk = receipt('Corner Market', today, [{ name: 'Olive oil', count: 1, amount: 3, unit: 'L', cents: 36_00 }, { name: 'Oranges', cents: 3_59 }])
+  run('updateReceiptLine', { lineId: read(db, alex, 'receipt', { receiptId: bulk }, now).lines[0]!.id, splitPeriods: 4 })
+  confirm(bulk)
+  confirm(receipt('Book Nook', today, [{ name: 'Board game', cents: 24_99, isTaxed: true }], { categoryId: leisure, taxCents: 3_25 }))
+  receipt('Green Grocer', today, [{ rawText: 'BBQ CHKN SNK', name: 'Barbecue chicken snack', isNameUnsure: true, cents: 1_69, isTaxed: true }, { name: 'Pears', cents: 2_52 }, { name: 'Frozen berries', cents: 3_99 }], { taxCents: 22 })
+  receipt('Value Foods', today, [{ name: 'Pet food', cents: 18_50, isTaxed: true, categoryId: pets }], { taxCents: 2_41 })
+
+  const codes = [alex, sam].map((p, i) => ({ name: ['Alex', 'Sam'][i]!, code: makePhoneCode(db, `${['alex', 'sam'][i]}@example.com`, now, DAY).code, userId: p.userId }))
+  return { householdId, tripId, codes, period }
+}

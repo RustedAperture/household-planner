@@ -7,6 +7,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema'
 
 export { schema }
+export { and, eq } from 'drizzle-orm'
 export type { AgentAccess, RecipeDocument } from './schema'
 
 export function openDatabase(file: string) {

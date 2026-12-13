@@ -47,10 +47,10 @@ export function createHousehold(db: Database, input: { name: string; timeZone: s
 }
 
 /** A new code for an existing person, for the last resort when nobody can sign in. */
-export function makePhoneCode(db: Database, email: string, now = Date.now()) {
+export function makePhoneCode(db: Database, email: string, now = Date.now(), lastsMs = INVITE_MS) {
   const found = db.select({ userId: user.id, householdId: member.householdId }).from(user).innerJoin(member, eq(member.userId, user.id)).where(and(eq(user.email, email.trim().toLowerCase()), isNull(member.removedAt))).get()
   if (!found) throw new RuleError('not-found', 'Nobody in the household uses that email.')
-  return makeInvite(db, { ...found, kind: 'phone', createdBy: null }, now)
+  return makeInvite(db, { ...found, kind: 'phone', createdBy: null }, now, lastsMs)
 }
 
 export function findInvite(db: Reader, code: string, now = Date.now()) {

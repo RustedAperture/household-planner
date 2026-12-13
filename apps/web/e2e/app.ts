@@ -1,0 +1,131 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName } from '@planner/core'
+import { migrateDatabase, openDatabase, type Database } from '@planner/database'
+import { SMTPServer } from 'smtp-server'
+
+const web = path.resolve(import.meta.dirname, '..')
+const migrations = path.resolve(web, '../../packages/database/migrations')
+const server = path.join(web, '.next/standalone/apps/web/server.js')
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as { port: number }
+      probe.close(() => resolve(port))
+    })
+  })
+
+/** The real production server with its own folder, database and fake mail server. */
+export class App {
+  private process: ChildProcess | null = null
+  private mailServer: SMTPServer | null = null
+  readonly mail: string[] = []
+  url = ''
+  db!: Database
+  alex!: Actor
+  sam!: Actor
+
+  private constructor(readonly folder: string, private port: number, private smtpPort: number) {
+    this.url = `http://localhost:${port}`
+  }
+
+  static async start() {
+    if (!existsSync(server)) throw new Error('Run "pnpm build" first.')
+    const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort())
+    app.db = openDatabase(path.join(app.folder, 'planner.db'))
+    migrateDatabase(app.db, migrations)
+    const { code } = createHousehold(app.db, { name: 'Maple house', timeZone: 'America/Toronto' })
+    const join = (invite: string, name: string) => actorFor(app.db, redeemInvite(app.db, invite, { userId: randomUUID(), name, email: `${name.toLowerCase()}@example.com` }))!
+    app.alex = join(code, 'Alex')
+    app.sam = join(app.run('createInvite', {}).code, 'Sam')
+    app.mailServer = new SMTPServer({
+      authOptional: true,
+      disabledCommands: ['STARTTLS'],
+      onData: (stream, _, done) => {
+        const parts: Buffer[] = []
+        stream.on('data', (d) => parts.push(d)).on('end', () => (app.mail.push(Buffer.concat(parts).toString()), done()))
+      },
+    })
+    await new Promise<void>((resolve) => app.mailServer!.listen(app.smtpPort, '127.0.0.1', resolve))
+    await app.boot()
+    return app
+  }
+
+  async boot() {
+    this.process = spawn(process.execPath, [server], {
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), HOSTNAME: '127.0.0.1', APP_URL: this.url, AUTH_SECRET: 'a-test-secret-that-is-long-enough-1234', DATA_DIR: this.folder, MIGRATIONS_DIR: migrations, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(this.smtpPort), MAIL_FROM: 'planner@example.com' },
+      stdio: process.env.DEBUG_SERVER ? 'inherit' : 'ignore',
+    })
+    await expect.poll(() => fetch(`${this.url}/api/read/session`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(401)
+  }
+
+  /** As if the power went out. */
+  async halt() {
+    const exited = new Promise((resolve) => this.process?.once('exit', resolve))
+    this.process?.kill('SIGKILL')
+    await exited
+  }
+
+  async stop() {
+    await this.halt()
+    await new Promise<void>((resolve) => this.mailServer!.close(() => resolve()))
+    this.db.sqlite.close()
+    await rm(this.folder, { recursive: true, force: true })
+  }
+
+  /** A change made straight in the database, to set a test up. Open screens are not told about it. */
+  run<N extends MutationName>(name: N, input: MutationInputs[N], actor = this.alex): any {
+    const result = change(this.db, actor, { id: randomUUID(), name, input })
+    if (!result.ok) throw new Error(`${name}: ${result.message}`)
+    return result.value
+  }
+
+  addTrip(items: string[]) {
+    const tripId = randomUUID()
+    this.run('createTrip', { tripId, shopOn: '2026-12-12', firstDinner: '2026-12-13', lastDinner: '2026-12-26' })
+    for (const name of items) this.run('addItem', { tripId, itemId: randomUUID(), name, quotedCents: 300 })
+    return tripId
+  }
+
+  list = (tripId: string) => read(this.db, this.alex, 'shopping', { tripId }).items
+
+  async phone(browser: Browser, name: 'alex' | 'sam'): Promise<{ page: Page; context: BrowserContext }> {
+    const context = await browser.newContext({ baseURL: this.url })
+    const page = await context.newPage()
+    await addPasskeyDevice(page)
+    const { code } = makePhoneCode(this.db, `${name}@example.com`)
+    await page.goto(`/join#${encodeURIComponent(code)}`)
+    await page.getByRole('button', { name: 'Set up this phone' }).click()
+    await page.waitForURL(`${this.url}/`)
+    return { page, context }
+  }
+}
+
+/** A pretend phone lock that always says yes. */
+export async function addPasskeyDevice(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+}
+
+/** Waits until the app and its pages are saved on the phone. */
+export async function waitUntilSaved(page: Page) {
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready))
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
+}
+
+export const test = base.extend<{ app: App }>({
+  app: async ({}, use) => {
+    const app = await App.start()
+    await use(app)
+    await app.stop()
+  },
+})
+export { expect }

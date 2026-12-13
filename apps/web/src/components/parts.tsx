@@ -1,0 +1,166 @@
+'use client'
+
+import { THEMES } from '@/client/themes'
+import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { NoSignalError, sendPhoto } from '@/client/api'
+import { back, go, Link } from '@/client/router'
+import { lastSavedList } from '@/client/saved'
+import { shortDate } from '@planner/core/domain'
+import { Button, cn, IconButton } from './ui'
+
+export function Screen({ children, isRoomy }: { children: ReactNode; isRoomy?: boolean }) {
+  return <div className={cn('mx-auto flex min-h-dvh max-w-md flex-col pt-[env(safe-area-inset-top)]', isRoomy && 'pb-24')}>{children}</div>
+}
+
+export function Top({ title, parent, right, sub }: { title: string; parent?: string; right?: ReactNode; sub?: string }) {
+  useEffect(() => void (document.title = title), [title])
+  return (
+    <header className="flex items-center gap-1 px-5 pt-4 pb-3">
+      {parent && <IconButton icon={ChevronLeft} label="Back" className="-ml-3" onClick={() => back(parent)} />}
+      <div className="min-w-0 flex-1">
+        <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
+        {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
+      </div>
+      {right}
+    </header>
+  )
+}
+
+export const Body = ({ className, children }: { className?: string; children: ReactNode }) => <main className={cn('flex flex-col gap-6 px-5 pt-1 pb-6', className)}>{children}</main>
+
+/** The main action, kept at the bottom where a thumb reaches it. */
+export const Footer = ({ children }: { children: ReactNode }) => (
+  <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-2.5 border-t bg-background px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+20px)]">{children}</div>
+)
+
+const PLACES: { name: string; icon: LucideIcon; href: string }[] = [
+  { name: 'Home', icon: House, href: '/' },
+  { name: 'Trip', icon: ShoppingCart, href: '/trips' },
+  { name: 'Budget', icon: Wallet, href: '/budget' },
+]
+
+export function Nav({ at }: { at: 'Home' | 'Trip' | 'Budget' }) {
+  return (
+    <nav aria-label="Main" className="sticky bottom-0 z-10 mt-auto flex border-t bg-background px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+      {PLACES.map(({ name, icon: Icon, href }) => (
+        <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-[13px] no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>
+          <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
+          {name}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+const TABS = {
+  Home: [['Plan', '/'], ['Dinners', '/dinners'], ['Pantry', '/pantry']],
+  Trip: [['Shopping', '/trips'], ['Receipts', '/receipts']],
+} as const
+
+export function TabLinks({ tabs, at, onPick }: { tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void }) {
+  return (
+    <div className="flex flex-1 gap-0.5 rounded-xl bg-track p-1">
+      {tabs.map(([name, href]) => {
+        const classes = cn('flex h-11 flex-1 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', name === at ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')
+        return onPick ? (
+          <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{name}</button>
+        ) : (
+          <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={classes}>{name}</Link>
+        )
+      })}
+    </div>
+  )
+}
+
+export function Head({ group, at }: { group: keyof typeof TABS; at: string }) {
+  useEffect(() => void (document.title = at), [at])
+  return (
+    <header className="flex items-center gap-3 px-5 pt-3.5 pb-[18px]">
+      <h1 className="sr-only">{at}</h1>
+      <TabLinks tabs={TABS[group]} at={at} />
+      <IconButton icon={Settings} label="Settings" href="/settings" className="-mr-2 -ml-1" />
+    </header>
+  )
+}
+
+export type DinnerType = 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb' | 'Easy'
+
+export const DINNER_TYPES: Record<DinnerType, { icon: LucideIcon; className: string }> = {
+  Protein: { icon: Beef, className: 'bg-protein text-protein-foreground' },
+  'Vegetarian protein': { icon: Bean, className: 'bg-protein text-protein-foreground' },
+  Vegetarian: { icon: Leaf, className: 'bg-vegetarian text-vegetarian-foreground' },
+  Carb: { icon: Soup, className: 'bg-carb text-carb-foreground' },
+  Easy: { icon: Clock, className: 'bg-easy text-easy-foreground' },
+}
+
+export function DinnerTag({ type }: { type: string }) {
+  const { icon: Icon, className } = DINNER_TYPES[type as DinnerType]
+  return <span role="img" aria-label={type} className={cn('flex size-8 shrink-0 items-center justify-center rounded-[9px]', className)}><Icon aria-hidden size={17} /></span>
+}
+
+/** Each person has a letter and a colour. The letter means colour is never the only clue. */
+export function Avatar({ name, letter = name, position, isSmall, className }: { name: string; letter?: string; position: number; isSmall?: boolean; className?: string }) {
+  const tones = [`text-white`, 'bg-[#f3c76b] text-[#3d2500]', 'bg-[#a3bde3] text-[#12284d]', 'bg-[#dfa6c2] text-[#4a1230]']
+  return (
+    <span role="img" aria-label={name} style={position === 0 ? { background: THEMES.Green.light.fill } : undefined} className={cn('flex shrink-0 items-center justify-center rounded-full font-semibold', isSmall ? 'size-5 text-[11px]' : 'size-[30px] text-[13px] ring-2 ring-background', tones[position % tones.length], className)}>
+      {letter.slice(0, 1).toUpperCase()}
+    </span>
+  )
+}
+
+export function Photo({ id, alt, className, isFull }: { id: string | null; alt: string; className?: string; isFull?: boolean }) {
+  return id ? (
+    <img src={`/api/photos/${id}${isFull ? '' : '?small'}`} alt={alt} loading="lazy" className={cn('shrink-0 rounded-[10px] bg-photo object-cover', className)} />
+  ) : (
+    <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-[10px] bg-photo text-muted-foreground', className)}><Soup size={22} strokeWidth={1.6} /></span>
+  )
+}
+
+export const Stars = ({ count, size = 16 }: { count: number; size?: number }) => (
+  <span role="img" aria-label={`${count} out of 5`} className="flex gap-0.5">
+    {[1, 2, 3, 4, 5].map((n) => <Star key={n} aria-hidden size={size} className={n <= count ? 'fill-star text-star-line' : 'text-control'} />)}
+  </span>
+)
+
+/** Takes or picks a photo. The phone offers its camera by itself. */
+export function PhotoButton({ kind, label, onPhoto, size, className }: { kind: 'receipt' | 'dinner'; label: string; onPhoto: (photoId: string) => void; size?: 'big' | 'small'; className?: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [isBusy, setIsBusy] = useState(false)
+  return (
+    <>
+      {/* Naming these types makes an iPhone turn its own photo format into one every browser can read. */}
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={async (e) => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (!file) return
+        setIsBusy(true)
+        const photoId = await sendPhoto(file, kind)
+        setIsBusy(false)
+        if (photoId) onPhoto(photoId)
+      }} />
+      <Button look="outline" size={size} icon={Camera} className={className} disabled={isBusy} onClick={() => input.current?.click()}>{isBusy ? 'Saving photo…' : label}</Button>
+    </>
+  )
+}
+
+/** What a screen shows until its data arrives, or when it cannot. */
+export function Waiting({ error, onRetry }: { error: Error | null; onRetry?: () => void }) {
+  const [saved, setSaved] = useState<Awaited<ReturnType<typeof lastSavedList>>>(null)
+  const isOffline = error instanceof NoSignalError
+  useEffect(() => {
+    if (isOffline) void lastSavedList().then(setSaved)
+  }, [isOffline])
+  if (!error) return <div aria-busy className="min-h-40" />
+  return (
+    <div role="status" className="flex flex-col items-center gap-4 px-5 py-16 text-center">
+      {isOffline ? <WifiOff aria-hidden size={28} className="text-muted-foreground" /> : null}
+      <p className="text-muted-foreground">{error.message}</p>
+      {saved && <Button href={`/trip?id=${saved.tripId}`}>Open the {shortDate(saved.shopOn)} list</Button>}
+      {onRetry && <Button look="outline" onClick={onRetry}>Try again</Button>}
+      {!isOffline && <Button look="outline" icon={ArrowLeft} onClick={() => go('/', { isReplacing: true })}>Home</Button>}
+    </div>
+  )
+}
+
+export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-muted-foreground">{children}</p>
