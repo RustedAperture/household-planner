@@ -456,6 +456,17 @@ describe('budget totals', () => {
     expect(categories[0]!.stores).toMatchObject([{ cents: 392_00 }])
   })
 
+  it('list what a note says apart from the rest of that store, only in the category it was written for', () => {
+    const home = testHousehold()
+    const otherId = randomUUID()
+    home.run(home.alex, 'addBudget', { categoryId: otherId, name: 'Other', cents: null, fromPeriod: '2026-12-1' })
+    const receiptId = home.addReceipt({ boughtOn: '2026-12-05', lines: [{ name: 'Rice', cents: 900 }, { name: 'Scarf', cents: 3000, categoryId: otherId }, { name: 'Gift card', cents: 2500, categoryId: otherId }, { name: 'Batteries', cents: 1800, categoryId: otherId }] })
+    home.run(home.alex, 'setBudgetNote', { receiptId, categoryId: otherId, note: 'Christmas' })
+    home.run(home.alex, 'updateReceiptLine', { lineId: read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines[3]!.id, budgetNote: 'Batteries' })
+    home.confirm(receiptId)
+    expect(budgetOf(home, '2026-12-1').map((c) => [c.name, c.spentCents, c.stores.map((s) => [s.note, s.cents])])).toEqual([['Groceries', 900, [['', 900]]], ['Other', 7300, [['Christmas', 5500], ['Batteries', 1800]]]])
+  })
+
   it('carry nothing from a first half that had no budget', () => {
     const home = testHousehold()
     home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-2', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })

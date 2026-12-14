@@ -78,6 +78,8 @@ function Review({ data }: { data: ReceiptData }) {
   const [isRemoving, setIsRemoving] = useState(false)
   const update = useChange('updateReceipt')
   const categorize = useChange('setReceiptCategory')
+  const setNote = useChange('setBudgetNote')
+  const [notes, setNotes] = useState<Record<string, string>>({})
   const confirm = useChange('confirmReceipt')
   const remove = useChange('removeReceipt')
   const isConfirmed = data.status === 'confirmed'
@@ -89,6 +91,18 @@ function Review({ data }: { data: ReceiptData }) {
   const set = (patch: Partial<Parameters<typeof update.run>[0]>) => void update.run({ receiptId: data.id, ...patch })
   const used = [...new Set(data.lines.map((l) => l.categoryId ?? data.categoryId))]
   const isMixed = used.length > 1
+  const notesIn = (categoryId: string) => [...new Set(data.lines.filter((l) => (l.categoryId ?? data.categoryId) === categoryId).map((l) => l.budgetNote))]
+  const savedNote = (categoryId: string) => (notesIn(categoryId).length === 1 ? notesIn(categoryId)[0]! : '')
+  const saveNotes = async () => {
+    for (const categoryId of used) {
+      const note = notes[categoryId]?.trim()
+      if (note === undefined) continue
+      if (note !== savedNote(categoryId) && !(await setNote.run({ receiptId: data.id, categoryId, note }))) return false
+      // Kept, it would replace a note that one item gets after this.
+      setNotes(({ [categoryId]: typed, ...rest }) => (typed === undefined || typed.trim() === note ? rest : { ...rest, [categoryId]: typed }))
+    }
+    return true
+  }
   const setCategory = async (categoryId: string) => {
     const done = await categorize.run({ receiptId: data.id, categoryId })
     if (done && isMixed) toast(`All items are ${data.categories.find((c) => c.id === categoryId)!.name} now`, { label: 'Undo', run: () => void undo(done.id) })
@@ -145,6 +159,11 @@ function Review({ data }: { data: ReceiptData }) {
                 <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
                 {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
               </Rows>
+              {used.map((categoryId, i) => (
+                <Field key={categoryId} label={isMixed ? `Note for ${data.categories.find((c) => c.id === categoryId)!.name}` : 'Note'} hint={i === used.length - 1 ? 'Shows under the store in your budget.' : undefined}>
+                  <Input maxLength={120} placeholder={notesIn(categoryId).length > 1 ? 'Mixed' : 'Such as Christmas'} value={notes[categoryId] ?? savedNote(categoryId)} onChange={(e) => setNotes({ ...notes, [categoryId]: e.target.value })} onBlur={() => void saveNotes()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+                </Field>
+              ))}
             </Section>
             <Button look="danger" onClick={() => setIsRemoving(true)}>Remove receipt</Button>
           </Column>
@@ -154,7 +173,7 @@ function Review({ data }: { data: ReceiptData }) {
         <div className="flex gap-2.5">
           <Button look="outline" href={`/receipt/edit?id=${data.id}`} className={isConfirmed ? 'flex-1' : ''}>Edit</Button>
           {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || data.differenceCents !== 0 || data.duplicates.length > 0} onClick={async () => {
-            if (await confirm.run({ receiptId: data.id, version: data.version })) back('/receipts')
+            if ((await saveNotes()) && (await confirm.run({ receiptId: data.id, version: data.version }))) back('/receipts')
           }}>Confirm</Button>}
         </div>
       </Footer>
@@ -177,6 +196,7 @@ function LineRows({ lines, receipt, isMixed, onOpen }: { lines: Line[]; receipt:
           l.kind === 'substitution' && l.item ? `instead of ${l.item.name.toLowerCase()}` : l.item?.quotedCents && l.item.quotedCents !== l.cents ? `Quoted ${formatMoney(l.item.quotedCents)}` : null,
           planned,
           l.splitPeriods > 1 && `Split over ${l.splitPeriods} pay periods`,
+          l.budgetNote,
         ].filter(Boolean).join(', ')
         return (
           <Row key={l.id} onClick={() => onOpen(l.id)} className="gap-2">
@@ -258,6 +278,7 @@ const KINDS: { value: LineKind; label: string }[] = [
 function LineSheet({ line, receipt, onClose }: { line: Line; receipt: ReceiptData; onClose: () => void }) {
   const update = useChange('updateReceiptLine')
   const [name, setName] = useState(line.name)
+  const [note, setNote] = useState<string>()
   const [isSplitting, setIsSplitting] = useState(false)
   const set = (patch: Partial<Parameters<typeof update.run>[0]>) => update.run({ lineId: line.id, ...patch })
   if (isSplitting) return <SplitSheet line={{ lineId: line.id, name: line.name, totalCents: line.totalCents, periods: line.splitPeriods }} firstPeriod={receipt.period.key} onClose={onClose} />
@@ -270,6 +291,7 @@ function LineSheet({ line, receipt, onClose }: { line: Line; receipt: ReceiptDat
         {receipt.tripId && <ChooseRow label="On your list" value={line.item?.id ?? ''} options={[{ value: '', label: 'Not on the list' }, ...receipt.items.map((i) => ({ value: i.id, label: i.store ? `${i.name}, ${i.store}` : i.name }))]} onChange={(tripItemId) => void set({ tripItemId: tripItemId || null })} />}
         {line.item && <ChooseRow label="Bought" value={line.kind === 'unplanned' ? 'planned' : line.kind} options={KINDS} onChange={(kind) => void set({ kind })} />}
       </Rows>
+      <Field label="Note" hint="Shows under the store in your budget."><Input value={note ?? line.budgetNote} maxLength={120} placeholder="Such as Christmas" onChange={(e) => setNote(e.target.value)} onBlur={() => note !== undefined && note.trim() !== line.budgetNote && void set({ budgetNote: note })} /></Field>
       <StepperRow label="Dinners it makes" value={line.covers} onChange={(covers) => set({ covers })} />
       {line.totalCents > 0 && <Button look="outline" onClick={() => setIsSplitting(true)}>{line.splitPeriods > 1 ? `Split over ${line.splitPeriods} pay periods` : 'Split over pay periods'}</Button>}
     </Sheet>

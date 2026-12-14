@@ -51,9 +51,11 @@ function toReview(db: Reader, householdId: string) {
 
 const sumOf = (shares: ReturnType<typeof spending>) => shares.reduce((sum, s) => sum + s.cents, 0)
 
+/** One row for each store, and for each thing a note says was bought there. */
 const byStore = (shares: ReturnType<typeof spending>) =>
-  [...Map.groupBy(shares, (s) => s.store)].map(([name, list]) => ({
-    name,
+  [...Map.groupBy(shares, (s) => JSON.stringify([s.store, s.note])).values()].map((list) => ({
+    name: list[0]!.store,
+    note: list[0]!.note,
     cents: sumOf(list),
     receiptIds: [...new Set(list.map((s) => s.receiptId))],
     splits: list.flatMap((s) => s.split ?? []),
@@ -440,7 +442,7 @@ export const queries = {
           const item = l.tripItemId ? byId.get(l.tripItemId) : undefined
           return {
             id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
-            cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: item ? coversOf(item, [l]) : (l.covers ?? Math.max(1, Math.round(l.count))), splitPeriods: l.splitPeriods, totalCents: l.cost.totalCents,
+            cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: item ? coversOf(item, [l]) : (l.covers ?? Math.max(1, Math.round(l.count))), splitPeriods: l.splitPeriods, budgetNote: l.budgetNote, totalCents: l.cost.totalCents,
             item: item ? { id: item.id, name: item.name, quotedCents: item.quotedCents, storeId: item.storeId, store: item.storeId ? stores.get(item.storeId)! : null, text: formatAmount(item) } : null,
           }
         }),

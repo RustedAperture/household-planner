@@ -139,8 +139,8 @@ function Category({ category: c, children }: { category: Pick<BudgetData['catego
         {c.stores.length > 0 && (
           <div className="mt-1">
             {c.stores.map((s) => (
-              <Link key={s.name} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
-                <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
+              <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
+                <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
                 <span className="money font-medium">{formatMoney(s.cents)}</span>
                 <ChevronRight aria-hidden size={16} className="text-muted-foreground" />
               </Link>

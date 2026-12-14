@@ -1,0 +1,1 @@
+ALTER TABLE `receipt_line` ADD `budget_note` text DEFAULT '' NOT NULL;

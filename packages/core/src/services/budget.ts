@@ -13,7 +13,7 @@ export const receiptsWhere = (db: Reader, householdId: string, status: 'draft' |
 /** Confirmed spending that counts in one pay period, including later shares of split costs. */
 export function spending(db: Reader, householdId: string, period: PeriodKey) {
   const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
-  const shares: { categoryId: string; store: string; receiptId: string; cents: number; split: { name: string; share: number; of: number } | null }[] = []
+  const shares: { categoryId: string; store: string; receiptId: string; cents: number; note: string; split: { name: string; share: number; of: number } | null }[] = []
   for (const row of receiptsWhere(db, householdId, 'confirmed')) {
     if (row.period > period) continue
     for (const line of costedLines(db, row)) {
@@ -24,6 +24,7 @@ export function spending(db: Reader, householdId: string, period: PeriodKey) {
           store: stores.get(row.storeId)!,
           receiptId: row.id,
           cents: share.cents,
+          note: line.budgetNote,
           split: line.splitPeriods > 1 ? { name: line.name, share: share.share, of: line.splitPeriods } : null,
         })
       }

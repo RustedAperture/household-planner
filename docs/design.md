@@ -115,6 +115,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - What a budget's first half of the month leaves, or goes over by, moves to the second half. Nothing moves to the next month. It is worked out from the receipts each time, never stored.
 - Each receipt stores its period and whether a person chose it. A date change that would move receipts returns the list and needs a second, explicit confirm of exactly those receipts.
 - A shop up to 4 days before a pay period starts can already be for that period. The trip shows that period's budget, and each receipt from those days asks which of the two it is for.
+- Each line can have a short budget note, such as "Christmas", which the budget shows under the store. Costs from one store with different notes are separate rows there. The receipt page sets it for all items in a category, or for one item.
 - A split stores only the number of periods. Shares are computed from the line's current cost.
 
 ## Tables

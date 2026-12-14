@@ -573,6 +573,8 @@ export const receiptLine = sqliteTable(
     covers: integer('covers'),
     /** Equal shares over this many pay periods, starting with the receipt's. */
     splitPeriods: integer('split_periods').notNull().default(1),
+    /** A few words shown under the store in the budget, such as "Christmas". */
+    budgetNote: text('budget_note').notNull().default(''),
     removedAt: time('removed_at'),
   },
   (t) => [

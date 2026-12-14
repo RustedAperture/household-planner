@@ -228,6 +228,16 @@ export const receiptMutations = {
     },
   }),
 
+  /** What all of the receipt's costs in one category were for. It does not change what someone is about to confirm. */
+  setBudgetNote: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, categoryId: id, note: z.string().trim().max(120) }),
+    run(change, { receiptId, categoryId, note }) {
+      const row = draft(change, receiptId)
+      for (const line of linesOf(change.db, change.householdId, receiptId)) if ((line.categoryId ?? row.categoryId) === categoryId) change.update('receiptLine', line.id, { budgetNote: note })
+    },
+  }),
+
   /** Details of one line that do not change what the receipt adds up to. */
   updateReceiptLine: mutation({
     area: 'receipts',
@@ -239,6 +249,7 @@ export const receiptMutations = {
       kind: z.enum(['planned', 'substitution', 'stock-up', 'unplanned']).optional(),
       covers: z.int().min(0).max(99).nullable().optional(),
       splitPeriods: z.int().min(1).max(24).optional(),
+      budgetNote: z.string().trim().max(120).optional(),
     }),
     run(change, { lineId, ...patch }) {
       const line = change.need('receiptLine', lineId)
