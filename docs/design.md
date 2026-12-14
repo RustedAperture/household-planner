@@ -102,7 +102,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 ## Dinners
 
 - A dinner's ingredients and steps are one JSON document with stable ids. Step text holds tokens such as `{i:ID}` where an amount goes, so only linked amounts scale.
-- A one-day change is a patch by ingredient and step id on the planned dinner. An all-dates change edits the dinner; patched details keep their one-day value.
+- A one-day change is a patch by ingredient and step id on the planned dinner. An all-dates change edits the dinner. Saved from a day with a patch, it takes that patch along. The patches of other days stay.
 - A sauce is a dinner of type `Sauce`. It goes with a dinner for good or for one day, and a batch of it is counted in the pantry. See [sauces.md](sauces.md).
 - Breakfasts and snacks are a rotation, never planned by day. Each can have kinds with their own foods. See [food.md](food.md).
 - Cooking copies the final version onto the planned dinner, with the sauces it used. The first edit of a dinner keeps the original.

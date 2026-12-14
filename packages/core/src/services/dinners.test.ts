@@ -32,13 +32,29 @@ describe('editing a dinner', () => {
     expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 250])
   })
 
-  it('can make one day’s version the one for every day', () => {
+  it.each(['planned', 'cooked'])('can make the version of a %s day the one for every day', (state) => {
     const { home, first, second } = plannedTwice()
     edit(home, first, 'day', 300)
+    if (state === 'cooked') {
+      home.setNow(NOON + 12 * DAY)
+      home.run(home.alex, 'markCooked', { plannedId: first })
+    }
     edit(home, first, 'all', 300)
     expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 300])
-    edit(home, second, 'all', 250)
-    expect([riceOn(home, first), riceOn(home, second)]).toEqual([250, 250])
+  })
+
+  it('keeps what was changed for one day when the dinner loses that ingredient', () => {
+    const { home, dinnerId, first, second } = plannedTwice()
+    edit(home, second, 'day', 375)
+    for (const chickpeas of [1, 2]) {
+      const { ingredients, rev } = dinnerOn(home, first)
+      const recipe = { ingredients: ingredients.filter((i) => i.food !== 'Rice').map(({ id, food, unit }) => ({ id, food, amount: chickpeas, unit })), steps: [] }
+      home.run(home.alex, 'editRecipe', { dinnerId, plannedId: first, scope: 'all', servings: 2, recipe, seenRev: rev })
+    }
+    expect([first, second].map((day) => dinnerOn(home, day).ingredients.map((i) => i.food))).toEqual([['Chickpeas'], ['Chickpeas', 'Rice']])
+    expect(riceOn(home, second)).toBe(375)
+    edit(home, second, 'all', 375)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([375, 375])
   })
 
   it('keeps the first recipe as the original', () => {

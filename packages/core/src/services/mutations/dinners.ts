@@ -4,10 +4,10 @@ import { and, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   changeForDay,
-  dropEdited,
   editRecipe,
   foodKey,
   isDayChangeEmpty,
+  keepForDay,
   linkStep,
   normalUnit,
   recipeForDay,
@@ -303,7 +303,7 @@ export const dinnerMutations = {
       dinnerId: id,
       /** The day it was opened from, if any. */
       plannedId: id.nullish(),
-      /** "day" changes only that day. "all" changes the dinner, and what was changed for this one day goes with it. Other days keep their own changes. */
+      /** "day" changes only that day. "all" changes the dinner, and what had been changed for this day alone goes with it. Other days keep their own changes. */
       scope: z.enum(['all', 'day']),
       /** The number of servings the typed amounts are for. */
       servings,
@@ -328,22 +328,23 @@ export const dinnerMutations = {
       const edited = toRecipe(input.recipe)
       const dayChange = (planned?.dayChange ?? null) as DayChange | null
       const current = planned ? recipeForDay(dinner.recipe, dayChange) : dinner.recipe
-      // A cooked day shows the version that was cooked. Only what the person changed on it goes into the recipe.
-      const opened = planned?.cooked ?? { recipe: input.scope === 'all' ? dinner.recipe : current, servings: dinner.servings }
+      // A cooked day shows the recipe as it was then. Saving it must not put back what was changed on the dinner since.
+      const opened = planned?.cooked ?? { recipe: current, servings: dinner.servings }
       const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
+      const result = editRecipe(current, shown, edited, input.servings, dinner.servings)
 
       if (input.scope === 'day') {
-        const result = editRecipe(current, shown, edited, input.servings, dinner.servings)
         const next = changeForDay(dinner.recipe, result)
         change.update('plannedDinner', planned!.id, { dayChange: isDayChangeEmpty(next) ? null : next })
       } else {
         change.update('dinner', dinner.id, {
-          recipe: editRecipe(dinner.recipe, shown, edited, input.servings, dinner.servings),
+          recipe: result,
           ...(!dinner.original && { original: { recipe: dinner.recipe, servings: dinner.servings } }),
         })
-        if (planned && dayChange) {
-          const next = planned.cooked ? dropEdited(dayChange, changeForDay(shown, edited)) : {}
-          change.update('plannedDinner', planned.id, { dayChange: isDayChangeEmpty(next) ? null : next })
+        if (planned) change.update('plannedDinner', planned.id, { dayChange: null })
+        for (const day of upcoming(change, dinner.id)) {
+          if (day.id === planned?.id || !day.dayChange) continue
+          change.update('plannedDinner', day.id, { dayChange: keepForDay(day.dayChange as DayChange, dinner.recipe, result) })
         }
       }
     },

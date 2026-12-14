@@ -245,11 +245,11 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
     // Only what this person changed, or it would put back what the other one changed since.
     const opened: Record<string, unknown> = { ...dinner, makes: data.batch?.makes ?? 1 }
     const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
-    if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Save the rest for all dates.')
+    if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Change the rest from the Food page.')
     if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
     const recipe = toRecipe(rows, steps)
     // What one day's version shows is saved for every date, also when nobody typed anything.
-    const isDayForAll = scope === 'all' && planned?.isChangedForDay && !planned.isCooked
+    const isDayForAll = scope === 'all' && planned?.isChangedForDay
     if (!isEasy && (isDayForAll || JSON.stringify(recipe) !== openedRecipe)) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe, seenRev: data.rev, isOverwriting }, {
         onRefused(refusal) {

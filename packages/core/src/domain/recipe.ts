@@ -113,7 +113,8 @@ export function changeForDay(dinner: Recipe, edited: Recipe): DayChange {
 }
 
 function applyChanges<T extends { id: string }>(items: T[], changes: Record<string, Partial<Omit<T, 'id'>> | null> = {}, added: T[] = []): T[] {
-  return [...items.filter((i) => changes[i.id] !== null).map((i) => ({ ...i, ...changes[i.id] })), ...added]
+  // The same one is in both when it was kept for this day and later put back in the dinner.
+  return [...items.filter((i) => changes[i.id] !== null && !added.some((a) => a.id === i.id)).map((i) => ({ ...i, ...changes[i.id] })), ...added]
 }
 
 export function recipeForDay(dinner: Recipe, change: DayChange | null | undefined): Recipe {
@@ -148,24 +149,12 @@ export function editRecipe(stored: Recipe, shown: Recipe, edited: Recipe, shownS
   })
 }
 
-/** Forgets one-day details that were just changed for every date, so the new value shows on that day too. */
-export function dropEdited(day: DayChange, change: DayChange): DayChange {
-  const drop = <T extends object>(from: Record<string, T | null> = {}, edits: Record<string, object | null> = {}) =>
-    Object.fromEntries(
-      Object.entries(from).flatMap(([id, detail]): [string, T | null][] => {
-        const edit = edits[id]
-        if (edit === undefined) return [[id, detail]]
-        if (edit === null || detail === null) return []
-        const left = Object.entries(detail).filter(([field]) => !(field in edit))
-        return left.length > 0 ? [[id, Object.fromEntries(left) as T]] : []
-      }),
-    )
-  const ingredients = drop(day.ingredients, change.ingredients)
-  const steps = drop(day.steps, change.steps)
-  return {
-    ...(Object.keys(ingredients).length > 0 && { ingredients }),
-    ...(day.addedIngredients && { addedIngredients: day.addedIngredients }),
-    ...(Object.keys(steps).length > 0 && { steps }),
-    ...(day.addedSteps && { addedSteps: day.addedSteps }),
-  }
+/** What was changed for one day stays on that day, also when the dinner itself loses that ingredient or step. */
+export function keepForDay(day: DayChange, before: Recipe, after: Recipe): DayChange {
+  const shown = recipeForDay(before, day)
+  const keep = <T extends { id: string }>(items: T[], left: T[], changes: Record<string, object | null> = {}, added: T[] = []) =>
+    [...added, ...items.filter((i) => changes[i.id] && ![...left, ...added].some((other) => other.id === i.id))]
+  const addedIngredients = keep(shown.ingredients, after.ingredients, day.ingredients, day.addedIngredients)
+  const addedSteps = keep(shown.steps, after.steps, day.steps, day.addedSteps)
+  return { ...day, ...(addedIngredients.length > 0 && { addedIngredients }), ...(addedSteps.length > 0 && { addedSteps }) }
 }
