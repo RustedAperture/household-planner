@@ -43,8 +43,8 @@ export function Button({ look, size, icon: Icon, href, className, children, ...p
 }
 
 export function IconButton({ icon: Icon, label, href, className, ...props }: { icon: LucideIcon; label: string; href?: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  const classes = cn('flex size-11 shrink-0 items-center justify-center rounded-[10px] text-foreground', className)
-  return href ? (
+  const classes = cn('flex size-11 shrink-0 items-center justify-center rounded-[10px] text-foreground disabled:opacity-40', className)
+  return href && !props.disabled ? (
     <Link href={href} aria-label={label} className={classes}><Icon aria-hidden size={22} /></Link>
   ) : (
     <button type="button" aria-label={label} className={classes} {...props}><Icon aria-hidden size={22} /></button>
@@ -145,9 +145,9 @@ export function SearchField({ label, value, onChange }: { label: string; value: 
 
 /**
  * Shows each tap at once. When `onChange` returns a promise, taps made while it saves wait, and only the last one is sent,
- * so tapping quickly never counts from an old number.
+ * so tapping quickly never counts from an old number. `onSaving` says when that starts and when the last one is saved.
  */
-export function Stepper({ label, value: saved, onChange, min = 0, max = 99, isSmall }: { label: string; value: number; onChange: (value: number) => unknown; min?: number; max?: number; isSmall?: boolean }) {
+export function Stepper({ label, value: saved, onChange, onSaving, min = 0, max = 99, isSmall }: { label: string; value: number; onChange: (value: number) => unknown; onSaving?: (isSaving: boolean) => void; min?: number; max?: number; isSmall?: boolean }) {
   const size = isSmall ? 'smallIcon' : 'icon'
   const [mine, setMine] = useState<number | null>(null)
   const value = mine ?? saved
@@ -160,12 +160,14 @@ export function Stepper({ label, value: saved, onChange, min = 0, max = 99, isSm
     setMine(count)
     if (isSaving.current) return
     isSaving.current = true
+    onSaving?.(true)
     while (next.current !== null) {
       const sending = next.current
       next.current = null
       await save.current(sending)
     }
     isSaving.current = false
+    onSaving?.(false)
     setMine(null)
   }
   return (

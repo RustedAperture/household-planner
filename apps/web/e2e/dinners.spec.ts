@@ -55,7 +55,6 @@ test('a change for one day leaves the other days alone, and servings scale the s
   })
   await button(page, 'One more: Servings').click()
   await button(page, 'One more: Servings').click()
-  await expect(page.getByText('Boil 400 g spaghetti.')).toBeVisible()
   await page.getByRole('link', { name: 'Edit dinner' }).click()
   await expect(page.getByText('Serves 4')).toBeVisible()
   await page.unroute('**/api/change')

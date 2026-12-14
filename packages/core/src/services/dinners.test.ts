@@ -101,15 +101,15 @@ describe('editing a dinner', () => {
     expect(riceOn(home, second)).toBe(saved)
   })
 
-  it('leaves a step alone that only uses part of an ingredient, also when its amount matches for this day', () => {
+  it('links an untouched step only to what was changed, so part of an ingredient stays as it was written', () => {
     const home = testHousehold()
-    const { dinnerId } = home.run(home.alex, 'addDinner', { dinnerId: randomUUID(), name: 'Pasta', type: 'Carb', servings: 4, recipe: { ingredients: [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }, { food: 'Rice', amount: 200, unit: 'g' }], steps: [{ text: 'Heat 1 tbsp olive oil.' }] } }).value
+    const { dinnerId } = home.run(home.alex, 'addDinner', { dinnerId: randomUUID(), name: 'Risotto', type: 'Carb', servings: 4, recipe: { ingredients: [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }, { food: 'Rice' }], steps: [{ text: 'Heat 1 tbsp olive oil.' }, { text: 'Add 150 g rice.' }] } }).value
     const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId }).value
     home.run(home.alex, 'setDayServings', { plannedId, servings: 2 })
     const { ingredients, steps, rev } = dinnerOn(home, plannedId)
-    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, unit, amount: food === 'Rice' ? 150 : amount })), steps: steps.map(({ id, text }) => ({ id, text })) }
+    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, ...(food === 'Rice' ? { unit: 'g', amount: 150 } : { unit, amount }) })), steps: steps.map(({ id, text }) => ({ id, text })) }
     home.run(home.alex, 'editRecipe', { dinnerId, plannedId, scope: 'all', servings: 2, recipe, seenRev: rev })
-    expect(home.db.select().from(schema.dinner).get()!.recipe.steps[0]!.text).toBe('Heat 1 tbsp olive oil.')
+    expect(read(home.db, home.alex, 'dinner', { dinnerId }, home.now).steps.map((s) => s.shown)).toEqual(['Heat 1 tbsp olive oil.', 'Add 300 g rice.'])
   })
 
   it('is refused when someone else changed it after it was opened', () => {

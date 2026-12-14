@@ -45,16 +45,6 @@ export async function call(path: string, init: RequestInit = {}): Promise<any> {
 
 export const post = (path: string, body: unknown) => call(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-const sending = new Set<Promise<unknown>>()
-
-function sendChange(body: { id: string; name: string; input: unknown }): Promise<MutationResult> {
-  const answer = post('/api/change', body)
-  const isDone = () => void sending.delete(answer)
-  sending.add(answer)
-  answer.then(isDone, isDone)
-  return answer
-}
-
 export async function fetchRead<N extends QueryName>(name: N, input: Record<string, string | number | undefined> = {}): Promise<QueryResult<N>> {
   const search = new URLSearchParams(Object.entries(input).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))
   return call(`/api/read/${name}?${search}`)
@@ -63,8 +53,7 @@ export async function fetchRead<N extends QueryName>(name: N, input: Record<stri
 export function useRead<N extends QueryName>(name: N, input: Record<string, string | number | undefined> = {}, options: { isOn?: boolean; isAskedAgain?: boolean } = {}) {
   return useQuery<QueryResult<N>>({
     queryKey: [name, input],
-    // A question can overtake a change on a slow connection, and then the answer is already old.
-    queryFn: () => Promise.allSettled(sending).then(() => fetchRead(name, input)),
+    queryFn: () => fetchRead(name, input),
     enabled: options.isOn ?? true,
     refetchOnMount: options.isAskedAgain ? 'always' : true,
     retry: (count, error) => !(error instanceof ApiError) && count < 1,
@@ -106,7 +95,7 @@ export function useChange<N extends MutationName>(name: N) {
     const { id } = attempt.current
     setIsBusy(true)
     try {
-      const result: MutationResult = await sendChange({ id, name, input })
+      const result: MutationResult = await post('/api/change', { id, name, input })
       attempt.current = null
       if (result.ok) {
         await queryClient.invalidateQueries()
@@ -128,7 +117,7 @@ export function useChange<N extends MutationName>(name: N) {
 
 export async function undo(mutationId: string) {
   try {
-    const result: MutationResult = await sendChange({ id: crypto.randomUUID(), name: 'undo', input: { mutationId } })
+    const result: MutationResult = await post('/api/change', { id: crypto.randomUUID(), name: 'undo', input: { mutationId } })
     if (!result.ok) toast(result.message)
     else if ((result.value as { changedBy: string | null }).changedBy) toast(`Kept what ${(result.value as { changedBy: string }).changedBy} changed since`)
     await queryClient.invalidateQueries()

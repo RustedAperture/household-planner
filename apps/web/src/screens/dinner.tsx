@@ -32,6 +32,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
     if (isCooking) stepsAt.current?.scrollIntoView({ block: 'start' })
   }, [isCooking])
   const [servings, setServings] = useState(data.servings)
+  const [isSavingServings, setIsSavingServings] = useState(false)
   const [open, setOpen] = useState<'history' | 'original' | 'plan' | 'remove' | 'sauces' | 'batch' | null>(null)
   // Kept until the batch is saved, so tapping again after a lost answer counts it once.
   const [batchId, setBatchId] = useState(() => crypto.randomUUID())
@@ -57,7 +58,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
   const servingsPicker = (className: string) => !isEasy && !isSauce && (
     <div className={cn('items-center gap-3', className)}>
       <span className="flex-1 font-semibold">Servings</span>
-      {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} />}
+      {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} onSaving={setIsSavingServings} />}
     </div>
   )
 
@@ -66,7 +67,8 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
       <Top title={planned ? longDate(planned.day) : isSauce ? 'Sauce' : 'Dinner'} parent={planned ? `/?day=${planned.day}` : isSauce ? '/dinners?show=sauces' : '/dinners'} right={
         <span className="-mr-2.5 flex">
           {planned && !planned.isCooked && <IconButton icon={ArrowLeftRight} label="Change dinner" href={`/pick?day=${planned.day}`} />}
-          <IconButton icon={Pencil} label={isSauce ? 'Edit sauce' : 'Edit dinner'} href={editHref} />
+          {/* The form is for the servings it opens with, so typed amounts would be wrong for the ones being saved. */}
+          <IconButton icon={Pencil} label={isSauce ? 'Edit sauce' : 'Edit dinner'} href={editHref} disabled={isSavingServings} />
         </span>
       } />
       <div className={cn(PAGE, 'flex items-center gap-3.5 px-5 pt-1 pb-4')}>
