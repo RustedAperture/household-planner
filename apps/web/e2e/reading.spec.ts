@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { addDays, dayIn } from '@planner/core/domain'
 import sharp from 'sharp'
-import { expect, test, waitUntilSaved, type App } from './app'
+import { expect, test, waitUntilSaved, type App, type FakeReader } from './app'
 
 const boughtOn = addDays(dayIn('America/Toronto', Date.now()), -1)
 /** What the stand-in reader says about a made-up receipt. */
@@ -190,6 +190,126 @@ test('without a reader the app offers no photos to read', async ({ app, browser 
   await expect(page.getByRole('link', { name: 'Type in a receipt' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await expect(button(page, 'Add receipt photos')).toHaveCount(0)
+})
+
+/** Adds one photo on the Receipts page that reads as the given rows. */
+async function readOne(page: Page, reader: FakeReader, text: string) {
+  reader.answers.push(text)
+  await page.goto('/receipts')
+  await choose(page, await photos(1))
+}
+
+test('a receipt that does not add up says by how much and is fixed with its photo in view', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  const { page } = await app.phone(browser, 'alex')
+  await readOne(page, reader, printed('MAPLE FOODS', 'JAM 4.00', 'TOTAL 7.09'))
+  const row = page.getByRole('link', { name: /Maple Foods/ })
+  await expect(row).toContainText('$3.09 still to add')
+  await row.click()
+  await expect(button(page, 'Confirm')).toBeDisabled()
+  await page.getByRole('link', { name: 'Fix' }).click()
+
+  const picture = page.getByAltText('The receipt')
+  await expect(picture).toBeInViewport()
+  await button(page, 'Add an item').click()
+  await page.getByRole('textbox', { name: 'Item', exact: true }).last().fill('Bread')
+  await page.getByRole('textbox', { name: 'Price' }).last().fill('3.09')
+  await expect(page.getByText('Adds up')).toBeVisible()
+  await expect(picture).toBeInViewport()
+  const { height } = (await page.locator('[data-photo]').boundingBox())!
+  expect(height).toBeLessThanOrEqual(page.viewportSize()!.height / 3)
+  await button(page, 'Save').click()
+  await button(page, 'Confirm').click()
+  await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
+})
+
+test('a store that is not known is filled in once and known the next time', async ({ readingApp: app, reader, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  const text = printed('CRNR MKT', 'JAM 4.00', 'TOTAL 4.00')
+  const storeNames = () => app.read('settings').stores.map((s) => s.name)
+  await readOne(page, reader, text)
+  const row = page.getByRole('link', { name: /CRNR MKT/ })
+  await expect(row).toContainText('Needs its store')
+  await row.click()
+  const store = page.getByLabel('Store')
+  await expect(store).toHaveValue('CRNR MKT')
+  await expect(store).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('textbox', { name: 'Item', exact: true })).toHaveValue('JAM')
+  await expect(page.getByText('Names are filled in after you save.')).toBeVisible()
+  expect(storeNames()).not.toContain('CRNR MKT')
+  await store.fill('Corner Market')
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: /Corner Market/ })).toBeVisible()
+  expect(storeNames()).not.toContain('CRNR MKT')
+
+  await readOne(page, reader, text)
+  await expect(page.getByRole('link', { name: /Corner Market/ })).toHaveCount(2)
+})
+
+test('a date and a total that could not be read are empty and marked', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  const { page } = await app.phone(browser, 'alex')
+  await readOne(page, reader, 'MAPLE FOODS\nJAM 4.00')
+  const row = page.getByRole('link', { name: /Maple Foods/ })
+  await expect(row).toContainText('Needs its date and total')
+  await row.click()
+  await expect(page.getByLabel('Store')).toHaveValue('Maple Foods')
+  await expect(page.getByLabel('Store')).not.toHaveAttribute('aria-invalid', 'true')
+  const [date, total] = [page.getByLabel('Date', { exact: true }), page.getByLabel('Total')]
+  for (const field of [date, total]) {
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+  }
+  await total.fill('4.00')
+  await expect(button(page, 'Save')).toBeDisabled()
+  await date.fill(boughtOn)
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: /Maple Foods/ })).toBeVisible()
+  expect(app.read('receipts').drafts).toMatchObject([{ boughtOn, totalCents: 400 }])
+})
+
+test('unnamed items are named in one go and remembered', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  const { page } = await app.phone(browser, 'alex')
+  const text = printed('MAPLE FOODS', 'ZZ BLORP 4.00', 'QQ WIBB 3.00', 'XX NURP 2.00', 'TOTAL 9.00')
+  await readOne(page, reader, text)
+  await page.getByRole('link', { name: /Maple Foods/ }).click()
+  const group = page.getByRole('region', { name: 'Name these' })
+  await expect(group.getByRole('combobox')).toHaveCount(3)
+  await expect(group).toContainText('$4.00')
+  await group.getByLabel('ZZ BLORP').fill('Plum jam')
+  await group.getByLabel('QQ WIBB').fill('Rye bread')
+  await button(page, 'Save names').click()
+  await expect(group.getByRole('combobox')).toHaveCount(1)
+
+  await button(page, 'Confirm').click()
+  const row = page.getByRole('link', { name: /Maple Foods/ })
+  await expect(row).toContainText('1 to name')
+  await row.click()
+  await group.getByLabel('XX NURP').fill('Oat milk')
+  await page.keyboard.press('Enter')
+  await expect(group).toHaveCount(0)
+  await page.goto('/receipts')
+  await expect(row).not.toContainText('to name')
+
+  await readOne(page, reader, text)
+  await expect.poll(() => app.read('receipts').drafts.length).toBe(1)
+  const { lines } = app.read('receipt', { receiptId: app.read('receipts').drafts[0]!.id })
+  expect(lines.map((l) => l.name)).toEqual(['Plum jam', 'Rye bread', 'Oat milk'])
+})
+
+test('a tax that looks like an item has to be looked at', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  const { page } = await app.phone(browser, 'alex')
+  await readOne(page, reader, printed('MAPLE FOODS', 'LAMP 10.00', 'TX H 1.30', 'SUBTOTAL 10.00', 'TOTAL 11.30'))
+  const row = page.getByRole('link', { name: /Maple Foods/ })
+  await expect(row).toContainText('Check the tax and items')
+  await row.click()
+  await expect(page.getByRole('link', { name: 'Fix' })).toBeVisible()
+  await expect(button(page, 'Confirm')).toBeDisabled()
+  await button(page, 'It’s right').click()
+  await button(page, 'Confirm').click()
+  await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
 })
 
 const photosWaiting = (page: Page) =>

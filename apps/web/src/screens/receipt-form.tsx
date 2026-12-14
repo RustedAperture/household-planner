@@ -7,13 +7,16 @@ import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, useRoute } from '@/client/router'
 import { Body, Column, Columns, Footer, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, CheckBox, cn, Field, IconButton, Input, Section } from '@/components/ui'
+import { Button, CheckBox, cn, Field, IconButton, Input, Section, Sheet } from '@/components/ui'
 import { openReceipt, type ReceiptData } from './receipts'
 import { DatePick } from './trips'
 
+/** An item as it was when the form opened, from the receipt or from its photo. */
+type KnownLine = Pick<ReceiptData['lines'][number], 'id' | 'rawText' | 'name' | 'isNameUnsure' | 'count' | 'amount' | 'unit' | 'weightGrams' | 'unitPriceCents' | 'cents' | 'isTaxed'>
+
 interface LineRow {
   key: string
-  before?: ReceiptData['lines'][number]
+  before?: KnownLine
   name: string
   price: string
   count: string
@@ -22,6 +25,7 @@ interface LineRow {
 }
 
 const emptyLine = (): LineRow => ({ key: crypto.randomUUID(), name: '', price: '', count: '1', size: '', isTaxed: false })
+const rowOf = (l: KnownLine): LineRow => ({ key: l.id, before: l, name: l.name, price: asText(l.cents), count: String(l.count), size: formatAmount(l), isTaxed: l.isTaxed })
 const asText = (cents: number) => formatMoney(cents).replace('$', '')
 const isFilled = (l: LineRow) => l.name.trim() !== '' || l.price.trim() !== ''
 
@@ -47,13 +51,17 @@ export function EditReceipt() {
 
 function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData; /** What a photo became when it could not be made into a receipt. */ reading?: QueryResult<'reading'>; today: string; stores: string[] }) {
   const [receiptId] = useState(() => before?.id ?? reading?.id ?? crypto.randomUUID())
-  const [store, setStore] = useState(before?.store ?? '')
-  const [boughtOn, setBoughtOn] = useState(before?.boughtOn ?? today)
-  const [total, setTotal] = useState(before ? asText(before.totalCents) : '')
-  const [tax, setTax] = useState(before?.taxCents ? asText(before.taxCents) : '')
-  const [discount, setDiscount] = useState(before?.discountCents ? asText(before.discountCents) : '')
+  const printed = reading?.printed
+  const start = before ?? printed
+  const [store, setStore] = useState(before?.store ?? reading?.store ?? '')
+  // A date that could not be read stays empty, because today would look right and be wrong.
+  const [boughtOn, setBoughtOn] = useState(before?.boughtOn ?? (printed ? (printed.boughtOn ?? '') : today))
+  const [total, setTotal] = useState(start && start.totalCents !== null ? asText(start.totalCents) : '')
+  const [tax, setTax] = useState(start?.taxCents ? asText(start.taxCents) : '')
+  const [discount, setDiscount] = useState(start?.discountCents ? asText(start.discountCents) : '')
   const [photoId, setPhotoId] = useState(before?.photoId ?? reading?.photoId ?? null)
-  const [lines, setLines] = useState<LineRow[]>(() => before?.lines.map((l) => ({ key: l.id, before: l, name: l.name, price: asText(l.cents), count: String(l.count), size: formatAmount(l), isTaxed: l.isTaxed })) ?? [emptyLine()])
+  const [lines, setLines] = useState<LineRow[]>(() => before?.lines.map(rowOf) ?? printed?.lines.map((l) => rowOf({ ...l, name: l.rawText, isNameUnsure: false })) ?? [emptyLine()])
+  const isMissing = (what: 'store' | 'date' | 'total') => reading?.missing.includes(what) ?? false
   const save = useChange('saveReceipt')
   const settings = useRead('settings')
   const edit = (key: string, patch: Partial<LineRow>) => setLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
@@ -67,7 +75,7 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      if (!isReadable) return
+      if (!isReadable || !boughtOn) return
       const done = await save.run({
         receiptId,
         ...(before && { version: before.version }),
@@ -96,21 +104,23 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
       else openReceipt(receiptId)
     }}>
       <Body>
+        {photoId && (before?.isRead || reading) && <PhotoInView id={photoId} />}
         <Columns className="wide:grid-cols-[9fr_11fr]">
           <Column>
             <div className="flex gap-2.5">
-              <div className="min-w-0 flex-1"><Field label="Store"><Input required maxLength={120} list="stores" autoComplete="off" value={store} onChange={(e) => setStore(e.target.value)} /></Field></div>
+              <div className="min-w-0 flex-1"><Field label="Store"><Input required maxLength={120} list="stores" autoComplete="off" value={store} isMissing={isMissing('store') && store === reading?.store} onChange={(e) => setStore(e.target.value)} /></Field></div>
               <datalist id="stores">{[...new Set([...(settings.data?.stores.map((s) => s.name) ?? []), ...stores])].map((s) => <option key={s} value={s} />)}</datalist>
-              <div className="flex flex-col gap-1.5"><span className="text-[15px] font-medium">Date</span><DatePick label="Date" className="h-12 w-34" value={boughtOn} onChange={setBoughtOn} /></div>
+              <div className="flex flex-col gap-1.5"><span className="text-[15px] font-medium">Date</span><DatePick label="Date" className="h-12 w-34" value={boughtOn} isMissing={!boughtOn} onChange={setBoughtOn} /></div>
             </div>
             <div className="grid grid-cols-3 gap-2.5">
               {([['Total', total, setTotal, true], ['Tax', tax, setTax, false], ['Discount', discount, setDiscount, false]] as const).map(([label, value, setValue, isNeeded]) => (
-                <Field key={label} label={label}><Input inputMode="decimal" required={isNeeded} placeholder="0.00" value={value} isMissing={value.trim() !== '' && (parseMoney(value) ?? -1) < 0} onChange={(e) => setValue(e.target.value)} className="money" /></Field>
+                <Field key={label} label={label}><Input inputMode="decimal" required={isNeeded} placeholder="0.00" value={value} isMissing={value.trim() === '' ? isNeeded && isMissing('total') : (parseMoney(value) ?? -1) < 0} onChange={(e) => setValue(e.target.value)} className="money" /></Field>
               ))}
             </div>
           </Column>
           <Column>
             <Section title="Items">
+              {printed && <p className="text-[15px] text-muted-foreground">Names are filled in after you save.</p>}
               <div className="flex flex-col gap-4">
                 {lines.map((l, i) => (
                   <div key={l.key} role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
@@ -135,10 +145,23 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
       </Body>
       <Footer>
         <p aria-live="polite" className={cn('text-center text-[15px]', difference ? 'font-medium text-warning-foreground' : 'text-muted-foreground')}>
-          {difference === null ? 'Fill in the store, total and prices.' : difference === 0 ? 'Adds up' : `${formatMoney(Math.abs(difference))} ${difference > 0 ? 'still to add' : 'too much'}`}
+          {difference === null ? 'Fill in the store, total and prices.' : !boughtOn ? 'Choose the date.' : difference === 0 ? 'Adds up' : `${formatMoney(Math.abs(difference))} ${difference > 0 ? 'still to add' : 'too much'}`}
         </p>
-        <Button type="submit" disabled={save.isBusy || !isReadable}>Save</Button>
+        <Button type="submit" disabled={save.isBusy || !isReadable || !boughtOn}>Save</Button>
       </Footer>
     </form>
+  )
+}
+
+/** The photo stays at the top while the items are put right below it. It is never more than a third of what can be seen. */
+function PhotoInView({ id }: { id: string }) {
+  const [isOpen, setIsOpen] = useState(false)
+  return (
+    <>
+      <div data-photo className="sticky top-2 z-10 mx-auto max-h-[calc(var(--visible)/3)] w-full max-w-md shrink-0 overflow-y-auto overscroll-y-contain rounded-[10px] border bg-photo">
+        <button type="button" aria-label="Open the receipt photo" onClick={() => setIsOpen(true)} className="block w-full"><img src={`/api/photos/${id}`} alt="The receipt" className="w-full" /></button>
+      </div>
+      {isOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsOpen(false)}><img src={`/api/photos/${id}`} alt="The receipt" className="w-full rounded-[10px]" /></Sheet>}
+    </>
   )
 }

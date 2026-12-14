@@ -5,7 +5,11 @@ import { expect, test, type App } from './app'
 
 const SHOTS = process.env.SHOTS
 
-function screensOf(app: App): Record<string, string> {
+async function screensOf(app: App): Promise<Record<string, string>> {
+  await app.addReading(null)
+  await app.addReading('')
+  const halfRead = await app.addReading('CRNR MKT\nJAM 4.00')
+  const read = await app.addReading('GREEN GROCER\nZZ BLORP 4.00\nTX H 1.30\nSUBTOTAL 4.00\nTOTAL 5.30\n2026/12/11')
   const home = app.read('home')
   const on = (index: number) => home.days[index]!.planned!
   const trip = app.read('trips').open[0]!
@@ -35,6 +39,9 @@ function screensOf(app: App): Record<string, string> {
     review: `/receipt?id=${drafts.find((d) => d.store === 'Green Grocer')!.id}`,
     confirmed: `/receipt?id=${confirmed.find((d) => d.store === 'Corner Market')!.id}`,
     'edit-receipt': `/receipt/edit?id=${drafts[0]!.id}`,
+    'half-read': `/receipt/edit?reading=${halfRead}`,
+    read: `/receipt?id=${read}`,
+    'fix-read': `/receipt/edit?id=${read}`,
     'new-receipt': '/receipt/edit',
     summary: `/summary?trip=${app.read('receipts').summaries[0]!.tripId}`,
     budget: '/budget',
@@ -86,7 +93,7 @@ for (const mode of ['Light', 'Dark'] as const) {
     const problems: string[] = []
     page.on('pageerror', (e) => problems.push(`${page.url()}: ${e.message}`))
     page.on('console', (m) => m.type() === 'error' && problems.push(`${page.url()}: ${m.text()}`))
-    for (const [name, path] of Object.entries(screensOf(demo))) {
+    for (const [name, path] of Object.entries(await screensOf(demo))) {
       await open(page, path)
       await shoot(page, `${name}-${mode}`)
       const { wide, tall } = await tooBig(page)
@@ -111,7 +118,7 @@ for (const [size, [width, height, right]] of Object.entries(SIZES)) {
     await page.setViewportSize({ width, height })
     await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { right } })
     const problems: string[] = []
-    for (const [name, path] of Object.entries(screensOf(demo))) {
+    for (const [name, path] of Object.entries(await screensOf(demo))) {
       await open(page, path)
       await shoot(page, `${name}-${width}`)
       const { wide, tall } = await tooBig(page)
@@ -124,7 +131,7 @@ for (const [size, [width, height, right]] of Object.entries(SIZES)) {
 test('every theme keeps text readable in light and dark mode', async ({ demo, browser }) => {
   test.setTimeout(240_000)
   const { page } = await demo.phone(browser, 'alex')
-  const screens = screensOf(demo)
+  const screens = await screensOf(demo)
   const problems: string[] = []
   for (const theme of [...Object.keys(THEMES), '#c2185b', '#ffe600', '#101010']) {
     for (const mode of ['Light', 'Dark'] as const) {

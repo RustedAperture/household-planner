@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName, type QueryName } from '@planner/core'
+import { savePhoto } from '@planner/core/photos'
 import { migrateDatabase, openDatabase, type Database } from '@planner/database'
+import sharp from 'sharp'
 import { SMTPServer } from 'smtp-server'
 import { makeDemo } from '../../../packages/cli/src/demo'
 
@@ -132,6 +134,16 @@ export class App {
     return tripId
   }
 
+  /** A receipt photo whose text was read, or that still waits for that. Gives its id, which is also the receipt's. */
+  async addReading(text: string | null) {
+    const id = randomUUID()
+    const data = await sharp({ create: { width: 300, height: 900, channels: 3, background: '#ddd' } }).jpeg().toBuffer()
+    await savePhoto(this.db, this.folder, this.alex, id, 'receipt', data)
+    this.run('addReceiptPhoto', { photoId: id, addedOn: '2026-12-12' })
+    if (text !== null) this.run('finishReading', { readingId: id, text })
+    return id
+  }
+
   read = <N extends QueryName>(name: N, input: Record<string, unknown> = {}) => read(this.db, this.alex, name, input)
 
   list = (tripId: string) => read(this.db, this.alex, 'shopping', { tripId }).items
@@ -185,7 +197,8 @@ export const test = base.extend<{ app: App; demo: App; reader: FakeReader; readi
     await app.stop()
   },
   demo: async ({}, use) => {
-    const app = await App.start({ isDemo: true })
+    // Nothing answers there, so the screens also show a reader that is off.
+    const app = await App.start({ isDemo: true, readerUrl: 'http://127.0.0.1:9' })
     await use(app)
     await app.stop()
   },

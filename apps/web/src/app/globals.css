@@ -94,6 +94,10 @@
   [data-frame] :is(input, textarea, select) {
     scroll-margin-block: 1rem 9rem;
   }
+  /* The receipt's photo stays at the top of its form. */
+  [data-frame]:has([data-photo]) :is(input, textarea, select) {
+    scroll-margin-top: calc(var(--visible) / 3 + 1.5rem);
+  }
   .bottom-bar :is(input, textarea, select) {
     scroll-margin-block: 0;
   }

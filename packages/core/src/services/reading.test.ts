@@ -54,7 +54,7 @@ describe('from a photo to a draft', () => {
     addStore(home, 'Maple Foods')
     const id = home.readPhoto(text)
     expect(receiptsOf(home)).toMatchObject({ drafts: [], readings: [{ id, status: 'incomplete', missing: [missing], ...shown }] })
-    expect(read(home.db, home.alex, 'reading', { readingId: id }, home.now).printed!.lines).toMatchObject([{ rawText: 'JAM', cents: 400 }])
+    expect(read(home.db, home.alex, 'reading', { readingId: id }, home.now)).toMatchObject({ store: shown.store, missing: [missing], printed: { lines: [{ rawText: 'JAM', cents: 400 }] } })
     expect(home.db.select().from(schema.store).all()).toHaveLength(1)
     expect(toReview(home).count).toBe(1)
   })

@@ -64,6 +64,18 @@ const byStore = (shares: ReturnType<typeof spending>) =>
     splits: list.flatMap((s) => s.split ?? []),
   }))
 
+const storeNames = (db: Reader, householdId: string) => new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+
+/** A photo that is not a receipt yet, and what is still missing to make it one. */
+const readingCard = ({ id, status, printed }: ReturnType<typeof openReadings>[number], stores: ReadonlyMap<string, string>) => ({
+  id,
+  status,
+  store: (printed?.storeId && stores.get(printed.storeId)) || (printed?.store ?? ''),
+  boughtOn: printed?.boughtOn ?? null,
+  totalCents: printed?.totalCents ?? null,
+  missing: printed ? [...(printed.storeId ? [] : ['store' as const]), ...(printed.boughtOn ? [] : ['date' as const]), ...(printed.totalCents === null ? ['total' as const] : [])] : [],
+})
+
 const allCategories = (db: Reader, householdId: string) => db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(asc(budgetCategory.position)).all()
 
 function budget(db: Reader, householdId: string, period: PeriodKey) {
@@ -390,7 +402,7 @@ export const queries = {
   receipts: query({
     input: z.object({}),
     run(db, { householdId }) {
-      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const stores = storeNames(db, householdId)
       const categories = new Map(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).all().map((c) => [c.id, c.name]))
       const food = foodCategories(db, householdId)
       const card = (r: ReceiptRow) => {
@@ -401,14 +413,7 @@ export const queries = {
       const confirmed = receiptsWhere(db, householdId, 'confirmed').map(card)
       const waiting = new Set(drafts.map((r) => r.tripId))
       return {
-        readings: openReadings(db, householdId).map(({ id, status, printed }) => ({
-          id,
-          status,
-          store: (printed?.storeId && stores.get(printed.storeId)) || (printed?.store ?? ''),
-          boughtOn: printed?.boughtOn ?? null,
-          totalCents: printed?.totalCents ?? null,
-          missing: printed ? [...(printed.storeId ? [] : ['store' as const]), ...(printed.boughtOn ? [] : ['date' as const]), ...(printed.totalCents === null ? ['total' as const] : [])] : [],
-        })),
+        readings: openReadings(db, householdId).map((r) => readingCard(r, stores)),
         drafts,
         confirmed,
         summaries: tripsOf(db, householdId).filter((t) => confirmed.some((r) => r.tripId === t.id)).map((t) => ({ tripId: t.id, shopOn: t.shopOn, isReady: !waiting.has(t.id) })),
@@ -422,7 +427,7 @@ export const queries = {
     run(db, { householdId }, { readingId }) {
       const found = openReadings(db, householdId).find((r) => r.id === readingId)
       if (!found) throw new RuleError('not-found', 'That photo is no longer here.')
-      return { id: found.id, photoId: found.id, status: found.status, printed: found.printed }
+      return { ...readingCard(found, storeNames(db, householdId)), photoId: found.id, printed: found.printed }
     },
   }),
 
@@ -431,7 +436,7 @@ export const queries = {
     run(db, { householdId }, { receiptId }) {
       const r = db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.id, receiptId), isNull(receipt.removedAt))).get()
       if (!r) throw new RuleError('not-found', 'That receipt is no longer here.')
-      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const stores = storeNames(db, householdId)
       const items = r.tripId ? itemsOnList(db, householdId, r.tripId) : []
       const byId = new Map(items.map((i) => [i.id, i]))
       const periods = loadPeriods(db, householdId)
@@ -486,7 +491,7 @@ export const queries = {
     run(db, { householdId }, { tripId }) {
       const row = tripsOf(db, householdId).find((t) => t.id === tripId)
       if (!row) throw new RuleError('not-found', 'That trip is no longer here.')
-      const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
+      const stores = storeNames(db, householdId)
       const food = foodCategories(db, householdId)
       const merged = new Map(db.select({ id: schema.tripItem.id, into: schema.tripItem.mergedInto }).from(schema.tripItem).where(and(eq(schema.tripItem.householdId, householdId), eq(schema.tripItem.tripId, tripId))).all().map((i) => [i.id, i.into]))
       const planned = originalPlan(db, householdId, tripId) ?? tripItems(db, householdId, tripId).filter((i) => i.removedAt === null)

@@ -7,7 +7,7 @@ import { fetchRead, useChange, useRead } from '@/client/api'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
-import { Badge, Bar, Button, Card, Confirm, Forward, IconButton, Row, Rows, Section, Sheet } from '@/components/ui'
+import { Badge, Bar, Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Sheet } from '@/components/ui'
 import type { QueryResult } from '@planner/core'
 import { useQueries } from '@tanstack/react-query'
 
@@ -105,11 +105,11 @@ export function NewTrip() {
 }
 
 /** The phone's own date picker, shown as "Sat, Dec 26". */
-export function DatePick({ label, value, onChange, className }: { label: string; value: string; onChange: (day: string) => void; className?: string }) {
+export function DatePick({ label, value, onChange, className, isMissing }: { label: string; value: string; onChange: (day: string) => void; className?: string; isMissing?: boolean }) {
   return (
-    <span className={`relative flex h-11 items-center justify-center rounded-[10px] border border-input bg-card text-[15px] font-medium focus-within:outline-2 focus-within:outline-link ${className ?? 'w-34'}`}>
+    <span className={cn('relative flex h-11 w-34 items-center justify-center rounded-[10px] border border-input bg-card text-[15px] font-medium focus-within:outline-2 focus-within:outline-link', isMissing && 'border-[#b7791f] bg-warning text-warning-foreground', className)}>
       <span aria-hidden>{value ? shortDate(value) : 'Choose'}</span>
-      <input type="date" aria-label={label} value={value} onClick={(e) => e.currentTarget.showPicker?.()} onChange={(e) => e.target.value && onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+      <input type="date" aria-label={label} aria-invalid={isMissing || undefined} value={value} onClick={(e) => e.currentTarget.showPicker?.()} onChange={(e) => e.target.value && onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
     </span>
   )
 }

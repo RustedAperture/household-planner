@@ -1,13 +1,14 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
+import { formatMoney } from '@planner/core/domain'
 import { X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { undo, useChange } from '@/client/api'
 import { addPhotos, removeWaitingPhoto, useWaitingPhotos } from '@/client/receipt-photos'
 import { toast } from '@/client/toast'
 import { Photo, PickButton } from '@/components/parts'
-import { Button, IconButton, Rows, Words } from '@/components/ui'
+import { Button, IconButton, Row, Rows, Words } from '@/components/ui'
 
 type Reading = QueryResult<'receipts'>['readings'][number]
 
@@ -27,12 +28,20 @@ export function useReadingRows(readings: readonly Reading[], isReaderReady: bool
 
 export const ReadingRows = ({ rows }: { rows: ReactNode[] }) => rows.length > 0 && <Rows>{rows}</Rows>
 
-function ReadingRow({ reading: { id, status }, isReaderReady }: { reading: Reading; isReaderReady: boolean }) {
+const listed = (words: readonly string[]) => [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' and ')
+
+function ReadingRow({ reading: { id, status, store, totalCents, missing }, isReaderReady }: { reading: Reading; isReaderReady: boolean }) {
   const remove = useChange('removeReading')
   const isUnreadable = status === 'unreadable'
   return (
     <PhotoRow
       title={isUnreadable ? 'Couldn’t read this photo' : isReaderReady ? 'Reading…' : 'Waiting to be read'}
+      link={status === 'incomplete' && (
+        <Row href={`/receipt/edit?reading=${id}`} className="min-w-0 flex-1">
+          <Words title={store || 'Receipt'} sub={<Problem>Needs its {listed(missing)}</Problem>} />
+          {totalCents !== null && <span className="money font-medium">{formatMoney(totalCents)}</span>}
+        </Row>
+      )}
       picture={<Photo id={id} alt="" className={PICTURE} />}
       onRemove={async () => {
         const done = await remove.run({ readingId: id })
@@ -51,11 +60,14 @@ function ReadingRow({ reading: { id, status }, isReaderReady }: { reading: Readi
   )
 }
 
-const PhotoRow = ({ title, picture, onRemove, children }: { title: string; picture: ReactNode; onRemove: () => void; children?: ReactNode }) => (
+/** What is wrong with a receipt, in place of what is in it. */
+export const Problem = ({ children }: { children: ReactNode }) => <span className="font-medium text-warning-foreground">{children}</span>
+
+const PhotoRow = ({ title, link, picture, onRemove, children }: { title: string; /** In place of the title. */ link?: ReactNode; picture: ReactNode; onRemove: () => void; children?: ReactNode }) => (
   <div>
     <div className="flex min-h-18 items-center gap-3">
       {picture}
-      <Words title={title} />
+      {link || <Words title={title} />}
       <IconButton icon={X} label="Remove photo" className="-mr-2.5 text-muted-foreground" onClick={onRemove} />
     </div>
     {children}

@@ -3,20 +3,24 @@
 import type { QueryResult } from '@planner/core'
 import { budgetShares, formatAmount, formatMoney, monthDay, periodLabel, type LineKind } from '@planner/core/domain'
 import { ChevronRight, Plus, ReceiptText } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { undo, useChange, useRead, useReader } from '@/client/api'
 import { addPhotos } from '@/client/receipt-photos'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Empty, Footer, Head, Nav, Photo, PhotoButton, PickButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Card, Choose, ChooseRow, cn, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
-import { ReadingRows, useReadingRows } from './reading-rows'
+import { NameLines } from './name-lines'
+import { Problem, ReadingRows, useReadingRows } from './reading-rows'
 
 type ReceiptCard = QueryResult<'receipts'>['drafts'][number]
 export type ReceiptData = QueryResult<'receipt'>
 type Line = ReceiptData['lines'][number]
 
 const RECENT = 12
+
+const problemOf = ({ differenceCents, isTaxToCheck }: ReceiptCard) =>
+  differenceCents !== 0 ? `${formatMoney(Math.abs(differenceCents))} ${differenceCents > 0 ? 'still to add' : 'too much'}` : isTaxToCheck ? 'Check the tax and items' : null
 
 export function Receipts() {
   const { data, error, refetch } = useRead('receipts')
@@ -49,14 +53,14 @@ export function Receipts() {
             {isReviewing && (
               <Section title="To review">
                 <ReadingRows rows={rows} />
-                {data.drafts.length > 0 && <ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} />}
+                {data.drafts.length > 0 && <ReceiptRows isDraft receipts={data.drafts} sub={(r) => <>{monthDay(r.boughtOn)}, {problemOf(r) ? <Problem>{problemOf(r)}</Problem> : `${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`}</>} />}
               </Section>
             )}
           </Column>
           <Column>
             {data.confirmed.length > 0 && (
               <Section title="Confirmed" side={latest && <Link href={`/summary?trip=${latest.tripId}`} className="-my-3 flex h-11 items-center gap-0.5 text-[15px] font-medium text-link no-underline">Trip summary<ChevronRight aria-hidden size={16} /></Link>}>
-                <ReceiptRows isAlone={!isReviewing && !adding} receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
+                <ReceiptRows isAlone={!isReviewing && !adding} receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => <>{monthDay(r.boughtOn)}, {r.categories.join(', ').toLowerCase()}{r.toNameCount > 0 && <>, <Problem>{r.toNameCount} to name</Problem></>}</>} />
                 {!isAllShown && data.confirmed.length > RECENT && <Button look="outline" onClick={() => setIsAllShown(true)}>Show all {data.confirmed.length}</Button>}
               </Section>
             )}
@@ -71,7 +75,7 @@ export function Receipts() {
   )
 }
 
-function ReceiptRows({ receipts, sub, isDraft, isAlone }: { receipts: ReceiptCard[]; isDraft?: boolean; isAlone?: boolean; sub: (receipt: ReceiptCard) => string }) {
+function ReceiptRows({ receipts, sub, isDraft, isAlone }: { receipts: ReceiptCard[]; isDraft?: boolean; isAlone?: boolean; sub: (receipt: ReceiptCard) => ReactNode }) {
   const update = useChange('updateReceipt')
   return (
     <Rows className={cn(isAlone && 'two-up')}>
@@ -106,9 +110,12 @@ function Review({ data }: { data: ReceiptData }) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const confirm = useChange('confirmReceipt')
   const remove = useChange('removeReceipt')
+  const acceptTax = useChange('acceptTax')
   const isConfirmed = data.status === 'confirmed'
   const isOnStoreList = (l: Line) => l.item !== null && (l.item.storeId === null || l.item.storeId === data.storeId)
-  const settled = data.lines.filter((l) => !l.isNameUnsure)
+  const settled = data.lines.filter((l) => l.ask === null)
+  const unnamed = data.lines.filter((l) => l.ask === 'name')
+  const unsure = data.lines.filter((l) => l.ask === 'check')
   const onList = settled.filter(isOnStoreList)
   const others = settled.filter((l) => !isOnStoreList(l))
   const open = data.lines.find((l) => l.id === openLine)
@@ -159,6 +166,15 @@ function Review({ data }: { data: ReceiptData }) {
                 <Button look="outline" size="small" href={`/receipt/edit?id=${data.id}`}>Fix</Button>
               </div>
             )}
+            {data.isTaxToCheck && (
+              <div role="status" className="flex flex-col gap-3 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
+                <span className="font-medium">Check the tax and items. They don’t fit the subtotal on the receipt.</span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button look="outline" size="small" href={`/receipt/edit?id=${data.id}`}>Fix</Button>
+                  <Button look="outline" size="small" disabled={acceptTax.isBusy} onClick={() => void acceptTax.run({ receiptId: data.id })}>It’s right</Button>
+                </div>
+              </div>
+            )}
             {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
 
             {data.periodsToAsk && (
@@ -169,9 +185,8 @@ function Review({ data }: { data: ReceiptData }) {
               </Section>
             )}
 
-            {data.lines.some((l) => l.isNameUnsure) && (
-              <Section title="Is this correct?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>
-            )}
+            {unsure.length > 0 && <Section title="Is this correct?">{unsure.map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>}
+            {unnamed.length > 0 && <NameLines receiptId={data.id} lines={unnamed} foods={data.foods} />}
           </Column>
           <Column>
             {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
@@ -196,7 +211,7 @@ function Review({ data }: { data: ReceiptData }) {
       <Footer>
         <div className="flex gap-2.5">
           <Button look="outline" href={`/receipt/edit?id=${data.id}`} className={isConfirmed ? 'flex-1' : ''}>Edit</Button>
-          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || data.differenceCents !== 0 || data.duplicates.length > 0} onClick={async () => {
+          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
             if ((await saveNotes()) && (await confirm.run({ receiptId: data.id, version: data.version }))) back('/receipts')
           }}>Confirm</Button>}
         </div>

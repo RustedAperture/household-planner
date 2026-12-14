@@ -94,12 +94,12 @@ export function Section({ title, side, children, className }: { title: string; s
 const field = 'w-full rounded-[10px] border border-input bg-card px-3.5 text-base text-foreground read-only:bg-muted'
 
 export function Input({ className, isMissing, ...props }: InputHTMLAttributes<HTMLInputElement> & { isMissing?: boolean }) {
-  return <input className={cn(field, 'h-12', isMissing && 'border-[#b7791f] bg-warning', className)} {...props} />
+  return <input aria-invalid={isMissing || undefined} className={cn(field, 'h-12', isMissing && 'border-[#b7791f] bg-warning', className)} {...props} />
 }
 
 export const TextArea = ({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cn(field, 'field-sizing-content min-h-19 resize-none py-[11px] leading-[1.4]', className)} {...props} />
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-[15px] font-medium">{label}</span>
