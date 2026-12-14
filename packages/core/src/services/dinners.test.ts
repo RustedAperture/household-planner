@@ -64,6 +64,14 @@ describe('editing a dinner', () => {
     expect(dinnerOn(home, first).original!.ingredients[0]).toMatchObject({ food: 'Rice', amount: 200 })
   })
 
+  it.each([['day', 'Rice'], ['all', null]] as const)('shows what was there before only when the change is for one day: %s', (scope, was) => {
+    const { home, dinnerId, first } = plannedTwice()
+    const { ingredients, rev } = dinnerOn(home, first)
+    const recipe = { ingredients: ingredients.map(({ id, food, amount, unit }) => ({ id, food: food === 'Rice' ? 'Brown rice' : food, amount, unit })), steps: [] }
+    home.run(home.alex, 'editRecipe', { dinnerId, plannedId: first, scope, servings: 2, recipe, seenRev: rev })
+    expect(dinnerOn(home, first).ingredients[0]).toMatchObject({ food: 'Brown rice', was })
+  })
+
   it('does not change a dinner that is already cooked', () => {
     const { home, first, second } = plannedTwice()
     home.setNow(NOON + 12 * DAY)

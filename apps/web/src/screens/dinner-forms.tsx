@@ -7,7 +7,8 @@ import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
+import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
 import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
 
@@ -110,7 +111,10 @@ export function NewDinner() {
   const [kind, setKind] = useState<'easy' | 'steps'>('steps')
   const { get } = useRoute()
   const day = get('day')
-  if (get('kind') === 'sauce') return <Screen><Top title="Add a sauce" parent="/dinners?show=sauces" /><RecipeForm isSauce /></Screen>
+  if (get('kind') === 'sauce') {
+    const dinner = get('planned') ? `/dinner?planned=${get('planned')}` : get('id') && `/dinner?id=${get('id')}`
+    return <Screen><Top title="Add a sauce" parent={dinner ?? '/dinners?show=sauces'} /><RecipeForm isSauce id={get('sauce')} servedWith={dinner} /></Screen>
+  }
   return (
     <Screen>
       <Top title="New dinner" sub={day && `For ${longDate(day)}`} parent={day ? `/?day=${day}` : '/dinners'} />
@@ -158,8 +162,7 @@ function EasyForm({ day }: { day?: string }) {
           <Column>
             <StepperRow label="Keep on hand" value={keepOnHand} max={20} onChange={setKeepOnHand} />
             <StepperRow label="At home now" value={atHome} max={50} onChange={setAtHome} />
-            {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-            <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+            <PhotoField photoId={photoId} onPhoto={setPhotoId} />
           </Column>
         </Columns>
       </Body>
@@ -168,8 +171,8 @@ function EasyForm({ day }: { day?: string }) {
   )
 }
 
-function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string }) {
-  const [dinnerId] = useState(newKey)
+function RecipeForm({ isSauce = false, day, id, servedWith }: { isSauce?: boolean; day?: string; id?: string; /** The dinner that a new sauce is for, to go back to. */ servedWith?: string }) {
+  const [dinnerId] = useState(() => id ?? newKey())
   const [name, setName] = useState('')
   const [type, setType] = useState<RecipeType>('Protein')
   const [servings, setServings] = useState('2')
@@ -188,7 +191,9 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
       event.preventDefault()
       const details = { name, source, sourceUrl, photoId, recipe: toRecipe(rows, steps) }
       const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, tags, servings: Number(servings), day, ...details })
-      if (done) leave(day, name, `/dinner?id=${dinnerId}`)
+      if (!done) return
+      if (servedWith) back(servedWith)
+      else leave(day, name, `/dinner?id=${dinnerId}`)
     }}>
       <Body className="gap-[22px]">
         <Columns>
@@ -209,8 +214,7 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
               <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
               <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>
             </div>
-            {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-            <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+            <PhotoField photoId={photoId} onPhoto={setPhotoId} />
           </Column>
         </Columns>
       </Body>
@@ -294,8 +298,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
                 <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>
               </div>
               <Field label="Note"><TextArea value={about.note} onChange={(e) => setAbout({ ...about, note: e.target.value })} /></Field>
-              {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-              <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+              <PhotoField photoId={photoId} onPhoto={setPhotoId} />
             </Section>
           </Column>
         </Columns>

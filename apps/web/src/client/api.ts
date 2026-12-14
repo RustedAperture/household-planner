@@ -4,6 +4,7 @@ import type { MutationInputs, MutationName, MutationResult, QueryName, QueryResu
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { clearEverything, rememberMember, savedMember } from './saved'
+import type { Crop } from './crop'
 import { go } from './router'
 import { showLook } from './themes'
 import { toast } from './toast'
@@ -130,6 +131,16 @@ export async function sendPhoto(file: File, kind: 'receipt' | 'dinner'): Promise
   try {
     const { photoId } = await call(`/api/photos?id=${crypto.randomUUID()}&kind=${kind}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file, signal: AbortSignal.timeout(120_000) })
     return photoId
+  } catch (error) {
+    toast((error as Error).message)
+    return null
+  }
+}
+
+/** Cuts a square out of a photo, as a new photo. The whole one is kept. */
+export async function cropPhoto(photoId: string, crop: Crop): Promise<string | null> {
+  try {
+    return (await post(`/api/photos/${photoId}`, { id: crypto.randomUUID(), ...crop })).photoId
   } catch (error) {
     toast((error as Error).message)
     return null

@@ -68,7 +68,7 @@ function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
       <Photo id={d.photoId} alt="" className="size-15" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-medium">{d.name}</span>
-        <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : d.tags.join(', ') || d.source || 'Our own'}</span>
+        <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : [d.source || 'Our own', ...d.tags].join(', ')}</span>
       </span>
       {d.rating > 0 && <span aria-label={`${d.rating} out of 5`} role="img" className="flex items-center gap-1 text-[15px] font-semibold"><Star aria-hidden size={16} className="fill-star text-star-line" />{d.rating}</span>}
       <DinnerTag type={d.type} />

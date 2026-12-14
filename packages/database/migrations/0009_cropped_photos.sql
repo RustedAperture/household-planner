@@ -1,0 +1,1 @@
+ALTER TABLE `photo` ADD `original_id` text;

@@ -5,7 +5,7 @@ import { monthDay } from '@planner/core/domain'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
-import { Link } from '@/client/router'
+import { go, Link } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Empty, Photo, Waiting } from '@/components/parts'
 import { Button, CheckBox, Row, Rows, Sheet, StepperRow } from '@/components/ui'
@@ -52,14 +52,23 @@ export function SauceSheet({ dinnerId, planned, chosen, onClose }: { dinnerId: s
   const [picked, setPicked] = useState(chosen)
   const set = useChange('setSauces')
   const save = async (scope: 'all' | 'day') => {
-    if (await set.run({ dinnerId, plannedId: planned?.id ?? null, scope, sauceIds: picked })) onClose()
+    // A sauce that was started but never saved is still ticked.
+    if (await set.run({ dinnerId, plannedId: planned?.id ?? null, scope, sauceIds: picked.filter((id) => data?.some((s) => s.id === id)) })) onClose()
   }
+  /** Leaves the ticks in this page's address, with the new sauce among them, so coming back opens this again. */
+  const makeNew = () => {
+    const sauceId = crypto.randomUUID()
+    const at = planned ? `planned=${planned.id}` : `id=${dinnerId}`
+    go(`/dinner?${at}&sauces=${[...picked, sauceId].join(',')}`, { isReplacing: true })
+    go(`/dinners/new?kind=sauce&sauce=${sauceId}&${at}`)
+  }
+  const newSauce = <Button look="outline" icon={Plus} onClick={makeNew}>New sauce</Button>
   return (
     <Sheet title="Sauces" isOpen onClose={onClose}>
       {!data ? <Waiting error={error} onRetry={refetch} /> : data.length === 0 ? (
         <>
           <p className="text-muted-foreground">No sauces yet.</p>
-          <Button icon={Plus} href="/dinners/new?kind=sauce">Add a sauce</Button>
+          {newSauce}
         </>
       ) : (
         <>
@@ -71,6 +80,7 @@ export function SauceSheet({ dinnerId, planned, chosen, onClose }: { dinnerId: s
               </Row>
             ))}
           </Rows>
+          {newSauce}
           {planned && <Button disabled={set.isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
           <Button look={planned ? 'outline' : 'primary'} disabled={set.isBusy} onClick={() => void save('all')}>{planned ? 'Every time' : 'Save'}</Button>
         </>

@@ -142,6 +142,8 @@ export const photo = sqliteTable(
     bytes: integer('bytes').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
+    /** The whole photo this one was cut from, so it can be cropped again without losing more of it. */
+    originalId: text('original_id'),
     createdBy: text('created_by').notNull(),
     createdAt: time('created_at').notNull(),
   },
@@ -318,6 +320,7 @@ export const plannedDinner = sqliteTable(
     isCookedAnswered: bool('is_cooked_answered').notNull().default(false),
     rating: integer('rating'),
     note: text('note').notNull().default(''),
+    /** From when a rating could have a photo. No longer shown, but not thrown away. */
     photoId: text('photo_id'),
     removedAt: time('removed_at'),
   },

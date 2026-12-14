@@ -256,7 +256,6 @@ export const queries = {
       const swapped = standIns(db, householdId).filter((s) => s.plannedId === planned?.id)
       for (const s of swapped) if (atHome.has(foodKey(s.name))) atHome.add(s.food)
       const boughtInstead = (food: string) => swapped.find((s) => s.food === foodKey(food))?.name ?? null
-      const original = d.original ? { ...d.original.recipe, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.original!.servings })) } : null
       const base = planned?.dayChange ? { ...d.recipe, ingredients: d.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.servings })) } : null
       const history = db
         .select()
@@ -292,7 +291,7 @@ export const queries = {
         ingredients: recipe.ingredients.map((i) => ({
           ...i,
           text: formatAmount(i),
-          was: originalOf(i, base) ?? originalOf(i, original),
+          was: originalOf(i, base),
           boughtInstead: boughtInstead(i.food),
           isAtHome: atHome.has(foodKey(i.food)),
           isOnList: isOnList(foodKey(i.food)),
@@ -323,7 +322,6 @@ export const queries = {
         isCooked: planned.cookedAt !== null,
         rating: planned.rating,
         note: planned.note,
-        photoId: planned.photoId,
         left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })),
       }
     },

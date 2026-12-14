@@ -5,6 +5,7 @@ import { schema, type Database } from '@planner/database'
 import { and, eq } from 'drizzle-orm'
 import heic from 'heic-decode'
 import sharp, { type Sharp } from 'sharp'
+import { z } from 'zod'
 import { RuleError, type Actor } from './services/change'
 
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024
@@ -40,14 +41,39 @@ async function readPhoto(data: Buffer): Promise<() => Sharp> {
 
 /** Photos are drawn again as plain JPEGs. That removes the place and device a phone adds, and anything hidden in the file. */
 export async function savePhoto(db: Database, dataDir: string, actor: Actor, id: string, kind: 'receipt' | 'dinner', data: Buffer): Promise<string> {
+  if (isTaken(db, actor, id)) return id
+  if (data.length > MAX_PHOTO_BYTES) throw new RuleError('too-big', 'That photo is over 20 MB.')
+  return store(db, dataDir, actor, { id, kind, originalId: null }, () => readPhoto(data))
+}
+
+const cropInput = z.object({ id: z.string(), left: z.number().min(0), top: z.number().min(0), size: z.number().min(1) })
+
+/** Cuts a square out of a dinner's photo, as a photo of its own. Always out of the whole one, however often it was cropped. */
+export async function cropPhoto(db: Database, dataDir: string, actor: Actor, photoId: string, input: unknown): Promise<string> {
+  const crop = cropInput.safeParse(input)
+  if (!crop.success) throw new RuleError('bad-input', 'That crop is not valid.')
+  const { id } = crop.data
+  if (isTaken(db, actor, id)) return id
+  const original = originalOf(db, actor, photoId)
+  if (original.kind !== 'dinner') throw new RuleError('bad-input', 'Only the photo of a dinner can be cropped.')
+  // Rounded down, so the square never reaches past the edge.
+  const [left, top, size] = [crop.data.left, crop.data.top, crop.data.size].map(Math.floor) as [number, number, number]
+  if (left + size > original.width || top + size > original.height) throw new RuleError('bad-input', 'That crop is not valid.')
+  const data = await readFile(fileOf(dataDir, original.id, 'full'))
+  return store(db, dataDir, actor, { id, kind: 'dinner', originalId: original.id }, async () => () => sharp(data).extract({ left, top, width: size, height: size }))
+}
+
+/** Whether this household already saved it, as when a phone sends it again after a lost answer. */
+function isTaken(db: Database, actor: Actor, id: string): boolean {
   if (!isUuid(id)) throw new RuleError('bad-id', 'A photo needs a unique id.')
   // The file is named by this id alone, so one household must not be able to write over another's.
   const same = db.select({ householdId: schema.photo.householdId }).from(schema.photo).where(eq(schema.photo.id, id)).get()
   if (same && same.householdId !== actor.householdId) throw new RuleError('bad-id', 'A photo needs a unique id.')
-  if (same) return id
-  if (data.length > MAX_PHOTO_BYTES) throw new RuleError('too-big', 'That photo is over 20 MB.')
+  return same !== undefined
+}
 
-  const [full, small] = await readPhoto(data).then((read) => Promise.all([
+async function store(db: Database, dataDir: string, actor: Actor, { id, kind, originalId }: { id: string; kind: 'receipt' | 'dinner'; originalId: string | null }, open: () => Promise<() => Sharp>): Promise<string> {
+  const [full, small] = await open().then((read) => Promise.all([
     read().resize(2400, 3600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true }),
     read().resize(900, 900, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer(),
   ])).catch(() => {
@@ -56,14 +82,28 @@ export async function savePhoto(db: Database, dataDir: string, actor: Actor, id:
 
   await mkdir(path.join(dataDir, 'photos'), { recursive: true })
   await Promise.all([save(fileOf(dataDir, id, 'full'), full.data), save(fileOf(dataDir, id, 'small'), small)])
-  db.insert(schema.photo).values({ householdId: actor.householdId, id, kind, bytes: full.data.length, width: full.info.width, height: full.info.height, createdBy: actor.userId, createdAt: Date.now() }).onConflictDoNothing().run()
+  db.insert(schema.photo).values({ householdId: actor.householdId, id, kind, bytes: full.data.length, width: full.info.width, height: full.info.height, originalId, createdBy: actor.userId, createdAt: Date.now() }).onConflictDoNothing().run()
   return id
 }
 
 export const isPhotoSaved = (db: Database, actor: Actor, id: string) => find(db, actor.householdId, id) !== undefined
 
-export async function openPhoto(db: Database, dataDir: string, actor: Actor, id: string, size: 'full' | 'small') {
+function needPhoto(db: Database, actor: Actor, id: string) {
   const photo = isUuid(id) ? find(db, actor.householdId, id) : undefined
   if (!photo) throw new RuleError('not-found', 'That photo is no longer here.')
-  return { kind: photo.kind, data: await readFile(fileOf(dataDir, id, size)) }
+  return photo
+}
+
+/** The whole photo that this one was cut from, or itself. */
+function originalOf(db: Database, actor: Actor, id: string) {
+  const photo = needPhoto(db, actor, id)
+  return photo.originalId ? needPhoto(db, actor, photo.originalId) : photo
+}
+
+/** `original` is the whole photo, before it was cropped. */
+export type PhotoVersion = 'full' | 'small' | 'original'
+
+export async function openPhoto(db: Database, dataDir: string, actor: Actor, id: string, version: PhotoVersion) {
+  const photo = version === 'original' ? originalOf(db, actor, id) : needPhoto(db, actor, id)
+  return { kind: photo.kind, data: await readFile(fileOf(dataDir, photo.id, version === 'small' ? 'small' : 'full')) }
 }

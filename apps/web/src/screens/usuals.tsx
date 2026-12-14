@@ -7,7 +7,8 @@ import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { go } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Empty, Photo, PhotoButton, Waiting } from '@/components/parts'
+import { Empty, Photo, Waiting } from '@/components/parts'
+import { PhotoField } from '@/components/photo-field'
 import { Badge, Button, CheckBox, Field, Forward, Input, Row, Rows, Section, Sheet, WordList, Words } from '@/components/ui'
 
 type Usuals = QueryResult<'usuals'>
@@ -115,7 +116,7 @@ function UsualSheet({ usual: u, onEdit, onClose }: { usual: Usual; onEdit: () =>
   }
   return (
     <Sheet title={u.name} isOpen onClose={onClose}>
-      {u.photoId && <Photo id={u.photoId} alt="" className="h-40 w-full" />}
+      {u.photoId && <Photo id={u.photoId} alt="" className="size-40 self-center" />}
       {u.kinds.length > 0 && <Rows>{u.kinds.map((k) => <Row key={k.name}><Words title={k.name} sub={needs(k)} /></Row>)}</Rows>}
       <Section title="At home">
         {atHome.length === 0 ? <p className="text-muted-foreground">Nothing at home.</p> : (
@@ -146,8 +147,7 @@ function EditSheet({ area, usual, onClose }: { area: UsualArea; usual?: Usual; o
   return (
     <Sheet title={usual?.name ?? (area === 'Breakfast' ? 'Add a breakfast' : 'Add a snack')} isOpen onClose={onClose}>
       <Field label="Name"><Input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      {photoId && <Photo id={photoId} alt="" className="h-40 w-full" />}
-      <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} onPhoto={setPhotoId} />
+      <PhotoField photoId={photoId} onPhoto={setPhotoId} />
       {kinds.map((k, i) => (
         <Section key={i} title={k.name || `Kind ${i + 1}`} className="rounded-[14px] border bg-card p-4">
           <Field label="Name of this kind"><Input maxLength={120} value={k.name} onChange={(e) => setKind(i, { name: e.target.value })} /></Field>

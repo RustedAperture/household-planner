@@ -486,14 +486,13 @@ export const dinnerMutations = {
       plannedId: id,
       rating: z.int().min(1).max(5).nullable(),
       note: note.default(''),
-      photoId: id.nullish(),
       /** Corrections to what is left. */
       left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.int().min(0).max(99) })).max(80).default([]),
     }),
     run(change, input) {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
-      change.update('plannedDinner', planned.id, { rating: input.rating, note: input.note, ...(input.photoId && { photoId: input.photoId }) })
+      change.update('plannedDinner', planned.id, { rating: input.rating, note: input.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })

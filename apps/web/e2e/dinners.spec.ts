@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { addDays, longDate, monthDay } from '@planner/core/domain'
+import sharp from 'sharp'
 import { expect, test, type App } from './app'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -28,7 +29,7 @@ test('a dinner is planned, cooked and rated, and the other phone follows along',
   await expect(page.getByText('Boil 200 g spaghetti.')).toBeVisible()
   await button(page, 'Start a 9 minute timer').click()
   await expect(button(page, /left. Stop the timer/)).toBeVisible()
-  await button(page, 'Cooked').click()
+  await button(page, 'Rate dinner').click()
   await expect(page.getByRole('radiogroup', { name: 'Rating' })).toBeVisible()
   await expect(sam.page.getByText('Cooked tonight')).toBeVisible()
   expect(app.read('pantry').items[0]!.dinnersLeft).toBe(1)
@@ -251,9 +252,80 @@ test('a sauce is added, served with a dinner, made as a batch and corrected', as
   await page.goto(`/dinner?planned=${plannedId}`)
   await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toContainText('From your batch')
   await button(page, 'Start cooking').click()
-  await button(page, 'Cooked').click()
+  await button(page, 'Rate dinner').click()
   await expect(page.getByRole('region', { name: 'Dinners left in the pantry' })).toContainText('Cashew cream')
   expect(app.read('sauces')[0]!.dinnersLeft).toBe(2)
+})
+
+test('a new sauce is made from a dinner, and the ones already ticked stay ticked', async ({ app, browser }) => {
+  const dinnerId = addPasta(app)
+  app.run('addSauce', { sauceId: randomUUID(), name: 'Pesto', makes: 1, recipe: { ingredients: [], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners')
+  await page.getByRole('link', { name: /Garlic pasta/ }).click()
+  await button(page, 'Add sauce').click()
+  const sheet = page.getByRole('dialog', { name: 'Sauces' })
+  await sheet.getByRole('checkbox', { name: 'Pesto' }).click()
+  await sheet.getByRole('button', { name: 'New sauce' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Cashew cream')
+  await button(page, 'Save sauce').click()
+  await expect(sheet.getByRole('checkbox', { name: 'Cashew cream' })).toBeChecked()
+  await expect(sheet.getByRole('checkbox', { name: 'Pesto' })).toBeChecked()
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toBeVisible()
+  await expect(sheet).toHaveCount(0)
+  expect(app.read('dinner', { dinnerId }).sauces.map((s) => s.name).sort()).toEqual(['Cashew cream', 'Pesto'])
+  await button(page, 'Back').click()
+  await expect(page.getByLabel('Search dinners')).toBeVisible()
+})
+
+test('a photo is cropped when it is added, and again later from the whole photo', async ({ app, browser }) => {
+  const dinnerId = addPasta(app)
+  const { page } = await app.phone(browser, 'alex')
+  // Red on the left, blue on the right.
+  const half = (background: string) => sharp({ create: { width: 400, height: 400, channels: 3, background } }).png().toBuffer()
+  const photo = await sharp({ create: { width: 800, height: 400, channels: 3, background: 'red' } }).composite([{ input: await half('blue'), left: 400, top: 0 }]).png().toBuffer()
+  const coloursOf = async () => {
+    const response = await page.request.get(`${app.url}/api/photos/${app.read('dinner', { dinnerId }).dinner.photoId}`)
+    const { data, info } = await sharp(await response.body()).raw().toBuffer({ resolveWithObject: true })
+    const at = (x: number) => (data[x * info.channels]! > 128 ? 'red' : 'blue')
+    return { size: [info.width, info.height], left: at(5), right: at(info.width - 6) }
+  }
+  const sheet = page.getByRole('dialog', { name: 'Crop photo' })
+  const dragBy = async (share: number) => {
+    // Waits until the sheet has stopped sliding up.
+    await sheet.getByRole('group').hover()
+    const frame = (await sheet.getByRole('group').boundingBox())!
+    const y = frame.y + frame.height / 2
+    await page.mouse.move(frame.x + frame.width / 2, y)
+    await page.mouse.down()
+    await page.mouse.move(frame.x + frame.width * (0.5 + share), y, { steps: 5 })
+    await page.mouse.up()
+  }
+
+  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, 'Add a photo').click()
+  await (await chooser).setFiles({ name: 'dinner.png', mimeType: 'image/png', buffer: photo })
+  await expect(sheet.getByRole('slider', { name: 'Zoom' })).toBeEnabled()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/crop.png` })
+  await dragBy(0.6)
+  await sheet.getByRole('button', { name: 'Use photo' }).click()
+  await expect(sheet).toHaveCount(0)
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('dinner', { dinnerId }).dinner.photoId).not.toBeNull()
+  expect(await coloursOf()).toEqual({ size: [400, 400], left: 'red', right: 'red' })
+  const { photoId } = app.read('dinner', { dinnerId }).dinner
+
+  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await button(page, 'Crop photo').click()
+  await sheet.getByRole('slider', { name: 'Zoom' }).fill('2')
+  await dragBy(-0.9)
+  await sheet.getByRole('button', { name: 'Use photo' }).click()
+  await expect(sheet).toHaveCount(0)
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('dinner', { dinnerId }).dinner.photoId).not.toBe(photoId)
+  expect(await coloursOf()).toEqual({ size: [200, 200], left: 'blue', right: 'blue' })
 })
 
 test('a batch whose answer was lost is counted once when the person taps again', async ({ app, browser }) => {

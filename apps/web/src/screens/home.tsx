@@ -2,7 +2,7 @@
 
 import { dayOfMonth, formatAmount, formatMoney, longDate, shortDate, statusOf, weekday } from '@planner/core/domain'
 import type { QueryResult } from '@planner/core'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Undo2, Utensils } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Star, Undo2, Utensils } from 'lucide-react'
 import { useChange, useRead } from '@/client/api'
 import { useList } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
@@ -158,7 +158,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
           ) : (
             <>
               {isEasy && day.day <= today ? (
-                <Button look="outline" className={main} icon={Check} disabled={cooked.isBusy} onClick={markCooked}>Cooked</Button>
+                <Button look="outline" className={main} icon={Star} disabled={cooked.isBusy} onClick={markCooked}>Rate dinner</Button>
               ) : (
                 <Button look="outline" className={main} href={isToday ? `${dinnerHref}&tab=steps` : dinnerHref}>{isToday ? 'Start cooking' : 'Open dinner'}</Button>
               )}

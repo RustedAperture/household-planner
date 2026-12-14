@@ -2,12 +2,12 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatAmount, longDate, monthDay, scaleIngredients, shortDate, stepText } from '@planner/core/domain'
-import { ArrowLeftRight, CalendarPlus, Check, Clock, CookingPot, ExternalLink, History, Pencil, Plus, Star } from 'lucide-react'
+import { ArrowLeftRight, CalendarPlus, Clock, CookingPot, ExternalLink, History, Pencil, Plus, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Stars, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
 import { BatchSheet, batchText, SauceSheet } from './sauces'
@@ -19,10 +19,10 @@ export function Dinner() {
   const { data, error, refetch } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') })
   const home = useRead('home')
   if (!data) return <Screen><Top title="Dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
-  return <Details data={data} today={home.data?.today ?? ''} startsWithSteps={get('tab') === 'steps'} />
+  return <Details data={data} today={home.data?.today ?? ''} startsWithSteps={get('tab') === 'steps'} startsWithSauces={get('sauces')?.split(',')} />
 }
 
-function Details({ data, today, startsWithSteps }: { data: DinnerData; today: string; startsWithSteps: boolean }) {
+function Details({ data, today, startsWithSteps, startsWithSauces }: { data: DinnerData; today: string; startsWithSteps: boolean; /** Opens the choice of sauces with these ticked. */ startsWithSauces?: string[] }) {
   const { dinner, planned } = data
   const isEasy = dinner.type === 'Easy'
   const isSauce = data.batch !== null
@@ -33,7 +33,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
   }, [isCooking])
   const [servings, setServings] = useState(data.servings)
   const [isSavingServings, setIsSavingServings] = useState(false)
-  const [open, setOpen] = useState<'history' | 'original' | 'plan' | 'remove' | 'sauces' | 'batch' | null>(null)
+  const [open, setOpen] = useState<'history' | 'original' | 'plan' | 'remove' | 'sauces' | 'batch' | null>(startsWithSauces ? 'sauces' : null)
   // Kept until the batch is saved, so tapping again after a lost answer counts it once.
   const [batchId, setBatchId] = useState(() => crypto.randomUUID())
   const timers = useTimers()
@@ -122,9 +122,9 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
             : !planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
             : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
             : isCooking || !hasSteps ? (
-              <Button icon={canCook ? Check : undefined} disabled={!canCook || cooked.isBusy} onClick={async () => {
+              <Button icon={canCook ? Star : undefined} disabled={!canCook || cooked.isBusy} onClick={async () => {
                 if (await cooked.run({ plannedId: planned.id })) go(`/rate?planned=${planned.id}`, { isReplacing: true })
-              }}>{canCook ? 'Cooked' : `Planned ${shortDate(planned.day)}`}</Button>
+              }}>{canCook ? 'Rate dinner' : `Planned ${shortDate(planned.day)}`}</Button>
             ) : <Button onClick={() => setIsCooking(true)}>Start cooking</Button>}
           {(data.history.length > 0 || data.original) && <Button look="outline" size="icon" icon={History} aria-label="History" onClick={() => setOpen('history')} />}
         </div>
@@ -151,7 +151,10 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
       )}
       {open === 'plan' && <PlanSheet dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
       {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} isSauce={isSauce} onClose={() => setOpen(null)} />}
-      {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={sauces.map((s) => s.id)} onClose={() => setOpen(null)} />}
+      {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={startsWithSauces ?? sauces.map((s) => s.id)} onClose={() => {
+        setOpen(null)
+        if (startsWithSauces) go(`/dinner?${planned ? `planned=${planned.id}` : `id=${dinner.id}`}`, { isReplacing: true })
+      }} />}
       {open === 'batch' && <BatchSheet batchId={batchId} onClose={() => { setOpen(null); setBatchId(crypto.randomUUID()) }} />}
     </Screen>
   )
@@ -287,11 +290,9 @@ export function RateDinner() {
 function RateForm({ data }: { data: QueryResult<'rating'> }) {
   const [rating, setRating] = useState(data.rating)
   const [note, setNote] = useState(data.note)
-  const [photoId, setPhotoId] = useState(data.photoId)
   // Only what this person changed, so saving keeps what the other one counted meanwhile.
   const [left, setLeft] = useState(new Map<string, number>())
   const rate = useChange('rateDinner')
-  const update = useChange('updateDinner')
   return (
     <Screen>
       <Top title={data.name} parent="/" />
@@ -317,20 +318,15 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
           </Column>
           <Column>
             <Field label="Notes"><TextArea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-            {photoId && <Photo id={photoId} alt={`Your photo of ${data.name}`} className="h-48 w-full" />}
-            <div className="grid grid-cols-2 gap-2.5">
-              <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} className="px-2" onPhoto={setPhotoId} />
-              <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>
-            </div>
+            <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>
           </Column>
         </Columns>
       </Body>
       <Footer>
         <Button disabled={rate.isBusy} onClick={async () => {
           const changed = [...left].map(([pantryItemId, dinnersLeft]) => ({ pantryItemId, dinnersLeft }))
-          if (!(await rate.run({ plannedId: data.plannedId, rating, note, photoId, left: changed }))) return
+          if (!(await rate.run({ plannedId: data.plannedId, rating, note, left: changed }))) return
           back('/')
-          if (photoId && photoId !== data.photoId) toast('Use this photo for the dinner too?', { label: 'Yes', run: () => void update.run({ dinnerId: data.dinnerId, photoId }) })
         }}>Save</Button>
       </Footer>
     </Screen>

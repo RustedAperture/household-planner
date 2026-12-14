@@ -64,6 +64,13 @@
       "when": 1797207533059,
       "tag": "0008_tags_and_departments",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797224682924,
+      "tag": "0009_cropped_photos",
+      "breakpoints": true
     }
   ]
 }
