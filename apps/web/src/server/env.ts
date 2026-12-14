@@ -33,6 +33,8 @@ export const env = {
   get migrationsDir() { return folder('MIGRATIONS_DIR', '../../packages/database/migrations') },
   /** Where agents keep files people attach. Photos are only downloaded from these. */
   get agentFileHosts() { return (process.env.AGENT_FILE_HOSTS || 'oaiusercontent.com,openai.com,chatgpt.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) },
+  /** Where the receipt reader is. Null when this household does not use one. */
+  get readerUrl() { return process.env.READER_URL?.replace(/\/+$/, '') || null },
   /** The header the reverse proxy puts the visitor's address in, such as cf-connecting-ip. */
   get ipHeader() { return process.env.CLIENT_IP_HEADER || 'x-forwarded-for' },
   get mail() {
