@@ -79,6 +79,8 @@ export type ShoppingChange = { id: string; at: number } & (
 
 export interface AddItemInput {
   tripId: string
+  /** Meant for the next list, whichever that is by the time it arrives. */
+  isForNextList?: boolean
   itemId: string
   name: string
   amount?: number | null

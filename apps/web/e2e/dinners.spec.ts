@@ -322,3 +322,13 @@ test('a dinner is tagged, then found by its tag', async ({ app, browser }) => {
   await page.getByLabel('Search dinners').fill('asian')
   await expect(dinners).toHaveText([/Frozen dumplings/])
 })
+
+test('saving a dinner keeps what the other person changed while it was open', async ({ app, browser }) => {
+  const dinnerId = addPasta(app)
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await page.getByLabel('Note').fill('Extra garlic')
+  app.run('updateDinner', { dinnerId, tags: ['Italian'] }, app.sam)
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('dinner', { dinnerId }).dinner).toMatchObject({ note: 'Extra garlic', tags: ['Italian'] })
+})

@@ -183,5 +183,9 @@ it('keeps one spelling of a tag', () => {
   const [first, second] = [home.addDinner('Katsu', []), home.addDinner('Udon soup', [])]
   home.run(home.alex, 'updateDinner', { dinnerId: first, tags: ['Asian'] })
   home.run(home.sam, 'updateDinner', { dinnerId: second, tags: ['asian', 'Soup', 'soup'] })
-  expect(read(home.db, home.alex, 'dinners', {}, home.now).map((d) => d.tags)).toEqual([['Asian'], ['Asian', 'Soup']])
+  const tags = () => read(home.db, home.alex, 'dinners', {}, home.now).map((d) => d.tags)
+  expect(tags()).toEqual([['Asian'], ['Asian', 'Soup']])
+  // Nothing else has it, so this is a correction.
+  home.run(home.sam, 'updateDinner', { dinnerId: second, tags: ['Asian', 'SOUP'] })
+  expect(tags()).toEqual([['Asian'], ['Asian', 'SOUP']])
 })

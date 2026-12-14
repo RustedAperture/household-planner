@@ -622,6 +622,39 @@ describe('food to use soon', () => {
   })
 })
 
+describe('an item typed for the next list that arrives late', () => {
+  const add = (home: ReturnType<typeof testHousehold>, tripId: string, isForNextList?: boolean) => home.run(home.alex, 'addItem', { tripId, itemId: randomUUID(), name: 'Milk', isForNextList })
+  const names = (home: ReturnType<typeof testHousehold>, tripId: string) => home.shopping(tripId).items.map((i) => i.name)
+
+  it.each([
+    ['finished', (home: ReturnType<typeof testHousehold>, tripId: string) => home.run(home.sam, 'finishTrip', { tripId, isDone: true })],
+    ['deleted', (home: ReturnType<typeof testHousehold>, tripId: string) => home.run(home.sam, 'removeTrip', { tripId })],
+  ])('goes on the one after it when that trip was %s', (_, close) => {
+    const home = testHousehold()
+    const [first, second] = [home.addTrip('2026-12-12'), home.addTrip('2026-12-19')]
+    close(home, first)
+    add(home, first, true)
+    expect(names(home, second)).toEqual(['Milk'])
+  })
+
+  it('stays where it was typed when there is no other list, or when it was typed on that list', () => {
+    const home = testHousehold()
+    const first = home.addTrip('2026-12-12')
+    home.run(home.sam, 'finishTrip', { tripId: first, isDone: true })
+    add(home, first, true)
+    home.addTrip('2026-12-19')
+    add(home, first)
+    expect(names(home, first)).toEqual(['Milk', 'Milk'])
+  })
+})
+
+it('takes a name in any alphabet', () => {
+  const home = testHousehold()
+  const tripId = home.addTrip()
+  for (const name of ['豆腐', '김치']) home.addItem(tripId, name)
+  expect(checksFor(home.shopping(tripId)).filter((c) => c.kind === 'duplicate')).toEqual([])
+})
+
 describe('departments the household chose', () => {
   const withDepartments = (...names: string[]) => {
     const home = testHousehold()
@@ -638,6 +671,19 @@ describe('departments the household chose', () => {
     set({ name: 'Corner aisle', isFood })
     home.run(home.alex, 'tickItem', { itemId: home.addItem(home.addTrip(), 'Soy sauce', { department: 'Corner aisle' }), seen: [] })
     expect(home.pantry()).toEqual(pantry)
+  })
+
+  it('finds the last choice for a food, also when it was made on an older list', () => {
+    const { home } = withDepartments('Produce', 'Salad bar')
+    const older = home.addItem(home.addTrip('2026-12-12'), 'Spinach')
+    home.setNow(NOON + DAY)
+    const newer = home.addTrip('2026-12-14')
+    home.addItem(newer, 'Spinach')
+    home.run(home.alex, 'updateItem', { itemId: older, department: 'Salad bar' })
+    home.setNow(NOON + 2 * DAY)
+    const next = home.addTrip('2026-12-15')
+    home.addItem(next, 'Spinach')
+    for (const tripId of [newer, next]) expect(home.shopping(tripId).items[0]!.department).toBe('Salad bar')
   })
 
   it('remembers the last department someone chose for a food', () => {

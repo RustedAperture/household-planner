@@ -30,7 +30,7 @@ import { pricesFor } from './prices'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
-import { compareList, listItems, peopleOf, planTrip, shoppingSnapshot } from './trips'
+import { compareList, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
@@ -41,14 +41,6 @@ interface Query<S extends z.ZodType = z.ZodType, R = unknown> {
   run(db: Reader, actor: Actor, input: z.output<S>, now: number): R
 }
 const query = <S extends z.ZodType, R>(definition: Query<S, R>): Query<S, R> => definition
-
-const tripsOf = (db: Reader, householdId: string) => db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt))).orderBy(desc(trip.shopOn)).all()
-
-/** The list to add to. One from a past day that was shopped is not it, even if nobody said shopping is done. */
-function nextTrip(db: Reader, householdId: string, today: string) {
-  const open = tripsOf(db, householdId).filter((t) => t.doneAt === null).reverse()
-  return open.find((t) => t.shopOn >= today) ?? open.findLast((t) => liveMarks(db, householdId, t.id).size === 0) ?? null
-}
 
 const receiptsWhere = (db: Reader, householdId: string, status: 'draft' | 'confirmed') =>
   db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.status, status), isNull(receipt.removedAt))).orderBy(desc(receipt.boughtOn), desc(receipt.createdAt)).all()
@@ -544,6 +536,7 @@ export const queries = {
         favouriteSources: home.favouriteSources,
         departments: departmentsOf(db, householdId),
         hiddenDepartments: hiddenDepartments(db, householdId),
+        nonFoodDepartments: ['Household', ...home.nonFoodDepartments],
         agentNote: home.agentNote,
         agentAccess: home.agentAccess,
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay, isMovedByTrip: home.isPeriodMovedByTrip },

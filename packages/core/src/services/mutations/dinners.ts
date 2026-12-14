@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, gt, inArray, isNull, like } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   changeForDay,
@@ -54,8 +54,8 @@ function toRecipe(input: z.output<typeof recipeInput>): Recipe {
 }
 
 /** "asian" and "Asian" are one tag, spelled the way the household first wrote it. */
-function oneSpelling(change: Change, typed: string[]): string[] {
-  const used = change.db.select({ tags: schema.dinner.tags }).from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), isNull(schema.dinner.removedAt))).orderBy(schema.dinner.createdAt).all().flatMap((d) => d.tags)
+function oneSpelling(change: Change, typed: string[], dinnerId: string): string[] {
+  const used = change.db.select({ tags: schema.dinner.tags }).from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), ne(schema.dinner.id, dinnerId), isNull(schema.dinner.removedAt))).orderBy(schema.dinner.createdAt).all().flatMap((d) => d.tags)
   const spelled = [...used, ...typed]
   return [...new Set(typed.map((tag) => spelled.find((s) => s.toLowerCase() === tag.toLowerCase())!))]
 }
@@ -125,7 +125,7 @@ export const dinnerMutations = {
         name: input.name,
         type: input.type,
         servings: input.servings,
-        tags: oneSpelling(change, input.tags),
+        tags: oneSpelling(change, input.tags, input.dinnerId),
         source: input.source,
         sourceUrl: input.sourceUrl,
         isOwn: input.source === '' && input.sourceUrl === '',
@@ -166,7 +166,7 @@ export const dinnerMutations = {
         id: input.dinnerId,
         name: input.name,
         type: 'Easy',
-        tags: oneSpelling(change, input.tags),
+        tags: oneSpelling(change, input.tags, input.dinnerId),
         recipe: { ingredients: [], steps: [] },
         photoId: input.photoId ?? null,
         preferredItemId,
@@ -289,7 +289,7 @@ export const dinnerMutations = {
       if (dinner.type === 'Sauce' && patch.type) throw new RuleError('bad-type', 'A sauce cannot become a dinner.')
       if (dinner.type !== 'Sauce' && patch.makes) throw new RuleError('bad-type', 'Only a sauce makes several dinners.')
       if (dinner.type === 'Sauce' && patch.tags) throw new RuleError('bad-type', 'Only a dinner has tags.')
-      change.update('dinner', dinnerId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags) }) })
+      change.update('dinner', dinnerId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags, dinnerId) }) })
       if (dinner.type !== 'Sauce') return
       // The batch in the pantry is found by the sauce's name, so it has to learn the new one.
       const batch = findByFood(pantryItems(change.db, change.householdId), foodKey(dinner.name))

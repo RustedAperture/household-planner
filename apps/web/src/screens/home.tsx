@@ -188,7 +188,7 @@ function ListCard({ trip }: { trip: NonNullable<HomeData['trip']> }) {
         {view && <span className="text-sm text-muted-foreground">{left.length} to buy</span>}
         <Forward />
       </Link>
-      <AddItem store={store} className="mb-2" />
+      <AddItem isForNextList store={store} className="mb-2" />
       <ul className="divide-y">
         {left.slice(0, NEWEST).map((i) => (
           <li key={i.id}>

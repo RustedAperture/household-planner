@@ -104,9 +104,9 @@ function StoreSheet({ store, onClose }: { store?: SettingsData['stores'][number]
   )
 }
 
-export const Departments = () => <SettingsScreen title="Departments">{(data) => <DepartmentForm saved={data.departments} hidden={data.hiddenDepartments} />}</SettingsScreen>
+export const Departments = () => <SettingsScreen title="Departments">{(data) => <DepartmentForm saved={data.departments} hidden={data.hiddenDepartments} nonFood={data.nonFoodDepartments} />}</SettingsScreen>
 
-function DepartmentForm({ saved, hidden }: { saved: string[]; hidden: string[] }) {
+function DepartmentForm({ saved, hidden, nonFood }: { saved: string[]; hidden: string[]; nonFood: string[] }) {
   const [order, setOrder] = useState(saved)
   const [added, setAdded] = useState<Record<string, boolean>>({})
   const [isAdding, setIsAdding] = useState(false)
@@ -164,6 +164,7 @@ function DepartmentForm({ saved, hidden }: { saved: string[]; hidden: string[] }
         <AddDepartment
           shown={order}
           removed={[...new Set([...saved, ...hidden])].filter((d) => !order.includes(d))}
+          holdsFood={(name) => added[name] ?? !nonFood.includes(name)}
           onClose={() => setIsAdding(false)}
           onAdd={(name, isFood) => {
             setOrder(order.toSpliced(order.indexOf('Other'), 0, name))
@@ -176,11 +177,13 @@ function DepartmentForm({ saved, hidden }: { saved: string[]; hidden: string[] }
   )
 }
 
-function AddDepartment({ shown, removed, onAdd, onClose }: { shown: string[]; removed: string[]; onAdd: (name: string, isFood?: boolean) => void; onClose: () => void }) {
+function AddDepartment({ shown, removed, holdsFood, onAdd, onClose }: { shown: string[]; removed: string[]; holdsFood: (name: string) => boolean; onAdd: (name: string, isFood?: boolean) => void; onClose: () => void }) {
   const [typed, setTyped] = useState('')
-  const [isFood, setIsFood] = useState(true)
-  const name = typed.trim()
-  const isSame = (other: string) => other.toLowerCase() === name.toLowerCase()
+  const isSame = (other: string) => other.toLowerCase() === typed.trim().toLowerCase()
+  const name = removed.find(isSame) ?? typed.trim()
+  // One that was removed starts out as it was.
+  const [chosen, setChosen] = useState<boolean>()
+  const isFood = chosen ?? holdsFood(name)
   const isShown = shown.some(isSame)
   return (
     <Sheet title="Add a department" isOpen onClose={onClose}>
@@ -191,11 +194,11 @@ function AddDepartment({ shown, removed, onAdd, onClose }: { shown: string[]; re
       )}
       <form className="flex flex-col gap-[18px]" onSubmit={(event) => {
         event.preventDefault()
-        onAdd(removed.find(isSame) ?? name, isFood)
+        onAdd(name, isFood)
       }}>
         <Field label="Name" hint={isShown ? 'It is already in the list.' : undefined}><Input required maxLength={40} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
         <div>
-          <SwitchRow label="It holds food" isOn={isFood} onChange={setIsFood} />
+          <SwitchRow label="It holds food" isOn={isFood} onChange={setChosen} />
           <p className="text-sm text-muted-foreground">Food goes into the pantry once you buy it.</p>
         </div>
         <Button type="submit" disabled={!name || isShown}>Add</Button>

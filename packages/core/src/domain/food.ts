@@ -31,7 +31,7 @@ export function foodWords(name: string): string[] {
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/['’]/g, '')
-    .split(/[^a-z0-9%]+/)
+    .split(/[^\p{L}\p{N}%]+/u)
     .filter(Boolean)
     .map(singular)
 }

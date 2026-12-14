@@ -95,9 +95,10 @@ const typeOptions = TYPES.map((t) => ({ value: t, label: t }))
 
 const FIRST_TAGS = ['American', 'Asian', 'Indian', 'Italian', 'Mexican', 'Quick', 'Soup']
 
-function TagField({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+function TagField({ tags, onChange, dinnerId }: { tags: string[]; onChange: (tags: string[]) => void; dinnerId?: string }) {
   const { data } = useRead('dinners')
-  return <WordList label="Tags" values={tags} onChange={onChange} options={[...new Set([...tagsOf(data ?? []), ...FIRST_TAGS])]} maxLength={40} />
+  const others = (data ?? []).filter((d) => d.id !== dinnerId)
+  return <WordList label="Tags" values={tags} onChange={onChange} options={[...new Set([...tagsOf(others), ...FIRST_TAGS])]} maxLength={40} />
 }
 
 export function NewDinner() {
@@ -241,8 +242,10 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
 
   const save = async (scope: 'all' | 'day', isOverwriting = false) => {
     if (scope === 'all') {
-      const { type, ...rest } = about
-      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(isSauce ? { makes } : { tags, ...(!isEasy && { type }) }), photoId }))) return
+      // Only what this person changed, or it would put back what the other one changed since.
+      const opened: Record<string, unknown> = { ...dinner, makes: data.batch?.makes ?? 1 }
+      const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
+      if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
     }
     if (!isEasy) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe: toRecipe(rows, steps), seenRev: data.rev, isOverwriting }, {
@@ -271,7 +274,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
             <Section title="About" className="gap-4">
               <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
               {!isEasy && !isSauce && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
-              {!isSauce && <TagField tags={tags} onChange={setTags} />}
+              {!isSauce && <TagField tags={tags} onChange={setTags} dinnerId={dinner.id} />}
               <div className="grid grid-cols-2 gap-2.5">
                 <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
                 <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>

@@ -90,7 +90,7 @@ const WRITES: Record<string, Write> = {
   create_trip: { name: 'createTrip', newId: 'tripId', about: 'Start a shopping trip. Its list is made from the dinners between the first and last dinner, less what is at home.' },
   update_trip: { name: 'updateTrip', about: 'Change a trip’s shopping day or dinner dates.' },
   remake_list: { name: 'remakeList', about: 'Make a trip’s list again from the plan. Prices, stores and ticks stay. Use preview_list_changes first, and send its keys.' },
-  add_list_item: { name: 'addItem', newId: 'itemId', about: 'Add an item to a trip’s list.' },
+  add_list_item: { name: 'addItem', newId: 'itemId', about: 'Add an item to a trip’s list.', preset: { isForNextList: false } },
   add_foods_to_list: { name: 'addFoods', about: 'Put several foods on a trip’s list at once, with their last price and store. Foods already on it are skipped.' },
   tick_list_item: { name: 'tickItem', about: 'Mark an item as bought, only when the person says they bought it. It goes into the pantry. Only a person can untick it.', preset: { seen: [] } },
   update_list_item: { name: 'updateItem', about: 'Change an item’s amount, store, department, price or where the price came from.' },

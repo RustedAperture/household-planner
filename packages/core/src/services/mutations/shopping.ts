@@ -8,11 +8,11 @@ import { amount, cents, day, department, id, name, unit } from '../inputs'
 import { checkDepartment } from '../departments'
 import { foodsOf, tripItems } from '../items'
 import { changeMarks, keepTrip, liveMarks } from '../marks'
-import { loadPeriods } from '../periods'
+import { loadPeriods, today } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { bump, relabelLines } from './receipts'
-import { askKey, compareList, knownDetails, needsOf, planTrip, remakeList, setNeeds } from '../trips'
+import { askKey, compareList, knownDetails, needsOf, nextTrip, planTrip, remakeList, setNeeds, tripsOf } from '../trips'
 
 const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
 
@@ -66,6 +66,18 @@ function openTrip(change: Change, tripId: string) {
 }
 
 const lastPosition = (db: Reader, householdId: string, tripId: string) => Math.max(0, ...tripItems(db, householdId, tripId).map((i) => i.position))
+
+/** The same food on the other open lists moves too, so the household's last choice is the one a new item finds. */
+function moveSameFood(change: Change, itemId: string, department: string) {
+  const { db, householdId } = change
+  const { foodKey } = change.need('tripItem', itemId)
+  for (const open of tripsOf(db, householdId).filter((t) => t.doneAt === null)) {
+    for (const other of tripItems(db, householdId, open.id).filter((i) => i.foodKey === foodKey && i.department !== department)) {
+      change.update('tripItem', other.id, { department })
+      refreshItemStock(change, other.id)
+    }
+  }
+}
 
 const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
   mutation({
@@ -164,6 +176,7 @@ export const shoppingMutations = {
     isOffline: true,
     input: z.object({
       tripId: id,
+      isForNextList: z.boolean().optional(),
       itemId: id,
       name,
       amount: amount.optional(),
@@ -177,8 +190,12 @@ export const shoppingMutations = {
     }),
     run(change, input) {
       const { db, householdId } = change
-      keepTrip(change, input.tripId)
-      openTrip(change, input.tripId)
+      const asked = change.need('trip', input.tripId)
+      // It was typed for the next list, and the other person finished or deleted that trip before it arrived.
+      const instead = input.isForNextList && (asked.doneAt !== null || asked.removedAt !== null) ? nextTrip(db, householdId, today(db, householdId, change.now)) : null
+      const tripId = instead?.id ?? input.tripId
+      keepTrip(change, tripId)
+      openTrip(change, tripId)
       const food = foodKey(input.name)
       if (!food) throw new RuleError('bad-name', 'Give the item a name.')
       checkDepartment(db, householdId, input.department)
@@ -186,7 +203,7 @@ export const shoppingMutations = {
       const quantity = { amount: input.amount ?? null, unit: normalUnit(input.unit ?? '') }
       change.insert('tripItem', {
         id: input.itemId,
-        tripId: input.tripId,
+        tripId,
         name: input.name,
         foodKey: food,
         ...quantity,
@@ -197,7 +214,7 @@ export const shoppingMutations = {
         covers: new Set(input.plannedIds).size,
         addedBy: change.actor.userId,
         createdAt: change.at,
-        position: lastPosition(db, householdId, input.tripId) + 1,
+        position: lastPosition(db, householdId, tripId) + 1,
       })
       if (input.plannedIds?.length) setNeeds(change, input.itemId, { foodKey: food, needs: input.plannedIds.map((plannedId) => ({ plannedId, foodKey: food, amount: null, unit: '' })) })
       return { itemId: input.itemId }
@@ -244,6 +261,7 @@ export const shoppingMutations = {
         ...(patch.quotedCents !== undefined && patch.quotedCents !== item.quotedCents && { priceSource: patch.priceSource ?? '' }),
       })
       refreshItemStock(change, itemId)
+      if (patch.department !== undefined && patch.department !== item.department) moveSameFood(change, itemId, patch.department)
       if (patch.name !== undefined) relabelLines(change, item.tripId)
     },
   }),

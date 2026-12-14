@@ -454,7 +454,10 @@ test('a department is added for an item, and one that is removed goes under Othe
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
   await openList(page, tripId)
-  await expect(department(page, 'Other')).toContainText('2')
+  await page.getByLabel('Add an item').fill('Detergent')
+  await page.getByRole('button', { name: 'Add item' }).click()
+  await expect(page.getByText('Detergent added to Other')).toBeVisible()
+  await expect(department(page, 'Other')).toContainText('3')
   await page.goto(`/trip?id=${tripId}&item=${shampoo}`)
   await page.getByRole('combobox', { name: 'Department' }).selectOption('Pharmacy')
   await page.getByRole('button', { name: 'Save' }).click()

@@ -395,6 +395,14 @@ function serverChecks(db: Reader, householdId: string, row: Row<'trip'>, now: nu
   return checks
 }
 
+export const tripsOf = (db: Reader, householdId: string) => db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt))).orderBy(desc(trip.shopOn)).all()
+
+/** The list to add to. One from a past day that was shopped is not it, even if nobody said shopping is done. */
+export function nextTrip(db: Reader, householdId: string, today: string) {
+  const open = tripsOf(db, householdId).filter((t) => t.doneAt === null).reverse()
+  return open.find((t) => t.shopOn >= today) ?? open.findLast((t) => liveMarks(db, householdId, t.id).size === 0) ?? null
+}
+
 export function latestTrip(db: Reader, householdId: string) {
-  return db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt))).orderBy(desc(trip.shopOn)).all().find((t) => t.shopOn <= today(db, householdId)) ?? null
+  return tripsOf(db, householdId).find((t) => t.shopOn <= today(db, householdId)) ?? null
 }
