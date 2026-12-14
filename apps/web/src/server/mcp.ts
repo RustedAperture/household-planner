@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isAgentConnected, actorFor, mutations, read, RuleError, type Actor, type MutationName } from '@planner/core'
-import { formatAmount, isDay, statusOf } from '@planner/core/domain'
+import { formatAmount, isDay, shownDepartment, statusOf } from '@planner/core/domain'
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { db } from './db'
@@ -34,18 +34,19 @@ const VIEWS: Record<string, Reply> = {
     return { household, today: home.today, timeZone, notes: agentNote, youMayChange: agentAccess, plan: home.days, dinnersPerWeek, gymDays: home.gymDays, favouriteSources, preferredItems: items, preferredStores: stores, cards: cards.map(({ id, name }) => ({ id, name })), budgets: budgets.map(({ id, name }) => ({ id, name })), budgetLeft: home.left, receiptsToReview: home.toReview, openTrips: trips.open }
   }),
   get_plan: view('What is planned between two dates.', z.object({ first: today, last: today }), (actor, input) => read(db(), actor, 'tripDinners', input)),
-  list_dinners: view('Every saved dinner with its type, rating and source.', z.object({}), (actor) => read(db(), actor, 'dinners', {})),
+  list_dinners: view('Every saved dinner with its type, tags, rating and source.', z.object({}), (actor) => read(db(), actor, 'dinners', {})),
   list_breakfasts_and_snacks: view('The breakfasts, lunches and snacks the household picks from by mood, the kinds of each with what they need, and what is at home or on the next list.', z.object({}), (actor) => read(db(), actor, 'usuals', {})),
   list_sauces: view('Every saved sauce, how many dinners a batch makes, and how many the batch at home still covers.', z.object({}), (actor) => read(db(), actor, 'sauces', {})),
   get_dinner: view('One dinner, or one sauce by its id as dinnerId, with ingredients, steps, sauces, notes and history. Give plannedId to see it as planned for one day. Keep "rev" for edit_recipe.', z.object({ dinnerId: id.optional(), plannedId: id.optional() }), (actor, input) => read(db(), actor, 'dinner', input)),
   get_pantry: view('What is at home, where it is, how many dinners it still makes, and which planned dinners use it.', z.object({}), (actor) => read(db(), actor, 'pantry', {})),
   list_trips: view('Open and earlier shopping trips, and the dates the next one would have.', z.object({}), (actor) => read(db(), actor, 'trips', {})),
   get_shopping_list: view('One trip’s list, with each item’s store, quoted price, dinners and whether it is bought, and what still needs checking.', z.object({ tripId: id }), (actor, input) => {
-    const { trip, items, stores, checks, answered } = read(db(), actor, 'shopping', input)
+    const { trip, items, stores, departments, checks, answered } = read(db(), actor, 'shopping', input)
     return {
       trip,
       stores,
-      items: items.map((i) => ({ id: i.id, name: i.name, amount: i.amount, unit: i.unit, shown: formatAmount(i), department: i.department, storeId: i.storeId, quotedCents: i.quotedCents, priceSource: i.priceSource, isOptional: i.isOptional, status: statusOf(i.marks), dinners: i.dinners })),
+      departments,
+      items: items.map((i) => ({ id: i.id, name: i.name, amount: i.amount, unit: i.unit, shown: formatAmount(i), department: shownDepartment(i.department, departments), storeId: i.storeId, quotedCents: i.quotedCents, priceSource: i.priceSource, isOptional: i.isOptional, status: statusOf(i.marks), dinners: i.dinners })),
       checks: checks.filter((c) => !answered.includes(c.key)).map((c) => ({ title: c.title, dinner: c.dinner })),
     }
   }),
@@ -69,13 +70,13 @@ interface Write {
 }
 
 const WRITES: Record<string, Write> = {
-  add_dinner: { name: 'addDinner', newId: 'dinnerId', about: 'Save a new dinner. Write amounts inside the steps the same way as in the ingredients ("300 g mushrooms") so they scale together.' },
+  add_dinner: { name: 'addDinner', newId: 'dinnerId', about: 'Save a new dinner. Write amounts inside the steps the same way as in the ingredients ("300 g mushrooms") so they scale together. Tags are its cuisine and anything else to find it by. Use ones that list_dinners already shows where they fit.' },
   add_easy_dinner: { name: 'addEasyDinner', newId: 'dinnerId', about: 'Save a ready-made dinner such as frozen pizza, with brands and how many to keep on hand.' },
   save_breakfast_or_snack: { name: 'saveUsual', newId: 'usualId', isIdOptional: true, about: 'Add a breakfast, lunch or snack to pick from, or replace one by its id. Lunch goes under Breakfast. Each kind has its own foods to buy, such as a salmon bagel.' },
   remove_breakfast_or_snack: { name: 'removeUsual', about: 'Take one out of the rotation.', isRemoving: true },
   add_sauce: { name: 'addSauce', newId: 'sauceId', about: 'Save a new sauce. "makes" is how many dinners one batch is enough for. The amounts are for the whole batch.' },
   set_sauces: { name: 'setSauces', about: 'Choose all the sauces that go with a dinner, for every date ("all") or for one planned day ("day"). Send the complete list. An empty list takes them off.' },
-  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s or a sauce’s name, type, source, link, note or photo, or how many dinners a sauce makes.' },
+  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s or a sauce’s name, type, source, link, note, tags or photo, or how many dinners a sauce makes.' },
   edit_recipe: { name: 'editRecipe', about: 'Replace a dinner’s or a sauce’s ingredients and steps, for every date ("all") or for one planned day ("day"). Keep the ids of parts you did not remove. seenRev is "rev" from get_dinner.' },
   remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner or sauce. Its history stays.', isRemoving: true },
   plan_dinner: { name: 'planDinner', about: 'Put a dinner on a day. It replaces what was planned there.' },

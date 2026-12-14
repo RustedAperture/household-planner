@@ -18,7 +18,7 @@ import {
 } from '../../domain'
 import { RuleError, type Change, type Entity } from '../change'
 import { recipeOn, type PlannedRow } from '../dinners'
-import { amount, day, id, name, note, servings, unit, webAddress } from '../inputs'
+import { amount, day, id, name, note, servings, tags, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, sauceIdsOn, toSauce } from '../sauces'
@@ -51,6 +51,13 @@ function toRecipe(input: z.output<typeof recipeInput>): Recipe {
     ...(i.isOptional && { isOptional: true }),
   }))
   return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: linkStep(s.text, ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
+}
+
+/** "asian" and "Asian" are one tag, spelled the way the household first wrote it. */
+function oneSpelling(change: Change, typed: string[]): string[] {
+  const used = change.db.select({ tags: schema.dinner.tags }).from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), isNull(schema.dinner.removedAt))).orderBy(schema.dinner.createdAt).all().flatMap((d) => d.tags)
+  const spelled = [...used, ...typed]
+  return [...new Set(typed.map((tag) => spelled.find((s) => s.toLowerCase() === tag.toLowerCase())!))]
 }
 
 function plannedOn(change: Change, on: string) {
@@ -106,6 +113,7 @@ export const dinnerMutations = {
       source: details.source.default(''),
       sourceUrl: details.sourceUrl.default(''),
       note: details.note.default(''),
+      tags: tags.default([]),
       photoId: id.nullish(),
       recipe: recipeInput,
       /** Also plans it for this day. */
@@ -117,6 +125,7 @@ export const dinnerMutations = {
         name: input.name,
         type: input.type,
         servings: input.servings,
+        tags: oneSpelling(change, input.tags),
         source: input.source,
         sourceUrl: input.sourceUrl,
         isOwn: input.source === '' && input.sourceUrl === '',
@@ -138,6 +147,7 @@ export const dinnerMutations = {
       brands: z.array(name).max(20).default([]),
       keepOnHand: z.int().min(0).max(20).default(1),
       atHome: z.int().min(0).max(50).default(0),
+      tags: tags.default([]),
       photoId: id.nullish(),
       day: day.optional(),
     }),
@@ -156,6 +166,7 @@ export const dinnerMutations = {
         id: input.dinnerId,
         name: input.name,
         type: 'Easy',
+        tags: oneSpelling(change, input.tags),
         recipe: { ingredients: [], steps: [] },
         photoId: input.photoId ?? null,
         preferredItemId,
@@ -271,13 +282,14 @@ export const dinnerMutations = {
 
   updateDinner: mutation({
     area: 'dinners',
-    input: z.object({ dinnerId: id, makes: makes.optional(), name: name.optional(), type: z.enum(DINNER_TYPES).optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), photoId: details.photoId.optional() }),
+    input: z.object({ dinnerId: id, makes: makes.optional(), name: name.optional(), type: z.enum(DINNER_TYPES).optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
     run(change, { dinnerId, ...patch }) {
       const dinner = change.need('dinner', dinnerId)
       if (dinner.type === 'Easy' && patch.type) throw new RuleError('bad-type', 'An easy dinner has no other type.')
       if (dinner.type === 'Sauce' && patch.type) throw new RuleError('bad-type', 'A sauce cannot become a dinner.')
       if (dinner.type !== 'Sauce' && patch.makes) throw new RuleError('bad-type', 'Only a sauce makes several dinners.')
-      change.update('dinner', dinnerId, patch)
+      if (dinner.type === 'Sauce' && patch.tags) throw new RuleError('bad-type', 'Only a dinner has tags.')
+      change.update('dinner', dinnerId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags) }) })
       if (dinner.type !== 'Sauce') return
       // The batch in the pantry is found by the sauce's name, so it has to learn the new one.
       const batch = findByFood(pantryItems(change.db, change.householdId), foodKey(dinner.name))

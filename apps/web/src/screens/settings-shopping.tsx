@@ -104,13 +104,15 @@ function StoreSheet({ store, onClose }: { store?: SettingsData['stores'][number]
   )
 }
 
-export const DepartmentOrder = () => <SettingsScreen title="Department order">{(data) => <DepartmentForm saved={data.departments} />}</SettingsScreen>
+export const Departments = () => <SettingsScreen title="Departments">{(data) => <DepartmentForm saved={data.departments} hidden={data.hiddenDepartments} />}</SettingsScreen>
 
-function DepartmentForm({ saved }: { saved: SettingsData['departments'] }) {
+function DepartmentForm({ saved, hidden }: { saved: string[]; hidden: string[] }) {
   const [order, setOrder] = useState(saved)
+  const [added, setAdded] = useState<Record<string, boolean>>({})
+  const [isAdding, setIsAdding] = useState(false)
   const [drag, setDrag] = useState<{ from: number; startY: number; by: number; rowHeight: number } | null>(null)
   const list = useRef<HTMLOListElement>(null)
-  const save = useChange('setDepartmentOrder')
+  const save = useChange('setDepartments')
   const within = (place: number) => Math.min(order.length - 1, Math.max(0, place))
   const to = drag && within(drag.from + Math.round(drag.by / drag.rowHeight))
   const move = (from: number, place: number) => {
@@ -127,11 +129,12 @@ function DepartmentForm({ saved }: { saved: SettingsData['departments'] }) {
   return (
     <>
       <Body className="gap-3.5">
-        <p className="text-muted-foreground">Drag them into the order you walk the store.</p>
+        <p className="text-muted-foreground">Drag them into the order you walk the store. Items in one you remove go under Other.</p>
         <ol ref={list} className="rounded-[14px] border bg-card select-none">
           {order.map((name, i) => (
             <li key={name} style={{ transform: `translateY(${shift(i)}px)` }} className={cn('flex h-13 items-center border-b bg-card pl-4 first:rounded-t-[14px] last:rounded-b-[14px] last:border-b-0', drag && (i === drag.from ? 'relative z-10 rounded-[14px] shadow-lg ring-2 ring-link' : 'transition-transform'))}>
-              <span className="flex-1 font-medium">{name}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+              {name !== 'Other' && <IconButton icon={X} label={`Remove ${name}`} className="text-muted-foreground" onClick={() => setOrder(order.filter((o) => o !== name))} />}
               <button
                 type="button"
                 aria-label={`Move ${name}, ${i + 1} of ${order.length}`}
@@ -154,9 +157,50 @@ function DepartmentForm({ saved }: { saved: SettingsData['departments'] }) {
             </li>
           ))}
         </ol>
+        <Button look="outline" icon={Plus} onClick={() => setIsAdding(true)}>Add a department</Button>
       </Body>
-      <Footer><Button disabled={save.isBusy} onClick={async () => { if (await save.run({ departments: order })) back('/settings') }}>Save</Button></Footer>
+      <Footer><Button disabled={save.isBusy} onClick={async () => { if (await save.run({ departments: order.map((name) => ({ name, isFood: added[name] })) })) back('/settings') }}>Save</Button></Footer>
+      {isAdding && (
+        <AddDepartment
+          shown={order}
+          removed={[...new Set([...saved, ...hidden])].filter((d) => !order.includes(d))}
+          onClose={() => setIsAdding(false)}
+          onAdd={(name, isFood) => {
+            setOrder(order.toSpliced(order.indexOf('Other'), 0, name))
+            if (isFood !== undefined) setAdded({ ...added, [name]: isFood })
+            setIsAdding(false)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+function AddDepartment({ shown, removed, onAdd, onClose }: { shown: string[]; removed: string[]; onAdd: (name: string, isFood?: boolean) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState('')
+  const [isFood, setIsFood] = useState(true)
+  const name = typed.trim()
+  const isSame = (other: string) => other.toLowerCase() === name.toLowerCase()
+  const isShown = shown.some(isSame)
+  return (
+    <Sheet title="Add a department" isOpen onClose={onClose}>
+      {removed.length > 0 && (
+        <Section title="Put one back">
+          <div className="flex flex-wrap gap-2">{removed.map((d) => <Button key={d} look="outline" size="small" icon={Plus} onClick={() => onAdd(d)}>{d}</Button>)}</div>
+        </Section>
+      )}
+      <form className="flex flex-col gap-[18px]" onSubmit={(event) => {
+        event.preventDefault()
+        onAdd(removed.find(isSame) ?? name, isFood)
+      }}>
+        <Field label="Name" hint={isShown ? 'It is already in the list.' : undefined}><Input required maxLength={40} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+        <div>
+          <SwitchRow label="It holds food" isOn={isFood} onChange={setIsFood} />
+          <p className="text-sm text-muted-foreground">Food goes into the pantry once you buy it.</p>
+        </div>
+        <Button type="submit" disabled={!name || isShown}>Add</Button>
+      </form>
+    </Sheet>
   )
 }
 

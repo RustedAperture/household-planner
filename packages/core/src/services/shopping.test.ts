@@ -621,3 +621,59 @@ describe('food to use soon', () => {
     expect(isUseSoon()).toBe(true)
   })
 })
+
+describe('departments the household chose', () => {
+  const withDepartments = (...names: string[]) => {
+    const home = testHousehold()
+    const set = (...departments: { name: string; isFood?: boolean }[]) => home.run(home.alex, 'setDepartments', { departments: [...departments, { name: 'Other' }] })
+    set(...names.map((name) => ({ name })))
+    return { home, set, settings: () => read(home.db, home.alex, 'settings', {}, home.now) }
+  }
+
+  it.each([
+    [true, { 'Soy sauce': 'in' }],
+    [false, {}],
+  ])('puts what is bought in an added one into the pantry only if it holds food: %s', (isFood, pantry) => {
+    const { home, set } = withDepartments()
+    set({ name: 'Corner aisle', isFood })
+    home.run(home.alex, 'tickItem', { itemId: home.addItem(home.addTrip(), 'Soy sauce', { department: 'Corner aisle' }), seen: [] })
+    expect(home.pantry()).toEqual(pantry)
+  })
+
+  it('remembers the last department someone chose for a food', () => {
+    const { home } = withDepartments('Produce', 'Salad bar')
+    home.addItem(home.addTrip(), 'Spinach')
+    home.setNow(NOON + DAY)
+    const latest = home.addTrip('2026-12-14')
+    home.run(home.alex, 'updateItem', { itemId: home.addItem(latest, 'Spinach'), department: 'Salad bar' })
+    home.setNow(NOON + 2 * DAY)
+    const next = home.addTrip('2026-12-15')
+    home.addItem(next, 'Spinach')
+    expect(home.shopping(next).items[0]!.department).toBe('Salad bar')
+  })
+
+  it('brings a hidden one back with its items, however it is typed', () => {
+    const { home, set, settings } = withDepartments('Pet shop')
+    const tripId = home.addTrip()
+    home.addItem(tripId, 'Dog treats', { department: 'Pet shop' })
+    set()
+    expect(settings().hiddenDepartments).toContain('Pet shop')
+    set({ name: 'pet shop' }, { name: 'frozen' })
+    expect(settings().departments).toEqual(['Pet shop', 'Frozen', 'Other'])
+    expect(home.shopping(tripId).items[0]!.department).toBe('Pet shop')
+  })
+
+  it.each([
+    ['without Other', [{ name: 'Produce' }]],
+    ['with one named twice', [{ name: 'Pharmacy' }, { name: 'pharmacy' }, { name: 'Other' }]],
+  ])('refuses a list %s', (_, departments) => {
+    const home = testHousehold()
+    expect(home.tryRun(home.alex, 'setDepartments', { departments })).toMatchObject({ ok: false, code: 'bad-input' })
+  })
+
+  it('refuses to put an item in one that is not there', () => {
+    const { home } = withDepartments('Produce')
+    const itemId = home.addItem(home.addTrip(), 'Milk')
+    expect(home.tryRun(home.alex, 'updateItem', { itemId, department: 'Pharmacy' })).toMatchObject({ ok: false, code: 'bad-department' })
+  })
+})

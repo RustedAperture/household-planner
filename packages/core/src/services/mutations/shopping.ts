@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf, usualStart } from '../../domain'
 import { RuleError, type Change, type Reader } from '../change'
 import { amount, cents, day, department, id, name, unit } from '../inputs'
+import { checkDepartment } from '../departments'
 import { foodsOf, tripItems } from '../items'
 import { changeMarks, keepTrip, liveMarks } from '../marks'
 import { loadPeriods } from '../periods'
@@ -180,7 +181,8 @@ export const shoppingMutations = {
       openTrip(change, input.tripId)
       const food = foodKey(input.name)
       if (!food) throw new RuleError('bad-name', 'Give the item a name.')
-      const before = db.select({ department: tripItem.department }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).get()
+      checkDepartment(db, householdId, input.department)
+      const before = db.select({ department: tripItem.department }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).get()
       const quantity = { amount: input.amount ?? null, unit: normalUnit(input.unit ?? '') }
       change.insert('tripItem', {
         id: input.itemId,
@@ -233,6 +235,7 @@ export const shoppingMutations = {
     run(change, { itemId, ...patch }) {
       const item = change.need('tripItem', itemId)
       if (patch.storeId) change.need('store', patch.storeId)
+      checkDepartment(change.db, change.householdId, patch.department)
       change.update('tripItem', itemId, {
         ...patch,
         ...(patch.unit !== undefined && { unit: normalUnit(patch.unit) }),

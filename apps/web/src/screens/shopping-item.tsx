@@ -1,6 +1,6 @@
 'use client'
 
-import { DEPARTMENTS, formatAmount, formatMoney, isCountable, parseAmount, parseMoney, statusOf, weekdayNumber, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
+import { DEPARTMENTS, formatAmount, formatMoney, isCountable, parseAmount, parseMoney, shownDepartment, statusOf, weekdayNumber, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
 import { ArrowLeftRight, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { undo, useChange } from '@/client/api'
@@ -79,12 +79,13 @@ function Details({ item, view, isOnline, onClose }: Props & { item: ListItem }) 
 const COUNT_LABELS: Record<string, string> = { '': 'How many', bunch: 'Bunches', pack: 'Packs', bag: 'Bags', can: 'Cans', bottle: 'Bottles', box: 'Boxes', jar: 'Jars' }
 const countLabel = (unit: string) => COUNT_LABELS[unit] ?? `How many (${unit})`
 
-function EditForm({ item, view, isBusy, onSave }: { item: ListItem; view: ShoppingSnapshot; isBusy: boolean; onSave: (input: { name: string; amount: number | null; unit: string; quotedCents: number | null; storeId: string | null; department: (typeof DEPARTMENTS)[number] }) => void }) {
+function EditForm({ item, view, isBusy, onSave }: { item: ListItem; view: ShoppingSnapshot; isBusy: boolean; onSave: (input: { name: string; amount: number | null; unit: string; quotedCents: number | null; storeId: string | null; department?: string }) => void }) {
   const [name, setName] = useState(item.name)
   const [amount, setAmount] = useState(formatAmount(item))
   const [price, setPrice] = useState(item.quotedCents === null ? '' : formatMoney(item.quotedCents))
   const [storeId, setStoreId] = useState(item.storeId ?? '')
-  const [department, setDepartment] = useState(item.department)
+  const shown = shownDepartment(item.department, view.departments)
+  const [department, setDepartment] = useState(shown)
   const remove = useChange('removeItem')
   const quotedCents = price.trim() === '' ? null : parseMoney(price)
   const isPriceWrong = price.trim() !== '' && (quotedCents === null || quotedCents < 0)
@@ -94,7 +95,7 @@ function EditForm({ item, view, isBusy, onSave }: { item: ListItem; view: Shoppi
       onSubmit={(event) => {
         event.preventDefault()
         if (isPriceWrong) return toast('Write the price like 4.99')
-        onSave({ name, ...(amount === formatAmount(item) ? { amount: item.amount, unit: item.unit } : parseAmount(amount)), quotedCents, storeId: storeId || null, department: department as (typeof DEPARTMENTS)[number] })
+        onSave({ name, ...(amount === formatAmount(item) ? { amount: item.amount, unit: item.unit } : parseAmount(amount)), quotedCents, storeId: storeId || null, ...(department !== shown && { department }) })
       }}
     >
       <Field label="Price"><Input inputMode="decimal" placeholder="$0.00" value={price} isMissing={isPriceWrong} onChange={(e) => setPrice(e.target.value)} /></Field>
@@ -104,7 +105,7 @@ function EditForm({ item, view, isBusy, onSave }: { item: ListItem; view: Shoppi
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <Field label="Store"><Choose label="Store" value={storeId} onChange={setStoreId} options={[{ value: '', label: 'Any store' }, ...view.stores.map((s) => ({ value: s.id, label: s.name }))]} /></Field>
-        <Field label="Department"><Choose label="Department" value={department} onChange={setDepartment} options={DEPARTMENTS.map((d) => ({ value: d, label: d }))} /></Field>
+        <Field label="Department"><Choose label="Department" value={department} onChange={setDepartment} options={(view.departments ?? DEPARTMENTS).map((d) => ({ value: d, label: d }))} /></Field>
       </div>
       <Button type="submit" disabled={isBusy}>Save</Button>
       <Button look="danger" disabled={remove.isBusy} onClick={async () => {

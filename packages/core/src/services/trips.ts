@@ -5,7 +5,6 @@ import {
   addAmounts,
   countOf,
   dayIn,
-  departmentsIn,
   duplicateKey,
   foodKey,
   guessDepartment,
@@ -20,6 +19,7 @@ import {
   type ShoppingSnapshot,
 } from '../domain'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
+import { departmentsOf, isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
@@ -146,7 +146,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     const found = items.filter((i) => !isSaidNotBought(i) && foods.get(i.id)!.includes(short.foodKey))
     const [cart, left] = [found.filter(isBought), found.filter((i) => !isBought(i))]
     // The pantry cannot say whether these are enough: still being asked about, never counted, or swapped for something else.
-    if (cart.some((i) => missing.has(i.id) || (short.needs.length === 0 && (i.department === 'Household' || i.foodKey !== short.foodKey && i.swappedFrom !== null)))) {
+    if (cart.some((i) => missing.has(i.id) || (short.needs.length === 0 && (!isFoodDepartment(db, householdId, i.department) || i.foodKey !== short.foodKey && i.swappedFrom !== null)))) {
       for (const i of left) used.add(i.id)
       result.needed.push(short)
       continue
@@ -364,7 +364,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
     me: { userId: me.userId, name: me.name, position: me.position, memberId: actor.memberId },
     people: people.map(({ userId, name, position }) => ({ userId, name, position })),
     stores: db.select().from(store).where(and(eq(store.householdId, householdId))).orderBy(store.position).all().filter((s) => usedStores.has(s.id) || (s.isPreferred && s.removedAt === null)).map((s) => ({ id: s.id, name: s.name })),
-    departments: departmentsIn(householdOf(db, householdId).departmentOrder),
+    departments: departmentsOf(db, householdId),
     trip: {
       id: row.id,
       shopOn: row.shopOn,

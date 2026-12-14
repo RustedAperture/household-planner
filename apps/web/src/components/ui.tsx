@@ -222,13 +222,14 @@ export function Segments<T extends string>({ label, options, value, onChange, is
   )
 }
 
-export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
+export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T | readonly T[]; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
   return (
     <div role="group" aria-label={label} data-slides className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-wrap wide:px-0">
       {options.map((option) => {
         const Icon: LucideIcon | undefined = icons?.[option]
+        const isOn = Array.isArray(value) ? value.includes(option) : value === option
         return (
-          <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)} className={cn('flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border px-3.5 text-[15px] font-medium', option === value ? 'border-foreground bg-foreground text-background' : 'bg-card')}>
+          <button key={option} type="button" aria-pressed={isOn} onClick={() => onChange(option)} className={cn('flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border px-3.5 text-[15px] font-medium', isOn ? 'border-foreground bg-foreground text-background' : 'bg-card')}>
             {Icon && <Icon aria-hidden size={16} />}
             {option}
           </button>
@@ -283,13 +284,16 @@ export function Bar({ parts, isThin }: { parts: { share: number; tone: 'fill' | 
 }
 
 /** A list of short words the person can add to and remove from, such as brands. */
-export function WordList({ label, values, onChange, isPlain }: { label: string; values: string[]; onChange: (values: string[]) => void; isPlain?: boolean }) {
+export function WordList({ label, values, onChange, isPlain, options = [], maxLength = 120 }: { label: string; values: string[]; onChange: (values: string[]) => void; isPlain?: boolean; /** Ones to add with a tap. */ options?: readonly string[]; maxLength?: number }) {
   const inputId = useId()
-  const add = (input: HTMLInputElement) => {
-    const value = input.value.trim()
-    if (value && !values.includes(value)) onChange([...values, value])
-    input.value = ''
+  const [typed, setTyped] = useState('')
+  const isSame = (a: string) => (b: string) => a.toLowerCase() === b.toLowerCase()
+  const add = (text: string) => {
+    const value = options.find(isSame(text.trim())) ?? text.trim()
+    if (value && !values.some(isSame(value))) onChange([...values, value])
+    setTyped('')
   }
+  const offered = options.filter((o) => !values.some(isSame(o)) && o.toLowerCase().startsWith(typed.trim().toLowerCase()))
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor={inputId} className="font-medium">{label}</label>
@@ -303,10 +307,31 @@ export function WordList({ label, values, onChange, isPlain }: { label: string; 
           ))}
         </div>
       )}
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(e.currentTarget.elements.namedItem('word') as HTMLInputElement) }}>
-        <Input id={inputId} name="word" className="h-11" autoComplete="off" onBlur={(e) => add(e.currentTarget)} />
-        <Button type="submit" look="outline" size="smallIcon" icon={Plus} aria-label={`Add to ${label.toLowerCase()}`} />
-      </form>
+      {/* Not a form, because it also sits inside one. */}
+      <div className="flex gap-2">
+        <Input
+          id={inputId}
+          className="h-11"
+          autoComplete="off"
+          enterKeyHint="done"
+          maxLength={maxLength}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={() => add(typed)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            add(typed)
+          }}
+        />
+        <Button look="outline" size="smallIcon" icon={Plus} aria-label={`Add to ${label.toLowerCase()}`} onClick={() => add(typed)} />
+      </div>
+      {offered.length > 0 && (
+        <div role="group" aria-label={`Add to ${label.toLowerCase()} with a tap`} className="flex flex-wrap gap-2">
+          {/* Keeps the keyboard up, or leaving the box would add the half-typed word first. */}
+          {offered.map((o) => <button key={o} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => add(o)} className="flex h-11 items-center gap-1.5 rounded-[10px] border bg-card px-3.5 text-[15px] font-medium"><Plus aria-hidden size={16} className="text-muted-foreground" />{o}</button>)}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import type { Amount } from './amounts'
 import type { Day } from './dates'
-import { DEPARTMENTS, foodKey, guessDepartment } from './food'
+import { DEPARTMENTS, foodKey, guessDepartment, shownDepartment } from './food'
 
 export interface Mark {
   id: string
@@ -224,12 +224,12 @@ export function byStore<T extends Pick<ListItem, 'storeId'>>(items: readonly T[]
 
 /** Items stay in the order they were added. Ticking one never moves it. */
 export function byDepartment<T extends Pick<ListItem, 'department' | 'position' | 'id'>>(items: readonly T[], order: readonly string[] = DEPARTMENTS): { department: string; items: T[] }[] {
-  const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length)
   const groups = new Map<string, T[]>()
   for (const item of [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))) {
-    groups.set(item.department, [...(groups.get(item.department) ?? []), item])
+    const department = shownDepartment(item.department, order)
+    groups.set(department, [...(groups.get(department) ?? []), item])
   }
   return [...groups]
     .map(([department, list]) => ({ department, items: list }))
-    .sort((a, b) => place(a.department) - place(b.department))
+    .sort((a, b) => order.indexOf(a.department) - order.indexOf(b.department))
 }

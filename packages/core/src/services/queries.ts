@@ -8,7 +8,6 @@ import {
   dayRange,
   daysBetween,
   daysFrom,
-  departmentsIn,
   foodKey,
   formatAmount,
   originalOf,
@@ -21,6 +20,7 @@ import {
   type PeriodKey,
 } from '../domain'
 import { RuleError, type Actor, type Reader, type Row } from './change'
+import { departmentsOf, hiddenDepartments } from './departments'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, periodKey } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
@@ -111,6 +111,7 @@ function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: Return
     isOwn: d.isOwn,
     photoId: d.photoId,
     servings: d.servings,
+    tags: d.tags,
     rating: rated.get(d.id)?.rating ?? 0,
     isFavourite: rated.get(d.id)?.isFavourite ?? false,
     atHome: d.type === 'Easy' ? { count: stock?.dinnersLeft ?? 0, place: stock?.place ?? 'Freezer' } : null,
@@ -541,7 +542,8 @@ export const queries = {
         dinnersPerWeek: home.dinnersPerWeek,
         gymDays: home.gymDays,
         favouriteSources: home.favouriteSources,
-        departments: departmentsIn(home.departmentOrder),
+        departments: departmentsOf(db, householdId),
+        hiddenDepartments: hiddenDepartments(db, householdId),
         agentNote: home.agentNote,
         agentAccess: home.agentAccess,
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay, isMovedByTrip: home.isPeriodMovedByTrip },

@@ -57,6 +57,13 @@
       "when": 1797206159657,
       "tag": "0007_department_order",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797207533059,
+      "tag": "0008_tags_and_departments",
+      "breakpoints": true
     }
   ]
 }

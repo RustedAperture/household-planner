@@ -76,6 +76,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
           {dinner.sourceUrl ? (
             <a href={dinner.sourceUrl} target="_blank" rel="noopener noreferrer" className="-my-2 flex h-11 items-center gap-[5px] text-[15px] font-medium text-link no-underline">{dinner.source || 'Recipe'}<ExternalLink aria-hidden size={15} /></a>
           ) : <span className="text-[15px] text-muted-foreground">{dinner.atHome ? `${dinner.atHome.count} in the ${dinner.atHome.place.toLowerCase()}` : dinner.source || 'Our own'}</span>}
+          {dinner.tags.length > 0 && <span className="text-[15px] text-muted-foreground">{dinner.tags.join(', ')}</span>}
           {dinner.rating > 0 && <Stars count={dinner.rating} size={18} />}
           {data.batch && <span className="text-[15px] text-muted-foreground">{batchText(data.batch.makes, data.batch.dinnersLeft)}</span>}
         </div>

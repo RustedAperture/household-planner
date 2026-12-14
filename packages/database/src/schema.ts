@@ -29,8 +29,10 @@ export const household = sqliteTable('household', {
   dinnersPerWeek: json<Record<'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb', number>>('dinners_per_week').notNull(),
   gymDays: json<string[]>('gym_days').notNull(),
   favouriteSources: json<string[]>('favourite_sources').notNull(),
-  /** Null until someone changes the usual order. */
+  /** The ones on show, in order. Null until someone changes the usual ones. */
   departmentOrder: json<string[]>('department_order'),
+  /** Departments the household added that hold no food. Kept when one is taken out, so its items stay out of the pantry. */
+  nonFoodDepartments: json<string[]>('non_food_departments').notNull().default([]),
   agentAccess: json<AgentAccess>('agent_access').notNull(),
   agentNote: text('agent_note').notNull().default(''),
   createdAt: time('created_at').notNull(),
@@ -285,6 +287,8 @@ export const dinner = sqliteTable(
     /** Kept the first time the dinner is changed, so the household can always see it. */
     original: json<{ recipe: RecipeDocument; servings: number }>('original'),
     note: text('note').notNull().default(''),
+    /** Cuisine and anything else the household finds dinners by. */
+    tags: json<string[]>('tags').notNull().default([]),
     photoId: text('photo_id'),
     /** For an easy dinner: the item that holds its brands and how many to keep. */
     preferredItemId: text('preferred_item_id'),

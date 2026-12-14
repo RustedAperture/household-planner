@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { DEPARTMENTS, foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
+import { foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
 import { cents, day, department, id, name, note, periodKey } from '../inputs'
-import { loadPeriods } from '../periods'
+import { departmentsOf, hiddenDepartments } from '../departments'
+import { householdOf, loadPeriods } from '../periods'
 import { mutation } from '../runner'
 
 const { budgetAmount, payPeriodStart, paymentCard, receipt, preferredItem, store } = schema
@@ -207,10 +208,23 @@ export const settingsMutations = {
     },
   }),
 
-  setDepartmentOrder: mutation({
+  /** The whole list in order. One that is left out is hidden, and its items show under Other. isFood is only for one being added. */
+  setDepartments: mutation({
     area: 'settings',
-    input: z.object({ departments: z.array(department).length(DEPARTMENTS.length).refine((all) => new Set(all).size === all.length, 'Name each department once.') }),
-    run: (change, input) => change.update('household', change.householdId, { departmentOrder: input.departments }),
+    input: z.object({ departments: z.array(z.object({ name: department, isFood: z.boolean().optional() })).max(40) }),
+    run(change, input) {
+      const { db, householdId } = change
+      // "frozen" typed again is the Frozen that was taken out, with its items.
+      const known = [...departmentsOf(db, householdId), ...hiddenDepartments(db, householdId)]
+      const all = input.departments.map((d) => ({ ...d, name: known.find((k) => k.toLowerCase() === d.name.toLowerCase()) ?? d.name }))
+      const names = all.map((d) => d.name)
+      if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw new RuleError('bad-input', 'Name each department once.')
+      if (!names.includes('Other')) throw new RuleError('bad-input', 'Other has to stay, for what fits nowhere else.')
+      const asked = new Map(all.map((d) => [d.name, d.isFood]))
+      const before = householdOf(db, householdId).nonFoodDepartments
+      const nonFoodDepartments = [...before.filter((n) => asked.get(n) !== true), ...names.filter((n) => asked.get(n) === false && !before.includes(n))]
+      change.update('household', householdId, { departmentOrder: names, nonFoodDepartments })
+    },
   }),
 
   setAgentNote: mutation({

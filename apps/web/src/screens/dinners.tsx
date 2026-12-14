@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { foodKey, longDate, shortDate } from '@planner/core/domain'
+import { foodKey, longDate, shortDate, tagsOf } from '@planner/core/domain'
 import { ArrowLeftRight, Plus, Star, Store, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
@@ -31,8 +31,10 @@ const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
 export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean; beside?: ReactNode }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
+  const [picked, setPicked] = useState<string[]>([])
+  const tags = tagsOf(dinners)
   const words = foodKey(search).split(' ').filter(Boolean)
-  const shown = dinners.filter((d) => isIn[filter](d) && words.every((w) => foodKey(`${d.name} ${d.source}`).includes(w)))
+  const shown = dinners.filter((d) => isIn[filter](d) && picked.every((t) => d.tags.includes(t)) && words.every((w) => foodKey(`${d.name} ${d.source} ${d.tags.join(' ')}`).includes(w)))
   return (
     <>
       <div className="flex gap-2.5">
@@ -40,6 +42,7 @@ export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinne
         {beside}
       </div>
       <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
+      {tags.length > 0 && <Chips label="Tags" options={tags} value={picked} onChange={(tag) => setPicked(picked.includes(tag) ? picked.filter((t) => t !== tag) : [...picked, tag])} />}
       {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'two-up')}>
         {shown.map((d) => (
           <li key={d.id} className="grid">
@@ -62,7 +65,7 @@ function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
       <Photo id={d.photoId} alt="" className="size-15" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-medium">{d.name}</span>
-        <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : d.source || 'Our own'}</span>
+        <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : d.tags.join(', ') || d.source || 'Our own'}</span>
       </span>
       {d.rating > 0 && <span aria-label={`${d.rating} out of 5`} role="img" className="flex items-center gap-1 text-[15px] font-semibold"><Star aria-hidden size={16} className="fill-star text-star-line" />{d.rating}</span>}
       <DinnerTag type={d.type} />

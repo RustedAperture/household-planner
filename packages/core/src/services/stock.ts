@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
-import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch, type Department } from '../domain'
+import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch } from '../domain'
 import type { Change, Reader, Row } from './change'
+import { isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, standIns, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
@@ -51,7 +52,7 @@ export function pantryItemFor(change: Change, name: string, department: string, 
     id,
     name,
     foodKeys: keys,
-    place: placeFor(department as Department),
+    place: placeFor(name, department),
     trackBy: isStaple(name) || isUsual(change.db, change.householdId, foodKey(name)) ? 'level' : 'dinners',
   })
   return change.need('pantryItem', id)
@@ -257,7 +258,7 @@ export function refreshItemStock(change: Change, itemId: string) {
 
   const lines = confirmedLines(db, householdId, eq(receiptLine.tripItemId, itemId))
   const isBought = lines.length > 0 || (isPurchased && !isMissingFromReceipt(db, householdId, item))
-  if (!isBought || item.department === 'Household') return setPurchases(change, itemId, [])
+  if (!isBought || !isFoodDepartment(db, householdId, item.department)) return setPurchases(change, itemId, [])
 
   // A new name for the same food is remembered. A swap is another food.
   const target = targetOf(change, `item:${itemId}`, item.name, item.department, item.swappedFrom === null ? foodsOf(db, item) : [])

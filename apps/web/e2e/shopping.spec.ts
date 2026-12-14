@@ -438,6 +438,33 @@ test('departments go in the order they were dragged into, on both phones', async
   await expect.poll(shown).toEqual(['Dairy & Eggs', 'Bakery', 'Produce'])
 })
 
+test('a department is added for an item, and one that is removed goes under Other', async ({ app, browser }) => {
+  const tripId = app.addTrip([])
+  const [soap, shampoo] = [randomUUID(), randomUUID()]
+  app.run('addItem', { tripId, itemId: soap, name: 'Soap' })
+  app.run('addItem', { tripId, itemId: shampoo, name: 'Shampoo' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/settings/departments')
+  await page.getByRole('button', { name: 'Remove Household' }).click()
+  await page.getByRole('button', { name: 'Add a department' }).click()
+  await page.getByLabel('Name').fill('Pharmacy')
+  await page.getByRole('switch', { name: 'It holds food' }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+
+  await openList(page, tripId)
+  await expect(department(page, 'Other')).toContainText('2')
+  await page.goto(`/trip?id=${tripId}&item=${shampoo}`)
+  await page.getByRole('combobox', { name: 'Department' }).selectOption('Pharmacy')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await department(page, 'Pharmacy').click()
+  await page.getByRole('checkbox', { name: 'Shampoo' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Shampoo' })).toBeChecked()
+  await expect.poll(() => app.list(tripId).find((i) => i.id === shampoo)!.marks.length).toBe(1)
+  expect(app.read('pantry').items).toEqual([])
+})
+
 test('each department shows its stores, with a lower price paid somewhere else', async ({ app, browser }) => {
   const stores = ['Corner Market', 'Green Grocer'].map((name) => {
     const storeId = randomUUID()

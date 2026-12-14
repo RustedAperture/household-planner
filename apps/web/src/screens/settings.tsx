@@ -26,7 +26,7 @@ export function Settings() {
   const link = (icon: LucideIcon, name: string, path: string, right?: ReactNode) => ({ icon, name, path, right })
   const groups: [string, ReturnType<typeof link>[]][] = [
     ['Money', [link(Wallet, 'Budgets', 'budgets'), link(CreditCard, 'Paid with', 'cards')]],
-    ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores'), link(ListOrdered, 'Department order', 'departments')]],
+    ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores'), link(ListOrdered, 'Departments', 'departments')]],
     ['Dinners', [link(Utensils, 'Weekly plan', 'weekly')]],
     ['App', [link(House, 'Household', 'household'), link(MessageCircle, 'Agent', 'agent')]],
     ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme in THEMES ? me.theme : 'Your own colour'} className="size-[22px] rounded-full bg-primary" />)]],

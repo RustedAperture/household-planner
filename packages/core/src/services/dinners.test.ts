@@ -177,3 +177,11 @@ describe('easy dinners', () => {
     expect(home.shopping(tripId).items.map((i) => [i.name, i.amount])).toEqual(list)
   })
 })
+
+it('keeps one spelling of a tag', () => {
+  const home = testHousehold()
+  const [first, second] = [home.addDinner('Katsu', []), home.addDinner('Udon soup', [])]
+  home.run(home.alex, 'updateDinner', { dinnerId: first, tags: ['Asian'] })
+  home.run(home.sam, 'updateDinner', { dinnerId: second, tags: ['asian', 'Soup', 'soup'] })
+  expect(read(home.db, home.alex, 'dinners', {}, home.now).map((d) => d.tags)).toEqual([['Asian'], ['Asian', 'Soup']])
+})

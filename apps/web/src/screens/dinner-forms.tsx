@@ -1,14 +1,14 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, longDate, monthDay, parseAmount, shortDate, stepText, type Ingredient } from '@planner/core/domain'
+import { formatAmount, longDate, monthDay, parseAmount, shortDate, stepText, tagsOf, type Ingredient } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea } from '@/components/ui'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea, WordList } from '@/components/ui'
 
 interface IngredientRow {
   key: string
@@ -93,6 +93,13 @@ const TYPES = ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb'] as const
 type RecipeType = (typeof TYPES)[number]
 const typeOptions = TYPES.map((t) => ({ value: t, label: t }))
 
+const FIRST_TAGS = ['American', 'Asian', 'Indian', 'Italian', 'Mexican', 'Quick', 'Soup']
+
+function TagField({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const { data } = useRead('dinners')
+  return <WordList label="Tags" values={tags} onChange={onChange} options={[...new Set([...tagsOf(data ?? []), ...FIRST_TAGS])]} maxLength={40} />
+}
+
 export function NewDinner() {
   const [kind, setKind] = useState<'easy' | 'steps'>('steps')
   const { get } = useRoute()
@@ -128,17 +135,19 @@ function EasyForm({ day }: { day?: string }) {
   const [keepOnHand, setKeepOnHand] = useState(1)
   const [atHome, setAtHome] = useState(0)
   const [photoId, setPhotoId] = useState<string | null>(null)
+  const [tags, setTags] = useState<string[]>([])
   const add = useChange('addEasyDinner')
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, photoId, day })) leave(day, name, '/dinners')
+      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, tags, photoId, day })) leave(day, name, '/dinners')
     }}>
       <Body className="gap-[22px]">
         <Columns>
           <Column>
             <Field label="Name"><Input required maxLength={120} placeholder="Frozen pizza" value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Brands"><Input value={brands} onChange={(e) => setBrands(e.target.value)} /></Field>
+            <TagField tags={tags} onChange={setTags} />
           </Column>
           <Column>
             <StepperRow label="Keep on hand" value={keepOnHand} max={20} onChange={setKeepOnHand} />
@@ -164,6 +173,7 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
   const [rows, setRows] = useState<IngredientRow[]>(() => [{ key: newKey(), amount: '', food: '' }])
   const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
   const [photoId, setPhotoId] = useState<string | null>(null)
+  const [tags, setTags] = useState<string[]>([])
   const addDinner = useChange('addDinner')
   const addSauce = useChange('addSauce')
   const kind = isSauce ? 'sauce' : 'dinner'
@@ -171,7 +181,7 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
       const details = { name, source, sourceUrl, photoId, recipe: toRecipe(rows, steps) }
-      const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, servings: Number(servings), day, ...details })
+      const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : await addDinner.run({ dinnerId, type, tags, servings: Number(servings), day, ...details })
       if (done) leave(day, name, `/dinner?id=${dinnerId}`)
     }}>
       <Body className="gap-[22px]">
@@ -184,6 +194,7 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
                 <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
               </div>
             )}
+            {!isSauce && <TagField tags={tags} onChange={setTags} />}
             <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
           </Column>
           <Column>
@@ -221,6 +232,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const [rows, setRows] = useState<IngredientRow[]>(() => data.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: formatAmount(i), isOptional: i.isOptional, was: i.was, exact: { text: formatAmount(i), amount: i.amount, unit: i.unit } })))
   const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
   const [about, setAbout] = useState({ name: dinner.name, type: dinner.type as RecipeType, source: dinner.source, sourceUrl: dinner.sourceUrl, note: dinner.note })
+  const [tags, setTags] = useState(dinner.tags)
   const [photoId, setPhotoId] = useState(dinner.photoId)
   const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
   const editRecipe = useChange('editRecipe')
@@ -230,7 +242,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const save = async (scope: 'all' | 'day', isOverwriting = false) => {
     if (scope === 'all') {
       const { type, ...rest } = about
-      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(isSauce ? { makes } : !isEasy && { type }), photoId }))) return
+      if (!(await update.run({ dinnerId: dinner.id, ...rest, ...(isSauce ? { makes } : { tags, ...(!isEasy && { type }) }), photoId }))) return
     }
     if (!isEasy) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe: toRecipe(rows, steps), seenRev: data.rev, isOverwriting }, {
@@ -259,6 +271,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
             <Section title="About" className="gap-4">
               <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
               {!isEasy && !isSauce && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
+              {!isSauce && <TagField tags={tags} onChange={setTags} />}
               <div className="grid grid-cols-2 gap-2.5">
                 <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
                 <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>

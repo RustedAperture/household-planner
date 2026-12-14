@@ -1,10 +1,16 @@
 export const DEPARTMENTS = ['Produce', 'Bakery', 'Meat & Fish', 'Deli', 'Dairy & Eggs', 'Frozen', 'Groceries', 'Household', 'Other'] as const
 export type Department = (typeof DEPARTMENTS)[number]
 
-/** Every department once, in the household's order. One added to the app since then comes last. */
-export const departmentsIn = (order: readonly string[] | null): Department[] => {
-  const known = (order ?? []).flatMap((name) => DEPARTMENTS.filter((d) => d === name))
-  return [...new Set([...known, ...DEPARTMENTS])]
+/** Where an item shows: its own department, or Other if the household took that one out. The item keeps its own, so adding it back puts things right. */
+export const shownDepartment = (department: string, departments: readonly string[] = DEPARTMENTS): string => (departments.includes(department) ? department : 'Other')
+
+const isBuiltIn = (department: string): department is Department => (DEPARTMENTS as readonly string[]).includes(department)
+
+/** Every tag the dinners have, the most used first. */
+export function tagsOf(dinners: readonly { tags: readonly string[] }[]): string[] {
+  const counts = new Map<string, number>()
+  for (const tag of dinners.flatMap((d) => d.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  return [...counts].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([tag]) => tag)
 }
 
 export const PLACES = ['Fridge', 'Freezer', 'Pantry', 'Other'] as const
@@ -63,7 +69,8 @@ export function isSameShelf(a: string, b: string): boolean {
   return first === second || first === 'Other' || second === 'Other'
 }
 
-export function placeFor(department: Department): Place {
+export function placeFor(name: string, chosen: string): Place {
+  const department = isBuiltIn(chosen) ? chosen : guessDepartment(name)
   if (department === 'Frozen') return 'Freezer'
   if (['Produce', 'Meat & Fish', 'Deli', 'Dairy & Eggs'].includes(department)) return 'Fridge'
   return ['Groceries', 'Bakery'].includes(department) ? 'Pantry' : 'Other'

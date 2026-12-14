@@ -1,8 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { planList, type DinnerToCook, type PantryStock } from './list'
 import { replayStock, type Movement } from './pantry'
-import { DEPARTMENTS, departmentsIn } from './food'
-import { applyChanges, byStore, checksFor, statusOf, type ListItem, type ShoppingChange, type ShoppingSnapshot } from './shopping'
+import { applyChanges, byDepartment, byStore, checksFor, statusOf, type ListItem, type ShoppingChange, type ShoppingSnapshot } from './shopping'
 
 const listItem = (id: string, name: string, more: Partial<ListItem> = {}): ListItem => ({
   id, name, foodKey: name.toLowerCase(), amount: 1, unit: '', storeId: 's', department: 'Produce', quotedCents: 100, priceSource: '', isOptional: false,
@@ -98,8 +97,9 @@ describe('making the list', () => {
   })
 })
 
-test('a department that is new to the app comes last in the order a household chose, and one that is gone is left out', () => {
-  expect(departmentsIn(['Frozen', 'Gone', 'Produce'])).toEqual(['Frozen', 'Produce', ...DEPARTMENTS.filter((d) => d !== 'Frozen' && d !== 'Produce')])
+test('items of a department that was taken out join the ones under Other', () => {
+  const items = [listItem('a', 'Milk'), listItem('b', 'Soap', { department: 'Household' }), listItem('c', 'Gift', { department: 'Other' })]
+  expect(byDepartment(items, ['Other', 'Produce']).map((d) => [d.department, d.items.map((i) => i.id)])).toEqual([['Other', ['b', 'c']], ['Produce', ['a']]])
 })
 
 test('puts a department’s items under their stores, with "any store" last', () => {
