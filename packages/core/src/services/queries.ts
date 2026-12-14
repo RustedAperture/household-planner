@@ -496,13 +496,13 @@ export const queries = {
       const merged = new Map(db.select({ id: schema.tripItem.id, into: schema.tripItem.mergedInto }).from(schema.tripItem).where(and(eq(schema.tripItem.householdId, householdId), eq(schema.tripItem.tripId, tripId))).all().map((i) => [i.id, i.into]))
       const planned = originalPlan(db, householdId, tripId) ?? tripItems(db, householdId, tripId).filter((i) => i.removedAt === null)
       const onTrip = receiptsWhere(db, householdId, 'confirmed').filter((r) => r.tripId === tripId)
-      const lines = onTrip.flatMap((r) => costedLines(db, r).filter((l) => food.has(l.categoryId ?? r.categoryId)).map((l) => ({ ...l, store: stores.get(r.storeId)! })))
+      const lines = onTrip.flatMap((r) => costedLines(db, r).filter((l) => food.has(l.categoryId ?? r.categoryId)).map((l) => ({ ...l, store: stores.get(r.storeId)!, isAsking: r.isRead && askOf(l, r, food) !== null })))
       const ids = new Set(planned.map((p) => p.id))
       // A line matched to the kept item also answers for the one that was merged into it.
       const plannedId = (itemId: string | null) => (itemId === null || ids.has(itemId) ? itemId : ([...merged].find(([from, into]) => into === itemId && ids.has(from))?.[0] ?? itemId))
       const summary = summarizeTrip(
         planned.map((p) => ({ id: p.id, name: p.name, amount: p.amount, unit: p.unit, storeId: p.storeId, quotedCents: p.quotedCents })),
-        lines.map((l) => ({ id: l.id, name: l.name, store: l.store, cents: l.cost.cents, taxCents: l.cost.taxCents, count: l.count, itemId: plannedId(l.tripItemId), kind: l.kind, extraCount: l.extraCount })),
+        lines.map((l) => ({ id: l.id, name: l.name, store: l.store, cents: l.cost.cents, taxCents: l.cost.taxCents, count: l.count, itemId: l.isAsking ? null : plannedId(l.tripItemId), kind: l.kind, extraCount: l.extraCount })),
       )
       const periodOf = new Map(onTrip.map((r) => [r.id, r.period]))
       const splits = new Map(lines.map((l) => [l.id, { periods: l.splitPeriods, totalCents: l.cost.totalCents, firstPeriod: periodOf.get(l.receiptId)! }]))

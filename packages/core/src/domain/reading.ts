@@ -1,4 +1,5 @@
 import { daysBetween, isDay, type Day } from './dates'
+import { foodWords } from './food'
 import { splitEqually, type Cents } from './money'
 import type { LineMoney } from './receipts'
 
@@ -31,18 +32,21 @@ const PRODUCT_NUMBER = /^\W*(?:\((\d+)\)\s?)?\d[\d-]{3,}\s+/
 /** The letters before a price. H is taxed. The others say which points or returns apply. */
 const CODE = /\s+\d?(H?MRJ|H?RQ)$/
 const DEPARTMENT = /^\d{2}\s?-\s?[A-Z]/
-const NOT_AN_ITEM = /^\W*(saving|saved|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|a?mount|stamp earn|items?\(s\)|items? sold/i
-const PAYMENT = /\b(mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(er(ed)?)?|card|auth)\b/i
+const NOT_AN_ITEM = /^\W*(saving|saved|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|\ba?mount\b|stamp earn|items?\(s\)|items? sold/i
+/** Only at the start, because "BIRTHDAY CARD" is something to buy. */
+const PAYMENT = /^\W*(?:(?:total|paid|your)\s)?(mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(?:er(?:ed)?)?(?=\W*$)|card|auth)\b/i
+/** A card number, whole or with stars. Product numbers have at most 14 digits. */
+const CARD_NUMBER = /(?:[\d*][ -]?){15,19}|\*{2,}[ -]?\d+/g
 const DISCOUNT = /multiple ?buy|set ?price|\bbogo\b|discount|coupon|rebate/i
 const TAX = /^[HGPT]?(HST|GST|PST|QST|TAX|SALESTAX|GSTHST|HSTGST)(ON|BC)?$/
 const TAX_TOTAL = /^(TAXTOTAL|TOTALTAX(ES)?)$/
-const DETAIL = /@|\bkg\b|^\W*\$\s?\d|^qty/i
+const DETAIL = /@|^\W*\d+[.,]\d+\s?kg\b|^\W*\$\s?\d|^qty/i
 const BY_COUNT = /(\d+)\s?(?:ea)?\s?@\s?\$?\s?(\d+)[.,](\d{2})/i
 const BY_WEIGHT = /(\d+[.,]\d+)\s?kg\s?(?:net)?\s?@\s?\$?\s?(\d+)[.,](\d{2})\s?\/\s?kg/i
 /** What one tax or two together come to in a Canadian province, in percent. */
 const TAX_RATES = [5, 11, 12, 13, 14, 14.975, 15]
 
-const isLabel = { subtotal: (tight: string) => /^\W*SUB-?TOTAL/.test(tight), total: (tight: string) => /^\W*TOTAL(AMOUNT|CAD|\W|\d|$)/.test(tight) && !/DISCOUNT|NUMBER|SAVING|ITEM|TENDER/.test(tight) }
+const isLabel = { subtotal: (tight: string) => /^\W*(SUB-?TOTAL|TOTAL\W*(EXCL|BEF[O0]RE))/.test(tight), total: (tight: string) => /^\W*TOTAL(AMOUNT|CAD|\W|\d|$)/.test(tight) && !/DISCOUNT|NUMBER|SAVING|ITEM|TENDER/.test(tight) }
 
 interface Item extends PrintedLine {
   isMarked: boolean
@@ -53,7 +57,7 @@ interface Item extends PrintedLine {
  * the text is read both ways and the one that adds up is right. Null when nothing has a price.
  */
 export function readPrinted(text: string, seenOn: Day): PrintedReceipt | null {
-  const rows = text.split('\n').map((r) => r.trim().replace(/(?<=[\d.])[oO](?=[\d.]|$)/g, '0')).filter(Boolean)
+  const rows = text.split('\n').map((r) => r.replace(CARD_NUMBER, ' ').trim().replace(/(?<=[\d.])[oO](?=[\d.]|$)/g, '0')).filter(Boolean)
   const readings = [true, false].map((isOffTaken) => readRows(rows, isOffTaken))
   const best = readings.find(isAddingUp) ?? readings[0]!
   if (best.lines.length === 0 && best.totalCents === null) return null
@@ -82,6 +86,9 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
   let taxTotal: Cents | null = null
   let isPastItems = false
   let awaited: 'subtotal' | 'total' | null = null
+  /** A label above the total had no price, so the next price may not be the total's. */
+  let isPriceMissing = false
+  let end = rows.length
 
   const add = (named: typeof waiting, cents: Cents, after: string): Item[] => {
     headings ??= rows.slice(0, named[0]!.at)
@@ -104,15 +111,20 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
       if (awaited === 'subtotal') subtotalCents ??= cents
       else totalCents = cents
     }
-    if (totalCents !== null) break
+    if (totalCents !== null) {
+      end = at
+      break
+    }
+    if (awaited === 'subtotal' && subtotalCents === null) isPriceMissing = true
     awaited = null
 
     if (TAX_TOTAL.test(letters)) {
       if (cents !== null) taxTotal = cents
       continue
     }
-    if (cents !== null && TAX.test(letters)) {
-      taxes += cents
+    if (TAX.test(letters)) {
+      if (cents === null) isPriceMissing = true
+      else taxes += cents
       continue
     }
     if (isLabel.subtotal(tight)) {
@@ -123,9 +135,10 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
     }
     if (isLabel.total(tight)) {
       isPastItems = true
-      if (cents === null) awaited = 'total'
+      if (cents === null) awaited = isPriceMissing ? null : 'total'
       else {
         totalCents = cents
+        end = at
         break
       }
       continue
@@ -135,15 +148,18 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
       continue
     }
 
-    if (DEPARTMENT.test(row)) {
+    if (cents === null && DEPARTMENT.test(row)) {
       waiting = []
       continue
     }
-    if (NOT_AN_ITEM.test(row) || (cents !== null && PAYMENT.test(label)) || (cents === 0 && /deposit/i.test(label))) continue
+    if (NOT_AN_ITEM.test(row) || PAYMENT.test(label) || (cents === 0 && /deposit/i.test(label))) continue
 
     const last = items.at(-1)
     if (cents !== null && last && (isNegative || DISCOUNT.test(tight) || DISCOUNT.test(label))) {
-      if (isOffTaken) last.cents -= Math.abs(cents)
+      // Some stores print every coupon below the last item, with the name of what it is for.
+      const meant = foodWords(label.replace(DISCOUNT, '')).filter((w) => w.length >= 3)
+      const item = items.findLast((i) => foodWords(i.rawText).some((w) => meant.includes(w))) ?? last
+      if (isOffTaken) item.cents -= Math.abs(cents)
       continue
     }
     if (DETAIL.test(label)) {
@@ -175,7 +191,7 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
   const taxCents = taxTotal ?? taxes
   const isExplained = taxCents > 0 && TAX_RATES.some((rate) => Math.abs(Math.round((marked * rate) / 100) - taxCents) <= 2)
   return {
-    headings: headings ?? [...rows],
+    headings: headings ?? rows.slice(0, end),
     subtotalCents,
     taxCents,
     discountCents,

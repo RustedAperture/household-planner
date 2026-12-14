@@ -292,26 +292,16 @@ test('a trip’s dates are changed, and "Shopping is done" can be taken back', a
   expect(app.read('trips').open).toMatchObject([{ id: tripId, shopOn: '2026-12-13' }])
 })
 
-test('changes an older version of the app kept on the phone are still sent', async ({ app, browser }) => {
-  const tripId = app.addTrip(['Milk'])
+test('a page of the first version that is still open can save its shopping data', async ({ app, browser }) => {
   const { page } = await app.phone(browser, 'alex')
-  // A page without the app on it, so the saved data can be put back as the first version made it.
-  await page.goto('/api/read/session')
-  await page.evaluate(async ({ memberId, tripId, itemId }) => {
-    const done = (request: IDBRequest) => new Promise((resolve, reject) => ((request.onsuccess = resolve), (request.onerror = reject)))
-    await done(indexedDB.deleteDatabase('planner'))
+  await openList(page, app.addTrip(['Milk']))
+  await expect.poll(() => changesWaiting(page)).toBe(0)
+  const opened = await page.evaluate(() => new Promise((resolve) => {
     const open = indexedDB.open('planner', 1)
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore('lists', { keyPath: ['memberId', 'tripId'] })
-      open.result.createObjectStore('changes', { keyPath: 'order', autoIncrement: true }).createIndex('byList', ['memberId', 'tripId'])
-      open.result.createObjectStore('refused', { keyPath: 'id' }).createIndex('byList', ['memberId', 'tripId'])
-    }
-    await done(open)
-    await done(open.result.transaction('changes', 'readwrite').objectStore('changes').add({ memberId, tripId, change: { id: crypto.randomUUID(), at: Date.now(), name: 'tickItem', input: { itemId, seen: [] } } }))
-    open.result.close()
-  }, { memberId: app.alex.memberId, tripId, itemId: app.list(tripId)[0]!.id })
-  await page.goto('/')
-  await expect.poll(() => app.list(tripId)[0]!.marks.length, { timeout: 20_000 }).toBe(1)
+    open.onsuccess = () => resolve('saved')
+    open.onerror = () => resolve(open.error?.name)
+  }))
+  expect(opened).toBe('saved')
 })
 
 test('signing out asks first when changes are not saved yet', async ({ app, browser }) => {

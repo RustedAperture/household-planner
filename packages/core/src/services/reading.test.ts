@@ -112,6 +112,29 @@ describe('from a photo to a draft', () => {
     expect(receiptsOf(home).readings).toMatchObject([{ id: photoId, status: 'waiting' }])
   })
 
+  it('is not brought back by a form that was still open when it was removed', () => {
+    const home = testHousehold()
+    const id = home.readPhoto('CORNER SHOP / JAM 4.00 / TOTAL 4.00 / 12/11/2026')
+    home.run(home.sam, 'removeReading', { readingId: id })
+    expect(home.tryRun(home.alex, 'saveReceipt', { receiptId: id, version: 0, store: 'Corner Shop', boughtOn: '2026-12-11', totalCents: 400, lines: [{ name: 'Jam', cents: 400 }] })).toMatchObject({ ok: false, code: 'not-found' })
+    expect(receiptsOf(home)).toMatchObject({ readings: [], drafts: [] })
+  })
+
+  it('says so when a photo to remove is a receipt by now', () => {
+    const home = testHousehold()
+    addStore(home, 'Maple Foods')
+    const id = home.readPhoto(JAM)
+    expect(home.tryRun(home.alex, 'removeReading', { readingId: id })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
+  it('never takes a store the household removed', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'removeStore', { storeId: addStore(home, 'Maple Foods') })
+    expect(receiptsOf(home).drafts).toEqual([])
+    home.readPhoto(JAM)
+    expect(receiptsOf(home)).toMatchObject({ drafts: [], readings: [{ missing: ['store'] }] })
+  })
+
   it('reads the oldest photo first, also after the person who sent it left', () => {
     const home = testHousehold()
     const [first, second] = [home.addPhoto(), home.addPhoto()]
@@ -179,6 +202,26 @@ describe('where a name comes from', () => {
     addStore(home, 'Maple Foods')
     rename(home, maple(home, 'ZZ BLORP 3.00', 300))
     expect(receiptOf(home, maple(home, 'ZZ BLORP 3.50', 350)).lines[0]).toMatchObject({ name: 'Plum jam', ask: null })
+  })
+
+  it('takes a food of exactly that name before one that only starts like it', () => {
+    const home = testHousehold()
+    addStore(home, 'Maple Foods')
+    home.addItem(home.addTrip(), 'Eggplant')
+    home.run(home.alex, 'addPantryItem', { name: 'Eggs' })
+    expect(receiptOf(home, maple(home, 'EGGS 4.99', 499)).lines[0]).toMatchObject({ name: 'Eggs', ask: null, item: null })
+  })
+
+  it('does not let one phone name over the other', () => {
+    const home = testHousehold()
+    addStore(home, 'Maple Foods')
+    const id = maple(home, 'ZZ BLORP 3.00 / QQ FNORD 2.00', 500)
+    const { version } = receiptOf(home, id)
+    const give = (actor: Home['alex'], rawText: string, to: string, seen: number) => home.tryRun(actor, 'nameLines', { receiptId: id, version: seen, names: [{ lineId: lineId(home, id, rawText), name: to }] })
+    const first = give(home.alex, 'ZZ BLORP', 'Plum jam', version)
+    expect(give(home.sam, 'ZZ BLORP', 'Plum tart', version)).toMatchObject({ ok: false, code: 'changed-since' })
+    expect(namesOf(home, id)).toMatchObject({ 'ZZ BLORP': 'Plum jam' })
+    expect(first).toMatchObject({ ok: true, value: { version: receiptOf(home, id).version } })
   })
 
   it('names every line with the same text at once', () => {
@@ -372,6 +415,29 @@ describe('what a read receipt adds to the pantry', () => {
     name(home, id, 'ZZ BLORP', 'Lentil curry')
     expect(home.pantry()).toEqual({ 'Lentil curry': 1 })
     expect(checksOf(home, tripId)).toHaveLength(1)
+  })
+
+  it('counts a ticked item again when the receipt turns out to be from another store', () => {
+    const { home, storeId, tripId } = atMaple()
+    addStore(home, 'Corner Shop')
+    tick(home, home.addItem(tripId, 'Beef', { storeId }))
+    const id = maple(home, 'ZZ BLORP 3.00', 300)
+    home.confirm(id)
+    name(home, id, 'ZZ BLORP', 'Lentil curry')
+    expect(home.pantry()).toEqual({ 'Lentil curry': 1 })
+    home.run(home.alex, 'saveReceipt', { ...unchanged(home, id), store: 'Corner Shop' })
+    expect([home.pantry(), checksOf(home, tripId)]).toEqual([{ Beef: 1, 'Lentil curry': 1 }, []])
+  })
+
+  it('shows a guess in the trip summary as bought only after a yes', () => {
+    const { home, tripId } = atMaple()
+    home.addItem(tripId, 'Turkey noodle soup', { quotedCents: 300 })
+    const id = maple(home, 'TRKY SOUP 3.00', 300)
+    home.confirm(id)
+    const kinds = () => read(home.db, home.alex, 'tripSummary', { tripId }, home.now).groups.map((g) => g.kind)
+    expect(kinds()).toEqual(['unplanned', 'not-bought'])
+    home.run(home.alex, 'confirmName', { lineId: lineId(home, id, 'TRKY SOUP'), name: 'Turkey noodle soup' })
+    expect(kinds()).toEqual([])
   })
 
   it('counts a ticked item once when its line is named', () => {

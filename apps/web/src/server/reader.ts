@@ -1,7 +1,7 @@
 import type { Actor } from '@planner/core'
 
-/** A long receipt on a slow processor. An answer that takes longer than this is never coming. */
-const READ_MS = 10 * 60_000
+/** A long receipt on a slow processor. Node waits no longer than this for the start of an answer. */
+const READ_MS = 5 * 60_000
 const HEALTH_MS = 3_000
 /** About three times the longest receipt. Without a limit, a blurry photo can make the model repeat itself for ever. */
 const MOST_TOKENS = 3500

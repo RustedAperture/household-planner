@@ -277,8 +277,8 @@ test('unnamed items are named in one go and remembered', async ({ readingApp: ap
   const group = page.getByRole('region', { name: 'Name these' })
   await expect(group.getByRole('combobox')).toHaveCount(3)
   await expect(group).toContainText('$4.00')
-  await group.getByLabel('ZZ BLORP').fill('Plum jam')
-  await group.getByLabel('QQ WIBB').fill('Rye bread')
+  await group.getByLabel('Name for ZZ BLORP').fill('Plum jam')
+  await group.getByLabel('Name for QQ WIBB').fill('Rye bread')
   await button(page, 'Save names').click()
   await expect(group.getByRole('combobox')).toHaveCount(1)
 
@@ -286,7 +286,7 @@ test('unnamed items are named in one go and remembered', async ({ readingApp: ap
   const row = page.getByRole('link', { name: /Maple Foods/ })
   await expect(row).toContainText('1 to name')
   await row.click()
-  await group.getByLabel('XX NURP').fill('Oat milk')
+  await group.getByLabel('Name for XX NURP').fill('Oat milk')
   await page.keyboard.press('Enter')
   await expect(group).toHaveCount(0)
   await page.goto('/receipts')
@@ -296,6 +296,24 @@ test('unnamed items are named in one go and remembered', async ({ readingApp: ap
   await expect.poll(() => app.read('receipts').drafts.length).toBe(1)
   const { lines } = app.read('receipt', { receiptId: app.read('receipts').drafts[0]!.id })
   expect(lines.map((l) => l.name)).toEqual(['Plum jam', 'Rye bread', 'Oat milk'])
+})
+
+test('names that were typed are saved by Confirm too, and an unnamed item can change its budget', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  app.run('addBudget', { categoryId: randomUUID(), name: 'Pets', cents: 5000, fromPeriod: app.read('budget').current })
+  const { page } = await app.phone(browser, 'alex')
+  await readOne(page, reader, printed('MAPLE FOODS', 'ZZ BLORP 4.00', 'QQ WIBB 3.00', 'TOTAL 7.00'))
+  await page.getByRole('link', { name: /Maple Foods/ }).click()
+  const group = page.getByRole('region', { name: 'Name these' })
+  await group.getByRole('button', { name: /QQ WIBB/ }).click()
+  await page.getByRole('dialog').getByLabel('Category').selectOption('Pets')
+  await page.keyboard.press('Escape')
+  await expect(group.getByRole('combobox')).toHaveCount(1)
+  await group.getByLabel('Name for ZZ BLORP').fill('Plum jam')
+  await button(page, 'Confirm').click()
+  await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
+  const receipt = app.read('receipt', { receiptId: app.read('receipts').confirmed[0]!.id })
+  expect(receipt.lines.map((l) => [l.name, receipt.categories.find((c) => c.id === l.categoryId)?.name])).toEqual([['Plum jam', undefined], ['QQ WIBB', 'Pets']])
 })
 
 test('a tax that looks like an item has to be looked at', async ({ readingApp: app, reader, browser }) => {
@@ -314,7 +332,7 @@ test('a tax that looks like an item has to be looked at', async ({ readingApp: a
 
 const photosWaiting = (page: Page) =>
   page.evaluate(() => new Promise<number>((resolve) => {
-    const open = indexedDB.open('planner')
+    const open = indexedDB.open('planner-photos')
     open.onsuccess = () => {
       const count = open.result.transaction('photos').objectStore('photos').count()
       count.onsuccess = () => resolve(count.result)

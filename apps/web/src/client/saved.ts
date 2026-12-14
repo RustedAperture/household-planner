@@ -6,7 +6,6 @@ interface SavedData extends DBSchema {
   lists: { key: [string, string]; value: { memberId: string; tripId: string; snapshot: ShoppingSnapshot; savedAt: number; clockOffset: number } }
   changes: { key: number; value: WaitingChange; indexes: { byList: [string, string] } }
   refused: { key: string; value: RefusedChange; indexes: { byList: [string, string] } }
-  photos: { key: number; value: WaitingPhoto; indexes: { byId: string } }
 }
 
 export interface WaitingChange {
@@ -37,14 +36,11 @@ export interface WaitingPhoto {
 let opened: Promise<IDBPDatabase<SavedData>> | undefined
 
 export const savedData = () =>
-  (opened ??= openDB<SavedData>('planner', 2, {
-    upgrade(db, before) {
-      if (before < 1) {
-        db.createObjectStore('lists', { keyPath: ['memberId', 'tripId'] })
-        db.createObjectStore('changes', { keyPath: 'order', autoIncrement: true }).createIndex('byList', ['memberId', 'tripId'])
-        db.createObjectStore('refused', { keyPath: 'id' }).createIndex('byList', ['memberId', 'tripId'])
-      }
-      db.createObjectStore('photos', { keyPath: 'order', autoIncrement: true }).createIndex('byId', 'id', { unique: true })
+  (opened ??= openDB<SavedData>('planner', 1, {
+    upgrade(db) {
+      db.createObjectStore('lists', { keyPath: ['memberId', 'tripId'] })
+      db.createObjectStore('changes', { keyPath: 'order', autoIncrement: true }).createIndex('byList', ['memberId', 'tripId'])
+      db.createObjectStore('refused', { keyPath: 'id' }).createIndex('byList', ['memberId', 'tripId'])
     },
     blocking(_, __, event) {
       ;(event.target as IDBDatabase).close()
@@ -52,6 +48,23 @@ export const savedData = () =>
     },
     terminated() {
       opened = undefined
+    },
+  }))
+
+interface SavedPhotos extends DBSchema {
+  photos: { key: number; value: WaitingPhoto; indexes: { byId: string } }
+}
+
+let openedPhotos: Promise<IDBPDatabase<SavedPhotos>> | undefined
+
+/** Apart from the shopping data, whose version cannot go up without stopping pages of the first version that are still open. */
+export const savedPhotos = () =>
+  (openedPhotos ??= openDB<SavedPhotos>('planner-photos', 1, {
+    upgrade(db) {
+      db.createObjectStore('photos', { keyPath: 'order', autoIncrement: true }).createIndex('byId', 'id', { unique: true })
+    },
+    terminated() {
+      openedPhotos = undefined
     },
   }))
 
@@ -67,8 +80,9 @@ export function rememberMember(memberId: string) {
 export async function clearEverything() {
   localStorage.removeItem(MEMBER_KEY)
   const db = await savedData()
-  const tx = db.transaction(['lists', 'changes', 'refused', 'photos'], 'readwrite')
-  await Promise.all([tx.objectStore('lists').clear(), tx.objectStore('changes').clear(), tx.objectStore('refused').clear(), tx.objectStore('photos').clear(), tx.done])
+  const tx = db.transaction(['lists', 'changes', 'refused'], 'readwrite')
+  await Promise.all([tx.objectStore('lists').clear(), tx.objectStore('changes').clear(), tx.objectStore('refused').clear(), tx.done])
+  await (await savedPhotos()).clear('photos')
 }
 
 /** Lists with changes from this person that the server does not have yet. */

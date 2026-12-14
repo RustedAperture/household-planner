@@ -17,6 +17,9 @@ describe('matchFood', () => {
     ['corn with only one other word', 'SWT CORN', ['Cornstarch'], null],
     ['the same word in another food', 'CHKN BROTH', ['Chicken thighs'], null],
     ['juice, which is not the fruit', 'ORANGE JUICE', ['Oranges'], null],
+    ['one printed word that is only the start of another', 'PEPPERS', ['Pepperoni'], shaky('Pepperoni')],
+    ['one printed word and a brand, cut short', 'NN PEAS', ['No Name pears'], shaky('No Name pears')],
+    ['one word with a letter misread', 'PC COLESLAU', ['PC coleslaw'], clear('PC coleslaw')],
     ['only a brand in common', 'PC CRACKERS', ['PC coleslaw'], null],
     ['no foods to choose from', 'JAM', [], null],
   ])('finds %s', (_, printed, foods, expected) => {
@@ -38,6 +41,8 @@ describe('findStore', () => {
     ['a shorter name the household uses', ['GREEN GROCER'], [store('Green')], 'Green', 'GREEN GROCER'],
     ['the longest name that fits', ['GREEN GROCER'], [store('Green'), store('Green Grocer')], 'Green Grocer', 'GREEN GROCER'],
     ['a name a person tied to it', ['BRAN', 'TOOLS'], [store('Hardware Barn', ['BRAN'])], 'Hardware Barn', 'BRAN'],
+    ['its own name before one that was tied to another row', ['MAPLE FOODS', 'CENTRAL'], [store('Corner Shop', ['CENTRAL']), store('Maple Foods')], 'Maple Foods', 'MAPLE FOODS'],
+    ['no name in a greeting or a member number', ['WELCOME', 'MEMBER 98761234', 'CLUB 98761234', 'CORNER SHOP'], [], null, 'CORNER SHOP'],
     ['no store it knows', ['8%', 'CORNER SHOP', '1 King St'], [store('Maple Foods')], null, 'CORNER SHOP'],
     ['a longer word that is not the store', ['MAPLETON'], [store('Maple')], null, 'MAPLETON'],
     ['no heading that could be a name', ['8%', '(555) 555-0100'], [store('Maple')], null, ''],

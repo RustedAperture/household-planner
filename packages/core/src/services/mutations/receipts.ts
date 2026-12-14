@@ -141,6 +141,7 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   const before = change.find('receipt', input.receiptId)
   if (before) draft(change, before.id, input.version)
   const reading = change.find('receiptReading', input.receiptId)
+  if (!before && reading && reading.removedAt !== null) throw new RuleError('not-found', 'That photo was removed.')
   const printed = reading?.printed
   const isRead = before ? before.isRead : Boolean(printed)
 
@@ -235,7 +236,9 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
     checkReceipt(change, row)
     keepPeriod(change, row.period)
   }
-  refreshReceiptStock(change, row.id, touched)
+  // Items ticked at the store it was from no longer have a receipt there.
+  const atOldStore = before?.tripId && (isStoreChanged || before.tripId !== row.tripId) ? itemsOnList(db, householdId, before.tripId).filter((i) => i.storeId === before.storeId).map((i) => i.id) : []
+  refreshReceiptStock(change, row.id, [...touched, ...atOldStore])
   return { receiptId: row.id, differenceCents: differenceOf(db, row), possibleDuplicates: duplicatesOf(db, row).map((d) => d.id), isPhotoMissing: !row.photoId }
 }
 

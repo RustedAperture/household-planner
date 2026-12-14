@@ -15,6 +15,12 @@ describe('readPrinted', () => {
     ['a discount with a minus', 'GREEN TEA 6.00 / MULTIPLE BUY -1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
     ['a discount without a minus', 'GREEN TEA 6.00 / COUPON 1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
     ['a price with the discount already off', 'GREEN TEA 5.00 / MULTIPLE BUY -1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
+    ['coupons below all the items, by their names', 'MILK 5.00 / BREAD 4.00 / MILK COUPON -1.00 / BREAD COUPON -2.00 / TOTAL 6.00', { lines: [{ rawText: 'MILK', cents: 400 }, { rawText: 'BREAD', cents: 200 }] }],
+    ['an item whose name has its weight', 'GROCERY / BASMATI RICE 8 KG 14.99 / TOTAL 14.99', { lines: [{ rawText: 'BASMATI RICE 8 KG', cents: 1499 }] }],
+    ['items with a word that stands on payment rows', 'MOUNTAIN DEW 1.99 / CHKN TENDER 7.00 / BIRTHDAY CARD 4.00 / TOTAL 12.99', { lines: [{ rawText: 'MOUNTAIN DEW', cents: 199 }, { rawText: 'CHKN TENDER', cents: 700 }, { rawText: 'BIRTHDAY CARD', cents: 400 }] }],
+    ['an item that starts like a department', '21-GROCERY / 12-PACK COLA 6.00 / TOTAL 6.00', { lines: [{ rawText: '12-PACK COLA', cents: 600 }] }],
+    ['a total before tax', 'JAM 10.00 / TOTAL (EXCL TAX) 10.00 / HST 1.30 / TOTAL 11.30', { subtotalCents: 1000, taxCents: 130, totalCents: 1130, lines: [{ cents: 1000 }] }],
+    ['no total when the prices are apart from their labels', 'JAM 10.00 / SUBTOTAL / TAX / TOTAL / 10.00 / 1.30 / 11.30', { totalCents: null, lines: [{ cents: 1000 }] }],
     ['a discount on the whole receipt', 'LAMP 50.00 / SUBTOTAL 50.00 / DISCOUNT -5.00 / TOTAL 45.00', { subtotalCents: 5000, discountCents: 500, totalCents: 4500, lines: [{ rawText: 'LAMP', cents: 5000 }] }],
     ['rows that are not items', 'GROCERY / JAM 4.00 / Saving 0.40 / POINTS 60 Points / Return Amount $3.20 / 24000 STAMP EARN Q 0.00 / (5)24001 STAMP EARN Q / 5 @ $0.00 0.00 / BOTTLE DEPOSIT 0.00 / Rounding $: 0.00 / TOTAL 4.00', { lines: [{ rawText: 'JAM', cents: 400, count: 1 }] }],
     ['several taxes and their total', 'MUG 10.00 / SUBTOTAL 10.00 / GST 0.50 / PST 0.70 / TAX TOTAL 1.20 / TOTAL 11.20', { taxCents: 120, totalCents: 1120, lines: [{ cents: 1000 }] }],
@@ -36,6 +42,15 @@ describe('readPrinted', () => {
     const read = readPrinted(rows('MUG 10.00 / TOTAL 10.00 / VISA 10.00 / Card Number: *****0421'), '2026-12-14')
     expect(read!.lines).toHaveLength(1)
     expect(JSON.stringify(read)).not.toContain('0421')
+  })
+
+  it.each([
+    ['a payment slip', 'VISA 4111222233334444 / APPROVED / TOTAL 4.00'],
+    ['a slip with gaps in the number', 'APPROVED / VISA 4111 2222 3333 4444 / 4.00 / TOTAL 4.00'],
+    ['an item row with it', 'APPROVED / JAM 4111-2222-3333-4444 4.00 / TOTAL 4.00'],
+    ['a row below the total', 'TOTAL 4.00 / CARD ************4444'],
+  ])('never holds a card number from %s', (_, text) => {
+    expect(JSON.stringify(readPrinted(rows(text), '2026-12-14'))).not.toMatch(/4444/)
   })
 
   it('gives the rows above the first item, which name the store', () => {

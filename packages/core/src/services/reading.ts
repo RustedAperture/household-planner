@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, asc, desc, eq, isNull } from 'drizzle-orm'
-import { findStore, foodKey, matchFood, type KnownStore } from '../domain'
+import { findStore, foodKey, isSameFood, matchFood, type KnownStore } from '../domain'
 import type { Actor, Change, Reader } from './change'
 import { itemsOnList } from './items'
 import { foodCategory } from './periods'
@@ -28,7 +28,7 @@ export function nextReading(db: Reader): { readingId: string; actor: Actor } | n
 
 export function findPrintedStore(db: Reader, householdId: string, headings: readonly string[]) {
   const aliases = db.select().from(storeAlias).where(and(eq(storeAlias.householdId, householdId), isNull(storeAlias.removedAt))).all()
-  const stores = db.select().from(store).where(eq(store.householdId, householdId)).all()
+  const stores = db.select().from(store).where(and(eq(store.householdId, householdId), isNull(store.removedAt))).all()
   return findStore(headings, stores.map((s): KnownStore => ({ id: s.id, name: s.name, printed: aliases.filter((a) => a.storeId === s.id).map((a) => a.printed) })))
 }
 
@@ -89,7 +89,10 @@ export function workOutNames(change: Change, row: ReceiptRow) {
   const nameFor = (line: LineRow): Named => {
     const alias = fixed.get(rawKey(line.rawText))
     if (alias) return { name: alias, nameFrom: 'fixed', isNameUnsure: false }
-    const guesses = food.has(line.categoryId ?? row.categoryId) ? [matchFood(line.rawText, onList), matchFood(line.rawText, known)] : []
+    const isFood = food.has(line.categoryId ?? row.categoryId)
+    const same = isFood && [...onList, ...known].find((name) => isSameFood(name, line.rawText))
+    if (same) return { name: same, nameFrom: 'match', isNameUnsure: false }
+    const guesses = isFood ? [matchFood(line.rawText, onList), matchFood(line.rawText, known)] : []
     const best = guesses.find((g) => g?.isClear) ?? guesses.find((g) => g)
     return best ? { name: best.name, nameFrom: 'match', isNameUnsure: !best.isClear } : { name: line.rawText, nameFrom: 'none', isNameUnsure: false }
   }

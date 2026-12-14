@@ -73,10 +73,10 @@ export const readingMutations = {
   /** "Name these": several names at once. Each is remembered for the store. */
   nameLines: mutation({
     area: 'receipts',
-    input: z.object({ receiptId: id, names: z.array(z.object({ lineId: id, name })).min(1).max(300) }),
-    run(change, { receiptId, names }) {
+    input: z.object({ receiptId: id, version: z.int().optional(), names: z.array(z.object({ lineId: id, name })).min(1).max(300) }),
+    run(change, { receiptId, version, names }) {
       if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to say what receipt text means.')
-      const row = draft(change, receiptId)
+      const row = draft(change, receiptId, version)
       const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
       for (const given of names) {
         const line = change.need('receiptLine', given.lineId)
@@ -84,6 +84,7 @@ export const readingMutations = {
       }
       bump(change, row)
       refreshReceiptStock(change, receiptId, touched)
+      return { version: change.need('receipt', receiptId).version }
     },
   }),
 
@@ -104,6 +105,7 @@ export const readingMutations = {
     input: z.object({ readingId: id }),
     run(change, { readingId }) {
       peopleOnly(change)
+      if (change.need('receiptReading', readingId).status === 'done') throw new RuleError('changed-since', 'That photo is a receipt by now. Open it to remove it.')
       change.update('receiptReading', readingId, { removedAt: change.now })
     },
   }),

@@ -3,7 +3,7 @@
 import { dayIn } from '@planner/core/domain'
 import { useSyncExternalStore } from 'react'
 import { ApiError, post, queryClient, uploadPhoto } from './api'
-import { savedData, savedMember, type WaitingPhoto } from './saved'
+import { savedMember, savedPhotos, type WaitingPhoto } from './saved'
 import { toast } from './toast'
 
 interface PhotosState {
@@ -26,7 +26,7 @@ function set(patch: Partial<PhotosState>) {
 
 async function mine(): Promise<WaitingPhoto[]> {
   const memberId = savedMember()
-  return (await (await savedData()).getAll('photos')).filter((p) => p.memberId === memberId)
+  return (await (await savedPhotos()).getAll('photos')).filter((p) => p.memberId === memberId)
 }
 
 const load = async () => set({ photos: await mine() })
@@ -49,7 +49,7 @@ export async function addPhotos(files: readonly File[]): Promise<boolean> {
   try {
     // A picked file can be gone once the app is closed, so its bytes are what is kept.
     const photos = await Promise.all(files.map(async (f) => ({ id: crypto.randomUUID(), changeId: crypto.randomUUID(), memberId, addedOn, photo: new Blob([await f.arrayBuffer()], { type: f.type }) })))
-    const tx = (await savedData()).transaction('photos', 'readwrite', { durability: 'strict' })
+    const tx = (await savedPhotos()).transaction('photos', 'readwrite', { durability: 'strict' })
     await Promise.all([...photos.map((p) => tx.store.add(p)), tx.done]).catch((error: unknown) => {
       throw tx.error ?? error
     })
@@ -63,7 +63,7 @@ export async function addPhotos(files: readonly File[]): Promise<boolean> {
 }
 
 export async function removeWaitingPhoto(id: string) {
-  const db = await savedData()
+  const db = await savedPhotos()
   const key = await db.getKeyFromIndex('photos', 'byId', id)
   if (key !== undefined) await db.delete('photos', key)
   await changed()

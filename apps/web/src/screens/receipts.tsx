@@ -108,6 +108,8 @@ function Review({ data }: { data: ReceiptData }) {
   const categorize = useChange('setReceiptCategory')
   const setNote = useChange('setBudgetNote')
   const [notes, setNotes] = useState<Record<string, string>>({})
+  const setLineNames = useChange('nameLines')
+  const [names, setNames] = useState<Record<string, string>>({})
   const confirm = useChange('confirmReceipt')
   const remove = useChange('removeReceipt')
   const acceptTax = useChange('acceptTax')
@@ -133,6 +135,13 @@ function Review({ data }: { data: ReceiptData }) {
       setNotes(({ [categoryId]: typed, ...rest }) => (typed === undefined || typed.trim() === note ? rest : { ...rest, [categoryId]: typed }))
     }
     return true
+  }
+  const given = unnamed.flatMap((l) => (names[l.id]?.trim() ? [{ lineId: l.id, name: names[l.id]!.trim() }] : []))
+  /** Answers the version the receipt has after that. */
+  const saveNames = async (): Promise<number | null> => {
+    if (given.length === 0) return data.version
+    const done = await setLineNames.run({ receiptId: data.id, version: data.version, names: given })
+    return done && done.value.version
   }
   const setCategory = async (categoryId: string) => {
     const done = await categorize.run({ receiptId: data.id, categoryId })
@@ -186,7 +195,7 @@ function Review({ data }: { data: ReceiptData }) {
             )}
 
             {unsure.length > 0 && <Section title="Is this correct?">{unsure.map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>}
-            {unnamed.length > 0 && <NameLines receiptId={data.id} lines={unnamed} foods={data.foods} />}
+            {unnamed.length > 0 && <NameLines lines={unnamed} foods={data.foods} names={names} isBusy={setLineNames.isBusy} canSave={given.length > 0} onChange={setNames} onSave={() => void saveNames()} onOpen={setOpenLine} />}
           </Column>
           <Column>
             {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
@@ -211,8 +220,10 @@ function Review({ data }: { data: ReceiptData }) {
       <Footer>
         <div className="flex gap-2.5">
           <Button look="outline" href={`/receipt/edit?id=${data.id}`} className={isConfirmed ? 'flex-1' : ''}>Edit</Button>
-          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
-            if ((await saveNotes()) && (await confirm.run({ receiptId: data.id, version: data.version }))) back('/receipts')
+          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || setLineNames.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
+            if (!(await saveNotes())) return
+            const version = await saveNames()
+            if (version !== null && (await confirm.run({ receiptId: data.id, version }))) back('/receipts')
           }}>Confirm</Button>}
         </div>
       </Footer>

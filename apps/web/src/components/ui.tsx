@@ -99,7 +99,7 @@ export function Input({ className, isMissing, ...props }: InputHTMLAttributes<HT
 
 export const TextArea = ({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cn(field, 'field-sizing-content min-h-19 resize-none py-[11px] leading-[1.4]', className)} {...props} />
 
-export function Field({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-[15px] font-medium">{label}</span>
