@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
 import { nextReading, read } from '../index'
-import { MINUTE, testHousehold } from './household.testing'
+import { foodKey } from '../domain'
+import { DAY, MINUTE, testHousehold } from './household.testing'
+import { pricesFor } from './prices'
 
 type Home = ReturnType<typeof testHousehold>
 const addStore = (home: Home, name: string) => {
@@ -316,5 +318,91 @@ describe('items that do not fit the printed subtotal', () => {
     home.confirm(id)
     change(home, id, [900, 230])
     expect(receiptOf(home, id)).toMatchObject({ status: 'confirmed', isTaxToCheck: false, lines: [{ cents: 900 }, { cents: 230 }] })
+  })
+})
+
+describe('what a read receipt adds to the pantry', () => {
+  const name = (home: Home, receiptId: string, rawText: string, to: string) => home.run(home.alex, 'nameLines', { receiptId, names: [{ lineId: lineId(home, receiptId, rawText), name: to }] })
+  const tick = (home: Home, itemId: string) => home.run(home.alex, 'tickItem', { itemId, seen: [] })
+  const checksOf = (home: Home, tripId: string) => home.shopping(tripId).checks.filter((c) => c.kind === 'not-on-receipt')
+  const atMaple = () => {
+    const home = testHousehold()
+    const storeId = addStore(home, 'Maple Foods')
+    home.setNow(Date.parse('2026-12-11T17:00:00Z'))
+    return { home, storeId, tripId: home.addTrip('2026-12-11') }
+  }
+
+  it('never offers printed text as a food the app knows', () => {
+    const home = testHousehold()
+    addStore(home, 'Maple Foods')
+    home.confirm(maple(home, 'ZZ BLORP 3.00', 300))
+    expect(receiptOf(home, maple(home, 'ZZ BLORP 3.50', 350)).lines[0]).toMatchObject({ ask: 'name' })
+  })
+
+  it('counts an unnamed line in the budget at once, and in the pantry from its own day once it is named', () => {
+    const { home } = atMaple()
+    const id = maple(home, 'ZZ BLORP 3.00', 300)
+    home.confirm(id)
+    const spent = () => read(home.db, home.alex, 'budget', { period: '2026-12-1' }, home.now).categories.find((c) => c.id === home.groceries)!.spentCents
+    expect([spent(), home.pantry()]).toEqual([300, {}])
+    home.setNow(home.now + 2 * DAY)
+    name(home, id, 'ZZ BLORP', 'Lentil curry')
+    expect([spent(), home.pantry()]).toEqual([300, { 'Lentil curry': 1 }])
+    const [movement] = home.db.select().from(schema.pantryMovement).all()
+    expect(new Date(movement!.at).toISOString().slice(0, 10)).toBe('2026-12-11')
+  })
+
+  it('counts a guess, and the list item it points to, only after a yes', () => {
+    const { home, tripId } = atMaple()
+    const itemId = home.addItem(tripId, 'Turkey noodle soup')
+    const id = maple(home, 'TRKY SOUP 3.00', 300)
+    home.confirm(id)
+    expect(home.pantry()).toEqual({})
+    home.run(home.alex, 'confirmName', { lineId: lineId(home, id, 'TRKY SOUP'), name: 'Turkey noodle soup' })
+    expect(home.pantry()).toEqual({ 'Turkey noodle soup': 1 })
+    expect(receiptOf(home, id).lines[0]!.item!.id).toBe(itemId)
+  })
+
+  it('keeps counting a ticked item while a line from its store still asks', () => {
+    const { home, storeId, tripId } = atMaple()
+    tick(home, home.addItem(tripId, 'Beef', { storeId }))
+    const id = maple(home, 'ZZ BLORP 3.00', 300)
+    home.confirm(id)
+    expect([home.pantry(), checksOf(home, tripId)]).toEqual([{ Beef: 1 }, []])
+    name(home, id, 'ZZ BLORP', 'Lentil curry')
+    expect(home.pantry()).toEqual({ 'Lentil curry': 1 })
+    expect(checksOf(home, tripId)).toHaveLength(1)
+  })
+
+  it('counts a ticked item once when its line is named', () => {
+    const { home, storeId, tripId } = atMaple()
+    tick(home, home.addItem(tripId, 'Beef', { storeId }))
+    const id = maple(home, 'ZZ BLORP 3.00', 300)
+    home.confirm(id)
+    name(home, id, 'ZZ BLORP', 'Beef')
+    expect([home.pantry(), checksOf(home, tripId)]).toEqual([{ Beef: 1 }, []])
+  })
+
+  it('takes off a dinner that was cooked before the line was named', () => {
+    const { home } = atMaple()
+    const dinnerId = home.addDinner('Curry', [{ food: 'Lentil curry' }])
+    const id = maple(home, 'ZZ BLORP 3.00', 300)
+    home.confirm(id)
+    home.setNow(home.now + DAY)
+    const { plannedId } = home.run(home.alex, 'planDinner', { dinnerId, day: '2026-12-12' }).value
+    home.run(home.alex, 'markCooked', { plannedId })
+    name(home, id, 'ZZ BLORP', 'Lentil curry')
+    expect(home.pantry()).toEqual({})
+  })
+
+  it('does not show what a guess cost as a past price', () => {
+    const { home, tripId } = atMaple()
+    home.addItem(tripId, 'Turkey noodle soup')
+    const id = maple(home, 'TRKY SOUP 3.00', 300)
+    home.confirm(id)
+    const prices = () => pricesFor(home.db as never, home.householdId, foodKey('Turkey noodle soup'))
+    expect(prices()).toEqual([])
+    home.run(home.alex, 'confirmName', { lineId: lineId(home, id, 'TRKY SOUP'), name: 'Turkey noodle soup' })
+    expect(prices()).toMatchObject([{ cents: 300 }])
   })
 })

@@ -1,5 +1,5 @@
 import { schema } from '@planner/database'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull, ne, or } from 'drizzle-orm'
 import { countOf, monthDay, timesLarger, type Day } from '../domain'
 import type { Reader, Row } from './change'
 
@@ -17,6 +17,9 @@ export interface PastPrice {
   unitPriceCents: number | null
 }
 
+/** On a receipt the app read, a guess or printed text does not say what was bought. */
+const hasAgreedName = or(eq(receipt.isRead, false), and(eq(receiptLine.isNameUnsure, false), ne(receiptLine.nameFrom, 'none')))
+
 /** Real prices the household has paid, newest first. Nothing here is an estimate. */
 export function pricesFor(db: Reader, householdId: string, food: string, limit = 20): PastPrice[] {
   const fromReceipts = db
@@ -24,7 +27,7 @@ export function pricesFor(db: Reader, householdId: string, food: string, limit =
     .from(receiptLine)
     .innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId)))
     .innerJoin(store, and(eq(store.householdId, receipt.householdId), eq(store.id, receipt.storeId)))
-    .where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.foodKey, food), eq(receipt.status, 'confirmed'), isNull(receipt.removedAt), isNull(receiptLine.removedAt)))
+    .where(and(eq(receiptLine.householdId, householdId), eq(receiptLine.foodKey, food), eq(receipt.status, 'confirmed'), isNull(receipt.removedAt), isNull(receiptLine.removedAt), hasAgreedName))
     .orderBy(desc(receipt.boughtOn))
     .limit(limit)
     .all()

@@ -7,6 +7,7 @@ import { isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, standIns, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { householdOf } from './periods'
+import { askOf, linesOf } from './receipts'
 
 const { plannedDinner, sauceBatch, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
@@ -184,7 +185,14 @@ function noon(db: Reader, householdId: string, day: string): number {
   return guess + (12 - Number(shown)) * 3_600_000
 }
 
-/** Lines on confirmed receipts. Drafts do not count for anything yet. */
+/** Whether anyone still has to say what a line of this receipt is. Only receipts the app read can be confirmed like that. */
+function isAsking(db: Reader, row: Row<'receipt'>, lines: readonly Row<'receiptLine'>[]): boolean {
+  if (!row.isRead) return false
+  const food = foodCategories(db, row.householdId)
+  return lines.some((line) => askOf(line, row, food) !== null)
+}
+
+/** Lines on confirmed receipts. Drafts do not count for anything yet, and neither does a line before it has a name. */
 function confirmedLines(db: Reader, householdId: string, where: ReturnType<typeof eq>) {
   return db
     .select({ line: receiptLine, receipt })
@@ -192,6 +200,7 @@ function confirmedLines(db: Reader, householdId: string, where: ReturnType<typeo
     .innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId)))
     .where(and(eq(receiptLine.householdId, householdId), where, isNull(receiptLine.removedAt), isNull(receipt.removedAt), eq(receipt.status, 'confirmed')))
     .all()
+    .filter(({ line, receipt: row }) => !isAsking(db, row, [line]))
 }
 
 export const notOnReceiptKey = (itemId: string) => `not-on-receipt:${itemId}`
@@ -202,8 +211,8 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
   const ticks = (liveMarks(db, householdId, item.tripId).get(item.id) ?? []).filter((m) => m.kind === 'purchased').map((m) => m.at)
   if (ticks.length === 0) return false
   // A receipt from an earlier day says nothing about something bought later.
-  const isReceiptConfirmed = db
-    .select({ id: receipt.id })
+  const receipts = db
+    .select()
     .from(receipt)
     .where(
       and(
@@ -215,8 +224,9 @@ export function isMissingFromReceipt(db: Reader, householdId: string, item: Row<
         gte(receipt.boughtOn, dayIn(householdOf(db, householdId).timeZone, Math.min(...ticks))),
       ),
     )
-    .get()
-  if (!isReceiptConfirmed || confirmedLines(db, householdId, eq(receiptLine.tripItemId, item.id)).length > 0) return false
+    .all()
+  // A line nobody has named yet can be this item.
+  if (receipts.length === 0 || receipts.some((r) => isAsking(db, r, linesOf(db, householdId, r.id))) || confirmedLines(db, householdId, eq(receiptLine.tripItemId, item.id)).length > 0) return false
   return receiptAnswer(db, item) !== 'yes'
 }
 
