@@ -651,8 +651,11 @@ describe('an item typed for the next list that arrives late', () => {
 it('takes a name in any alphabet', () => {
   const home = testHousehold()
   const tripId = home.addTrip()
-  for (const name of ['豆腐', '김치']) home.addItem(tripId, name)
-  expect(checksFor(home.shopping(tripId)).filter((c) => c.kind === 'duplicate')).toEqual([])
+  for (const name of ['豆腐', '김치', 'กุ้ง', 'กั้ง', 'चीनी', 'चना', 'Jalapeño']) home.addItem(tripId, name)
+  const duplicates = () => checksFor(home.shopping(tripId)).flatMap((c) => (c.kind === 'duplicate' ? c.title : []))
+  expect(duplicates()).toEqual([])
+  home.addItem(tripId, 'Jalapenos')
+  expect(duplicates()).toEqual(['Jalapenos added twice'])
 })
 
 describe('departments the household chose', () => {
@@ -673,17 +676,35 @@ describe('departments the household chose', () => {
     expect(home.pantry()).toEqual(pantry)
   })
 
-  it('finds the last choice for a food, also when it was made on an older list', () => {
+  it.each([
+    ['is open', () => {}],
+    ['is finished', (home: ReturnType<typeof testHousehold>, tripId: string) => home.run(home.sam, 'finishTrip', { tripId, isDone: true })],
+    ['was deleted', (home: ReturnType<typeof testHousehold>, tripId: string) => home.run(home.sam, 'removeTrip', { tripId })],
+  ])('finds the last choice for a food when a newer list with it %s', (_, close) => {
     const { home } = withDepartments('Produce', 'Salad bar')
     const older = home.addItem(home.addTrip('2026-12-12'), 'Spinach')
     home.setNow(NOON + DAY)
     const newer = home.addTrip('2026-12-14')
     home.addItem(newer, 'Spinach')
+    close(home, newer)
     home.run(home.alex, 'updateItem', { itemId: older, department: 'Salad bar' })
     home.setNow(NOON + 2 * DAY)
     const next = home.addTrip('2026-12-15')
     home.addItem(next, 'Spinach')
-    for (const tripId of [newer, next]) expect(home.shopping(tripId).items[0]!.department).toBe('Salad bar')
+    expect(home.shopping(next).items[0]!.department).toBe('Salad bar')
+  })
+
+  it('finds the last choice for a food that was typed twice and merged', () => {
+    const { home } = withDepartments('Produce', 'Salad bar')
+    const tripId = home.addTrip('2026-12-12')
+    const itemId = home.addItem(tripId, 'Spinach')
+    home.setNow(NOON + DAY)
+    home.run(home.alex, 'mergeItems', { itemId, otherId: home.addItem(tripId, 'Spinach') })
+    home.run(home.alex, 'updateItem', { itemId, department: 'Salad bar' })
+    home.setNow(NOON + 2 * DAY)
+    const next = home.addTrip('2026-12-15')
+    home.addItem(next, 'Spinach')
+    expect(home.shopping(next).items[0]!.department).toBe('Salad bar')
   })
 
   it('remembers the last department someone chose for a food', () => {

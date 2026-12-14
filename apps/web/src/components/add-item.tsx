@@ -19,8 +19,8 @@ export function AddItem({ store, isForNextList, className }: { store: ShoppingSt
         if (!foodKey(typed)) return void toast('Write the name with letters.')
         setName('')
         const itemId = await store.add({ name: typed, storeId: null, isForNextList })
-        // The server knows where this food was put last time.
-        if (store.getState().connection === 'online') await store.sync()
+        // The server knows where this food was put last time, but the message should not come long after the item.
+        if (store.getState().connection === 'online') await Promise.race([store.sync(), new Promise((done) => setTimeout(done, 2_000))])
         const { view } = store.getState()
         const item = view?.items.find((i) => i.id === itemId)
         if (item) toast(`${typed} added to ${shownDepartment(item.department, view!.departments)}`)

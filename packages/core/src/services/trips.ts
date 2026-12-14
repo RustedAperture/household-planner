@@ -221,10 +221,14 @@ function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, field
   )
 }
 
+/** The last row made for a food, on any list. Its department is the household's last choice, which moveSameFood keeps true. */
+export const newestOf = (db: Reader, householdId: string, food: string) =>
+  db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).limit(1).get()
+
 /** Store, department and price from the last time the household bought this. Nothing is made up. */
 export function knownDetails(db: Reader, householdId: string, food: string, name: string, quantity: { amount: number | null; unit: string }) {
   const [last] = pricesFor(db, householdId, food, 1)
-  const before = db.select({ department: tripItem.department, storeId: tripItem.storeId }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).limit(1).get()
+  const before = newestOf(db, householdId, food)
   const stores = db.select().from(store).where(and(eq(store.householdId, householdId), isNull(store.removedAt), eq(store.isPreferred, true))).orderBy(store.position).all()
   const isKnownStore = (id: string | null | undefined) => id != null && stores.some((s) => s.id === id)
   const storeId = [last?.storeId, before?.storeId].find(isKnownStore) ?? stores[0]?.id ?? null

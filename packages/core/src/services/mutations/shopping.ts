@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf, usualStart } from '../../domain'
 import { RuleError, type Change, type Reader } from '../change'
@@ -12,7 +12,7 @@ import { loadPeriods, today } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { bump, relabelLines } from './receipts'
-import { askKey, compareList, knownDetails, needsOf, nextTrip, planTrip, remakeList, setNeeds, tripsOf } from '../trips'
+import { askKey, compareList, knownDetails, needsOf, newestOf, nextTrip, planTrip, remakeList, setNeeds, tripsOf } from '../trips'
 
 const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
 
@@ -67,15 +67,14 @@ function openTrip(change: Change, tripId: string) {
 
 const lastPosition = (db: Reader, householdId: string, tripId: string) => Math.max(0, ...tripItems(db, householdId, tripId).map((i) => i.position))
 
-/** The same food on the other open lists moves too, so the household's last choice is the one a new item finds. */
+/** The same food on the other open lists moves too, and so does its newest row, which is where a new item looks. */
 function moveSameFood(change: Change, itemId: string, department: string) {
   const { db, householdId } = change
   const { foodKey } = change.need('tripItem', itemId)
-  for (const open of tripsOf(db, householdId).filter((t) => t.doneAt === null)) {
-    for (const other of tripItems(db, householdId, open.id).filter((i) => i.foodKey === foodKey && i.department !== department)) {
-      change.update('tripItem', other.id, { department })
-      refreshItemStock(change, other.id)
-    }
+  const onOpenLists = tripsOf(db, householdId).filter((t) => t.doneAt === null).flatMap((t) => tripItems(db, householdId, t.id)).filter((i) => i.foodKey === foodKey)
+  for (const other of [...onOpenLists, newestOf(db, householdId, foodKey)!].filter((i) => i.department !== department)) {
+    change.update('tripItem', other.id, { department })
+    refreshItemStock(change, other.id)
   }
 }
 
@@ -190,16 +189,15 @@ export const shoppingMutations = {
     }),
     run(change, input) {
       const { db, householdId } = change
-      const asked = change.need('trip', input.tripId)
-      // It was typed for the next list, and the other person finished or deleted that trip before it arrived.
-      const instead = input.isForNextList && (asked.doneAt !== null || asked.removedAt !== null) ? nextTrip(db, householdId, today(db, householdId, change.now)) : null
-      const tripId = instead?.id ?? input.tripId
+      // The other person may have finished or deleted the trip it was typed for before it arrived.
+      const next = input.isForNextList ? nextTrip(db, householdId, today(db, householdId, change.now)) : null
+      const tripId = next?.id ?? input.tripId
       keepTrip(change, tripId)
       openTrip(change, tripId)
       const food = foodKey(input.name)
       if (!food) throw new RuleError('bad-name', 'Give the item a name.')
       checkDepartment(db, householdId, input.department)
-      const before = db.select({ department: tripItem.department }).from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).get()
+      const before = newestOf(db, householdId, food)
       const quantity = { amount: input.amount ?? null, unit: normalUnit(input.unit ?? '') }
       change.insert('tripItem', {
         id: input.itemId,

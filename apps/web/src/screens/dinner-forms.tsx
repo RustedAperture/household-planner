@@ -232,6 +232,7 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const parent = planned ? `/dinner?planned=${planned.id}` : `/dinner?id=${dinner.id}`
   const [rows, setRows] = useState<IngredientRow[]>(() => data.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: formatAmount(i), isOptional: i.isOptional, was: i.was, exact: { text: formatAmount(i), amount: i.amount, unit: i.unit } })))
   const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
+  const [openedRecipe] = useState(() => JSON.stringify(toRecipe(rows, steps)))
   const [about, setAbout] = useState({ name: dinner.name, type: dinner.type as RecipeType, source: dinner.source, sourceUrl: dinner.sourceUrl, note: dinner.note })
   const [tags, setTags] = useState(dinner.tags)
   const [photoId, setPhotoId] = useState(dinner.photoId)
@@ -247,8 +248,11 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
       const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
       if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
     }
-    if (!isEasy) {
-      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe: toRecipe(rows, steps), seenRev: data.rev, isOverwriting }, {
+    const recipe = toRecipe(rows, steps)
+    // One day's version becomes every day's without any typing.
+    const isForAllNow = scope === 'all' && planned?.isChangedForDay
+    if (!isEasy && (isForAllNow || JSON.stringify(recipe) !== openedRecipe)) {
+      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe, seenRev: data.rev, isOverwriting }, {
         onRefused(refusal) {
           if (refusal.code !== 'changed-since' || isOverwriting) return false
           setConflict({ scope, message: refusal.message })

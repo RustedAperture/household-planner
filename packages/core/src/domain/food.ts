@@ -28,10 +28,12 @@ function singular(word: string): string {
 export function foodWords(name: string): string[] {
   return name
     .normalize('NFD')
-    .replace(/\p{M}/gu, '')
+    // "Jalapeño" is "jalapeno", but in Thai or Hindi the marks are vowels and tones.
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/['’]/g, '')
-    .split(/[^\p{L}\p{N}%]+/u)
+    .split(/[^\p{L}\p{M}\p{N}%]+/u)
     .filter(Boolean)
     .map(singular)
 }
