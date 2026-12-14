@@ -55,7 +55,7 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await button(page, 'One more: Servings').click()
   await button(page, 'One more: Servings').click()
   await page.getByRole('link', { name: 'Edit dinner' }).click()
-  await expect(page.getByText('Serves 4')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Serves' })).toHaveText('4')
   await page.unroute('**/api/change')
   await page.getByLabel('Amount of Spaghetti').fill('500 g')
   await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Boil 500 g spaghetti.')
@@ -92,6 +92,42 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await button(page, 'History').click()
   await button(page, 'See the original recipe').click()
   await expect(page.getByRole('dialog', { name: 'Original recipe' })).toContainText('200 g')
+})
+
+test('ingredients go in the order they were dragged into, past the edge of the screen, for one day or all of them', async ({ app, browser }) => {
+  const dinnerId = randomUUID()
+  const foods = Array.from({ length: 18 }, (_, i) => `Food ${i + 1}`)
+  app.run('addDinner', { dinnerId, name: 'Big stew', type: 'Vegetarian', recipe: { ingredients: foods.map((food, i) => ({ food, amount: i + 1, unit: '' })), steps: [] } })
+  const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
+  const { page } = await app.phone(browser, 'alex')
+  const handle = (name: string) => page.getByRole('button', { name: new RegExp(`^Move ${name},`) })
+  const typed = () => page.getByLabel('Ingredient', { exact: true }).evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value))
+
+  await page.goto(`/dinner/edit?planned=${plannedId}`)
+  await handle('Food 18').scrollIntoViewIfNeeded()
+  const box = (await handle('Food 18').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, 20, { steps: 8 })
+  await expect(handle('Food 1')).toBeInViewport()
+  const topOf = async (name: string) => (await handle(name).boundingBox())!.y
+  await expect.poll(async () => (await topOf('Food 18')) < (await topOf('Food 1'))).toBe(true)
+  await page.mouse.up()
+  const turned = ['Food 18', ...foods.slice(0, -1)]
+  expect(await typed()).toEqual(turned)
+  await button(page, /^Only for/).click()
+  await expect(page.getByRole('heading', { name: 'Big stew' })).toBeVisible()
+  expect(app.read('dinner', { plannedId }).ingredients.map((i) => i.food)).toEqual(turned)
+  expect(app.read('dinner', { dinnerId }).ingredients.map((i) => i.food)).toEqual(foods)
+
+  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await handle('Food 1').press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await button(page, 'One more: Serves').click()
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('dinner', { dinnerId }).servings).toBe(3)
+  expect(app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(2)
+  await expect.poll(() => app.read('dinner', { dinnerId }).ingredients.slice(0, 4).map((i) => i.food)).toEqual(['Food 2', 'Food 3', 'Food 1', 'Food 4'])
 })
 
 test('two people editing one recipe are told before anything is replaced', async ({ app, browser }) => {

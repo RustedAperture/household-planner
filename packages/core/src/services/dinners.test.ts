@@ -113,6 +113,27 @@ describe('editing a dinner', () => {
     expect(read(home.db, home.alex, 'dinner', { dinnerId }, home.now).steps.map((s) => s.shown)).toEqual(['Melt 2 tbsp butter.', 'Heat 1 tbsp olive oil.', 'Add 300 g rice.'])
   })
 
+  it.each(['all', 'day'] as const)('says how many the typed amounts are for, for %s', (scope) => {
+    const { home, dinnerId, first, second } = plannedTwice()
+    const third = home.run(home.alex, 'planDinner', { day: '2026-12-21', dinnerId }).value.plannedId
+    home.run(home.alex, 'setDayServings', { plannedId: third, servings: 6 })
+    edit(home, third, 'day', 900)
+    edit(home, second, 'day', 300)
+    const { ingredients, rev } = dinnerOn(home, first)
+    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, unit, amount: food === 'Rice' ? 500 : amount })), steps: [] }
+    home.run(home.alex, 'editRecipe', { dinnerId, plannedId: first, scope, servings: 2, serves: 4, recipe, seenRev: rev })
+
+    const shown = (plannedId?: string) => {
+      const { servings, ingredients: all } = read(home.db, home.alex, 'dinner', plannedId ? { plannedId } : { dinnerId }, home.now)
+      return [servings, ...all.map((i) => i.amount)]
+    }
+    expect(shown(first)).toEqual([4, 500, 1])
+    expect(shown()).toEqual(scope === 'all' ? [4, 500, 1] : [2, 200, 1])
+    // A day at the old number was never set by anyone, so it follows. One that was set keeps its number. Both keep their own amounts.
+    expect(shown(second)).toEqual([scope === 'all' ? 4 : 2, 300, 1])
+    expect(shown(third)).toEqual([6, 900, scope === 'all' ? 1.5 : 3])
+  })
+
   it('is refused when someone else changed it after it was opened', () => {
     const { home, first, dinnerId } = plannedTwice()
     const { rev } = dinnerOn(home, first)

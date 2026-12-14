@@ -7,7 +7,7 @@ import {
   editRecipe,
   foodKey,
   isDayChangeEmpty,
-  keepForDay,
+  keepForDay, scaleDayChange,
   linkStep,
   normalUnit,
   recipeForDay,
@@ -311,8 +311,10 @@ export const dinnerMutations = {
       plannedId: id.nullish(),
       /** "day" changes only that day. "all" changes the dinner, and what had been changed for this day alone goes with it. Other days keep their own changes. */
       scope: z.enum(['all', 'day']),
-      /** The number of servings the typed amounts are for. */
+      /** The number of servings it was opened with, which the typed amounts are for. */
       servings,
+      /** Says that the amounts as typed are for this many servings instead. */
+      serves: servings.optional(),
       recipe: recipeInput,
       seenRev: z.int().min(0),
       isOverwriting: z.boolean().default(false),
@@ -338,19 +340,29 @@ export const dinnerMutations = {
       const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
       const edited = toRecipe(input.recipe, shown)
       const result = editRecipe(current, shown, edited, input.servings, dinner.servings)
+      const { serves = input.servings } = input
+      const isResized = serves !== input.servings
 
       if (input.scope === 'day') {
-        const next = changeForDay(dinner.recipe, result)
-        change.update('plannedDinner', planned!.id, { dayChange: isDayChangeEmpty(next) ? null : next })
+        const next = changeForDay(dinner.recipe, { ...result, ingredients: scaleIngredients(result.ingredients, serves, input.servings) })
+        change.update('plannedDinner', planned!.id, { dayChange: isDayChangeEmpty(next) ? null : next, ...(isResized && { servings: serves }) })
       } else {
+        const nowServes = isResized ? serves : dinner.servings
+        // Nobody chose the number for a day that has the dinner's own, so it follows.
+        const following = isResized ? upcoming(change, dinner.id).filter((day) => day.servings === dinner.servings) : []
         change.update('dinner', dinner.id, {
-          recipe: result,
+          recipe: isResized ? { ...result, ingredients: scaleIngredients(result.ingredients, dinner.servings, input.servings) } : result,
+          servings: nowServes,
           ...(!dinner.original && { original: { recipe: dinner.recipe, servings: dinner.servings } }),
         })
-        if (planned) change.update('plannedDinner', planned.id, { dayChange: null })
+        if (planned) change.update('plannedDinner', planned.id, { dayChange: null, ...(isResized && !planned.cookedAt && { servings: serves }) })
+        for (const day of following) change.update('plannedDinner', day.id, { servings: serves })
         // Cooked days too: their own version can still be saved for all dates.
         const changedDays = change.db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, change.householdId), eq(plannedDinner.dinnerId, dinner.id), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.dayChange))).all()
-        for (const day of changedDays) change.update('plannedDinner', day.id, { dayChange: keepForDay(day.dayChange as DayChange, dinner.recipe, result) })
+        for (const day of changedDays) {
+          const kept = keepForDay(day.dayChange as DayChange, dinner.recipe, result)
+          change.update('plannedDinner', day.id, { dayChange: following.some((f) => f.id === day.id) ? kept : scaleDayChange(kept, dinner.servings, nowServes) })
+        }
       }
     },
   }),

@@ -2,12 +2,12 @@
 
 import type { MutationInputs, QueryResult } from '@planner/core'
 import { foodKey, WEEK } from '@planner/core/domain'
-import { GripVertical, Plus, X } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
 import { useChange } from '@/client/api'
 import { back } from '@/client/router'
 import { Body, Column, Columns, DinnerTag, Empty, Footer } from '@/components/parts'
+import { Grip, moved, useReorder } from '@/components/reorder'
 import { Badge, Button, Chips, cn, Field, Forward, IconButton, Input, Row, Rows, SearchField, Section, Sheet, Stepper, StepperRow, SwitchRow, WordList, Words } from '@/components/ui'
 import { SettingsScreen } from './settings'
 
@@ -110,50 +110,18 @@ function DepartmentForm({ saved, hidden, nonFood }: { saved: string[]; hidden: s
   const [order, setOrder] = useState(saved)
   const [added, setAdded] = useState<Record<string, boolean>>({})
   const [isAdding, setIsAdding] = useState(false)
-  const [drag, setDrag] = useState<{ from: number; startY: number; by: number; rowHeight: number } | null>(null)
-  const list = useRef<HTMLOListElement>(null)
+  const { list, row, grip } = useReorder<HTMLOListElement>(order.length, (from, to) => setOrder(moved(order, from, to)))
   const save = useChange('setDepartments')
-  const within = (place: number) => Math.min(order.length - 1, Math.max(0, place))
-  const to = drag && within(drag.from + Math.round(drag.by / drag.rowHeight))
-  const move = (from: number, place: number) => {
-    const rest = order.filter((_, i) => i !== from)
-    setOrder([...rest.slice(0, place), order[from]!, ...rest.slice(place)])
-  }
-  // The rows only look moved until the finger lifts. Moving the one under a finger in the page itself would end the drag.
-  const shift = (i: number) => {
-    if (!drag || to === null) return 0
-    if (i === drag.from) return Math.min((order.length - 1 - i) * drag.rowHeight, Math.max(-i * drag.rowHeight, drag.by))
-    if (i > drag.from && i <= to) return -drag.rowHeight
-    return i < drag.from && i >= to ? drag.rowHeight : 0
-  }
   return (
     <>
       <Body className="gap-3.5">
         <p className="text-muted-foreground">Drag them into the order you walk the store. Items in one you remove go under Other.</p>
         <ol ref={list} className="rounded-[14px] border bg-card select-none">
           {order.map((name, i) => (
-            <li key={name} style={{ transform: `translateY(${shift(i)}px)` }} className={cn('flex h-13 items-center border-b bg-card pl-4 first:rounded-t-[14px] last:rounded-b-[14px] last:border-b-0', drag && (i === drag.from ? 'relative z-10 rounded-[14px] shadow-lg ring-2 ring-link' : 'transition-transform'))}>
+            <li key={name} style={row(i).style} className={cn('flex h-13 items-center border-b pl-4 first:rounded-t-[14px] last:rounded-b-[14px] last:border-b-0', row(i).className, 'bg-card')}>
               <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
               {name !== 'Other' && <IconButton icon={X} label={`Remove ${name}`} className="text-muted-foreground" onClick={() => setOrder(order.filter((o) => o !== name))} />}
-              <button
-                type="button"
-                aria-label={`Move ${name}, ${i + 1} of ${order.length}`}
-                className="flex h-full w-14 cursor-grab touch-none items-center justify-center text-muted-foreground"
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId)
-                  setDrag({ from: i, startY: e.clientY, by: 0, rowHeight: e.currentTarget.parentElement!.offsetHeight })
-                }}
-                onPointerMove={(e) => drag && setDrag({ ...drag, by: e.clientY - drag.startY })}
-                onPointerUp={() => { if (drag && to !== null) move(drag.from, to); setDrag(null) }}
-                onPointerCancel={() => setDrag(null)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-                  e.preventDefault()
-                  const place = within(i + (e.key === 'ArrowUp' ? -1 : 1))
-                  flushSync(() => move(i, place))
-                  list.current!.children[place]!.querySelector('button')!.focus()
-                }}
-              ><GripVertical aria-hidden size={20} /></button>
+              <Grip label={`Move ${name}, ${i + 1} of ${order.length}`} className="h-full w-14" {...grip(i)} />
             </li>
           ))}
         </ol>

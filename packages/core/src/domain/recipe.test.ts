@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest'
 import { addAmounts, formatAmount, parseAmount } from './amounts'
-import { changeForDay, linkStep, originalOf, recipeForDay, scaleIngredients, stepText, type Recipe } from './recipe'
+import { changeForDay, editRecipe, linkStep, originalOf, recipeForDay, scaleIngredients, stepText, type Recipe } from './recipe'
 
 const pasta: Recipe = {
   ingredients: [
@@ -119,6 +119,21 @@ describe('changing one day', () => {
     const day = recipeForDay(later, change)
     expect(day.ingredients.find((i) => i.id === 'garlic')!.amount).toBe(3)
     expect(day.ingredients.find((i) => i.id === 'mush')!.amount).toBe(400)
+  })
+
+  it('keeps a new order for one day, with what the dinner gains later at the end', () => {
+    const turned: Recipe = { ...pasta, ingredients: pasta.ingredients.toReversed() }
+    const foods = (recipe: Recipe) => recipe.ingredients.map((i) => i.id)
+    const order = JSON.parse(JSON.stringify(changeForDay(pasta, turned)))
+    expect(foods(recipeForDay(pasta, order))).toEqual(foods(turned))
+    const later: Recipe = { ...pasta, ingredients: [{ id: 'chili', food: 'Chili', amount: 1, unit: '' }, ...pasta.ingredients.slice(1)] }
+    expect(foods(recipeForDay(later, order))).toEqual([...foods(turned).slice(0, -1), 'chili'])
+  })
+
+  it('saves a new order together with a new ingredient', () => {
+    const typed: Recipe = { ...pasta, ingredients: [pasta.ingredients[6]!, { id: 'chili', food: 'Chili', amount: 2, unit: '' }, ...pasta.ingredients.slice(0, 6)] }
+    const saved = editRecipe(pasta, { ...pasta, ingredients: scaleIngredients(pasta.ingredients, 2, 4) }, { ...typed, ingredients: scaleIngredients(typed.ingredients, 2, 4) }, 4, 2)
+    expect(saved.ingredients).toEqual(typed.ingredients)
   })
 
   it('shows what an ingredient was before', () => {

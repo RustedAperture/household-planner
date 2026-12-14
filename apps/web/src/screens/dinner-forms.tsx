@@ -8,7 +8,8 @@ import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, StepperRow, TextArea, WordList } from '@/components/ui'
+import { Grip, moved, useReorder } from '@/components/reorder'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
 
 interface IngredientRow {
   key: string
@@ -49,18 +50,22 @@ function toRecipe(rows: IngredientRow[], steps: StepRow[]) {
 
 function IngredientFields({ rows, onChange }: { rows: IngredientRow[]; onChange: (rows: IngredientRow[]) => void }) {
   const edit = (key: string, patch: Partial<IngredientRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const { list, row, grip } = useReorder<HTMLDivElement>(rows.length, (from, to) => onChange(moved(rows, from, to)))
   return (
     <>
-      {rows.map((r) => (
-        <div key={r.key} className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <Input aria-label={`Amount of ${r.food || 'ingredient'}`} placeholder="Amount" value={r.amount} isMissing={isFilled(r) && r.amount.trim() === '' && !r.isOptional} onChange={(e) => edit(r.key, { amount: e.target.value })} className="w-24 shrink-0" />
-            <Input aria-label="Ingredient" placeholder="Ingredient" value={r.food} onChange={(e) => edit(r.key, { food: e.target.value })} className="min-w-0" />
-            <IconButton icon={X} label={`Remove ${r.food || 'ingredient'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => onChange(rows.filter((o) => o.key !== r.key))} />
+      <div ref={list} className="-mr-2.5 -ml-3.5 flex flex-col gap-2.5 empty:hidden">
+        {rows.map((r, i) => (
+          <div key={r.key} style={row(i).style} className={cn('flex flex-col gap-1', row(i).className)}>
+            <div className="flex items-center gap-2">
+              <Grip label={`Move ${r.food || 'ingredient'}, ${i + 1} of ${rows.length}`} className="h-11 w-8" {...grip(i)} />
+              <Input aria-label={`Amount of ${r.food || 'ingredient'}`} placeholder="Amount" value={r.amount} isMissing={isFilled(r) && r.amount.trim() === '' && !r.isOptional} onChange={(e) => edit(r.key, { amount: e.target.value })} className="w-24 shrink-0" />
+              <Input aria-label="Ingredient" placeholder="Ingredient" value={r.food} onChange={(e) => edit(r.key, { food: e.target.value })} className="min-w-0" />
+              <IconButton icon={X} label={`Remove ${r.food || 'ingredient'}`} className="-ml-1.5 text-muted-foreground" onClick={() => onChange(rows.filter((o) => o.key !== r.key))} />
+            </div>
+            {r.was && <span className="ml-10 text-sm text-warning-foreground">Was {r.was.toLowerCase()}</span>}
           </div>
-          {r.was && <span className="text-sm text-warning-foreground">Was {r.was.toLowerCase()}</span>}
-        </div>
-      ))}
+        ))}
+      </div>
       <Button look="outline" size="small" icon={Plus} onClick={() => onChange([...rows, { key: newKey(), amount: '', food: '' }])}>Add ingredient</Button>
     </>
   )
@@ -235,6 +240,8 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
   const [openedRecipe] = useState(() => JSON.stringify(toRecipe(rows, steps)))
   const [about, setAbout] = useState({ name: dinner.name, type: dinner.type as RecipeType, source: dinner.source, sourceUrl: dinner.sourceUrl, note: dinner.note })
+  const [serves, setServes] = useState(data.servings)
+  const isResized = serves !== data.servings
   const [tags, setTags] = useState(dinner.tags)
   const [photoId, setPhotoId] = useState(dinner.photoId)
   const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
@@ -251,8 +258,8 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
     const recipe = toRecipe(rows, steps)
     // Saving one day's version for every date needs no typing. But someone who only wrote a note did not ask for that.
     const isDayForAll = scope === 'all' && planned?.isChangedForDay && changed.length === 0
-    if (!isEasy && (isDayForAll || JSON.stringify(recipe) !== openedRecipe)) {
-      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe, seenRev: data.rev, isOverwriting }, {
+    if (!isEasy && (isDayForAll || isResized || JSON.stringify(recipe) !== openedRecipe)) {
+      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, ...(isResized && { serves }), recipe, seenRev: data.rev, isOverwriting }, {
         onRefused(refusal) {
           if (refusal.code !== 'changed-since' || isOverwriting) return false
           setConflict({ scope, message: refusal.message })
@@ -271,7 +278,10 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
         <Columns>
           <Column>
             {isSauce && <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} />}
-            {!isEasy && <Section title="Ingredients" side={!isSauce && <span className="text-sm text-muted-foreground">Serves {data.servings}</span>}><IngredientFields rows={rows} onChange={setRows} /></Section>}
+            {!isEasy && <Section title="Ingredients" side={!isSauce && <span className="flex items-center gap-2.5 font-medium">Serves<Stepper isSmall label="Serves" value={serves} min={1} max={24} onChange={setServes} /></span>}>
+              {isResized && <p className="text-sm text-muted-foreground">The amounts stay as they are, for {serves} now.</p>}
+              <IngredientFields rows={rows} onChange={setRows} />
+            </Section>}
           </Column>
           <Column>
             {!isEasy && <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>}
