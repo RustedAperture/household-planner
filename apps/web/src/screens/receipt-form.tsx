@@ -1,5 +1,6 @@
 'use client'
 
+import type { QueryResult } from '@planner/core'
 import { formatAmount, formatMoney, parseAmount, parseMoney, receiptDifference } from '@planner/core/domain'
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
@@ -25,30 +26,33 @@ const asText = (cents: number) => formatMoney(cents).replace('$', '')
 const isFilled = (l: LineRow) => l.name.trim() !== '' || l.price.trim() !== ''
 
 export function EditReceipt() {
-  const receiptId = useRoute().get('id')
+  const route = useRoute()
+  const receiptId = route.get('id')
+  const readingId = route.get('reading')
+  const reading = useRead('reading', { readingId }, { isOn: readingId !== undefined })
   const receipt = useRead('receipt', { receiptId }, { isOn: receiptId !== undefined })
   const receipts = useRead('receipts')
   const home = useRead('trips')
   // The form keeps what it opened with, so a change from the other phone cannot wipe out typing.
   const [opened, setOpened] = useState<ReceiptData>()
   if (receipt.data && !opened) setOpened(receipt.data)
-  const isReady = home.data && (receiptId === undefined || opened)
+  const isReady = home.data && (receiptId === undefined || opened) && (readingId === undefined || reading.data)
   return (
     <Screen>
       <Top title={receiptId ? 'Edit receipt' : 'New receipt'} parent={receiptId ? `/receipt?id=${receiptId}` : '/receipts'} />
-      {isReady ? <ReceiptForm before={opened} today={home.data!.today} stores={[...new Set([...(receipts.data?.drafts ?? []), ...(receipts.data?.confirmed ?? [])].map((r) => r.store))]} /> : <Waiting error={receipt.error ?? home.error} onRetry={() => void (receiptId ? receipt : home).refetch()} />}
+      {isReady ? <ReceiptForm before={opened} reading={reading.data} today={home.data!.today} stores={[...new Set([...(receipts.data?.drafts ?? []), ...(receipts.data?.confirmed ?? [])].map((r) => r.store))]} /> : <Waiting error={receipt.error ?? reading.error ?? home.error} onRetry={() => void Promise.all([receiptId && receipt.refetch(), readingId && reading.refetch(), home.refetch()])} />}
     </Screen>
   )
 }
 
-function ReceiptForm({ before, today, stores }: { before?: ReceiptData; today: string; stores: string[] }) {
-  const [receiptId] = useState(() => before?.id ?? crypto.randomUUID())
+function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData; /** What a photo became when it could not be made into a receipt. */ reading?: QueryResult<'reading'>; today: string; stores: string[] }) {
+  const [receiptId] = useState(() => before?.id ?? reading?.id ?? crypto.randomUUID())
   const [store, setStore] = useState(before?.store ?? '')
   const [boughtOn, setBoughtOn] = useState(before?.boughtOn ?? today)
   const [total, setTotal] = useState(before ? asText(before.totalCents) : '')
   const [tax, setTax] = useState(before?.taxCents ? asText(before.taxCents) : '')
   const [discount, setDiscount] = useState(before?.discountCents ? asText(before.discountCents) : '')
-  const [photoId, setPhotoId] = useState(before?.photoId ?? null)
+  const [photoId, setPhotoId] = useState(before?.photoId ?? reading?.photoId ?? null)
   const [lines, setLines] = useState<LineRow[]>(() => before?.lines.map((l) => ({ key: l.id, before: l, name: l.name, price: asText(l.cents), count: String(l.count), size: formatAmount(l), isTaxed: l.isTaxed })) ?? [emptyLine()])
   const save = useChange('saveReceipt')
   const settings = useRead('settings')
@@ -67,6 +71,8 @@ function ReceiptForm({ before, today, stores }: { before?: ReceiptData; today: s
       const done = await save.run({
         receiptId,
         ...(before && { version: before.version }),
+        // Someone can have made the receipt on another phone since this was opened.
+        ...(reading && { version: 0 }),
         store,
         boughtOn,
         totalCents: money.totalCents!,

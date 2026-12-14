@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomInt, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { createServer as createWebServer } from 'node:http'
+import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
@@ -24,6 +25,32 @@ const freePort = (): Promise<number> =>
     probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(port)))
   })
 
+/** A stand-in for the program that reads photos. A photo waits until there is an answer for it. */
+export class FakeReader {
+  readonly answers: string[] = []
+  isOn = true
+  asked = 0
+  private server = createWebServer(async (request, response) => {
+    const send = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    if (!this.isOn) return send(503, {})
+    if (request.url === '/health') return send(200, {})
+    this.asked++
+    while (this.answers.length === 0 && !response.destroyed) await new Promise((resolve) => setTimeout(resolve, 100))
+    if (!response.destroyed) send(200, { choices: [{ finish_reason: 'stop', message: { content: this.answers.shift() } }] })
+  })
+
+  get url() {
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`
+  }
+
+  start = () => new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve))
+
+  stop() {
+    this.server.closeAllConnections()
+    this.server.close()
+  }
+}
+
 /** The real production server with its own folder, database and fake mail server. */
 export class App {
   private process: ChildProcess | null = null
@@ -34,13 +61,13 @@ export class App {
   alex!: Actor
   sam!: Actor
 
-  private constructor(readonly folder: string, private port: number, private smtpPort: number) {
+  private constructor(readonly folder: string, private port: number, private smtpPort: number, private readerUrl?: string) {
     this.url = `http://localhost:${port}`
   }
 
-  static async start(isDemo = false) {
+  static async start({ isDemo = false, readerUrl }: { isDemo?: boolean; readerUrl?: string } = {}) {
     if (!existsSync(server)) throw new Error('Run "pnpm build" first.')
-    const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort())
+    const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort(), readerUrl)
     app.db = openDatabase(path.join(app.folder, 'planner.db'))
     migrateDatabase(app.db, migrations)
     if (isDemo) {
@@ -67,7 +94,7 @@ export class App {
 
   async boot() {
     this.process = spawn(process.execPath, [server], {
-      env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), HOSTNAME: '127.0.0.1', APP_URL: this.url, AUTH_SECRET: 'a-test-secret-that-is-long-enough-1234', DATA_DIR: this.folder, MIGRATIONS_DIR: migrations, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(this.smtpPort), MAIL_FROM: 'planner@example.com' },
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), HOSTNAME: '127.0.0.1', APP_URL: this.url, AUTH_SECRET: 'a-test-secret-that-is-long-enough-1234', DATA_DIR: this.folder, MIGRATIONS_DIR: migrations, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(this.smtpPort), MAIL_FROM: 'planner@example.com', READER_URL: this.readerUrl ?? '' },
       stdio: process.env.DEBUG_SERVER ? 'inherit' : 'ignore',
     })
     await expect.poll(() => fetch(`${this.url}/api/read/session`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(401)
@@ -145,9 +172,20 @@ export async function waitUntilSaved(page: Page) {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
 }
 
-export const test = base.extend<{ app: App; demo: App }>({
+export const test = base.extend<{ app: App; demo: App; reader: FakeReader; readingApp: App }>({
+  reader: async ({}, use) => {
+    const reader = new FakeReader()
+    await reader.start()
+    await use(reader)
+    reader.stop()
+  },
+  readingApp: async ({ reader }, use) => {
+    const app = await App.start({ readerUrl: reader.url })
+    await use(app)
+    await app.stop()
+  },
   demo: async ({}, use) => {
-    const app = await App.start(true)
+    const app = await App.start({ isDemo: true })
     await use(app)
     await app.stop()
   },

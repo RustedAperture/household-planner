@@ -62,6 +62,24 @@ export function useRead<N extends QueryName>(name: N, input: Record<string, stri
   })
 }
 
+const READER_KEY = 'planner-reader'
+
+/** Whether the household has a program that reads receipt photos, also with no signal, and whether it runs right now. */
+export function useReader(): { isSetUp: boolean; isReady: boolean } {
+  const { data } = useQuery<{ isSetUp: boolean; isReady: boolean }>({
+    queryKey: ['reader', {}],
+    queryFn: async () => {
+      const reader = await call('/api/reader')
+      localStorage.setItem(READER_KEY, String(reader.isSetUp))
+      return reader
+    },
+    refetchOnMount: 'always',
+    // Nothing tells the phone when the reader starts or stops.
+    refetchInterval: ({ state }) => (state.data?.isSetUp === false ? false : 15_000),
+  })
+  return data ?? { isSetUp: localStorage.getItem(READER_KEY) === 'true', isReady: true }
+}
+
 export type Session = QueryResult<'session'>
 
 /** Who is signed in. The membership id is remembered so a removed phone can be told to clear itself. */
@@ -127,10 +145,13 @@ export async function undo(mutationId: string) {
   }
 }
 
+export async function uploadPhoto(photo: Blob, kind: 'receipt' | 'dinner', id: string): Promise<string> {
+  return (await call(`/api/photos?id=${id}&kind=${kind}`, { method: 'POST', headers: { 'content-type': photo.type || 'application/octet-stream' }, body: photo, signal: AbortSignal.timeout(120_000) })).photoId
+}
+
 export async function sendPhoto(file: File, kind: 'receipt' | 'dinner'): Promise<string | null> {
   try {
-    const { photoId } = await call(`/api/photos?id=${crypto.randomUUID()}&kind=${kind}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file, signal: AbortSignal.timeout(120_000) })
-    return photoId
+    return await uploadPhoto(file, kind, crypto.randomUUID())
   } catch (error) {
     toast((error as Error).message)
     return null

@@ -6,6 +6,7 @@ interface SavedData extends DBSchema {
   lists: { key: [string, string]; value: { memberId: string; tripId: string; snapshot: ShoppingSnapshot; savedAt: number; clockOffset: number } }
   changes: { key: number; value: WaitingChange; indexes: { byList: [string, string] } }
   refused: { key: string; value: RefusedChange; indexes: { byList: [string, string] } }
+  photos: { key: number; value: WaitingPhoto; indexes: { byId: string } }
 }
 
 export interface WaitingChange {
@@ -23,14 +24,27 @@ export interface RefusedChange {
   why: string
 }
 
+/** A receipt photo that the server does not have yet. Its ids are made here, so sending it twice makes one receipt. */
+export interface WaitingPhoto {
+  order?: number
+  id: string
+  changeId: string
+  memberId: string
+  photo: Blob
+  addedOn: string
+}
+
 let opened: Promise<IDBPDatabase<SavedData>> | undefined
 
 export const savedData = () =>
-  (opened ??= openDB<SavedData>('planner', 1, {
-    upgrade(db) {
-      db.createObjectStore('lists', { keyPath: ['memberId', 'tripId'] })
-      db.createObjectStore('changes', { keyPath: 'order', autoIncrement: true }).createIndex('byList', ['memberId', 'tripId'])
-      db.createObjectStore('refused', { keyPath: 'id' }).createIndex('byList', ['memberId', 'tripId'])
+  (opened ??= openDB<SavedData>('planner', 2, {
+    upgrade(db, before) {
+      if (before < 1) {
+        db.createObjectStore('lists', { keyPath: ['memberId', 'tripId'] })
+        db.createObjectStore('changes', { keyPath: 'order', autoIncrement: true }).createIndex('byList', ['memberId', 'tripId'])
+        db.createObjectStore('refused', { keyPath: 'id' }).createIndex('byList', ['memberId', 'tripId'])
+      }
+      db.createObjectStore('photos', { keyPath: 'order', autoIncrement: true }).createIndex('byId', 'id', { unique: true })
     },
     blocking(_, __, event) {
       ;(event.target as IDBDatabase).close()
@@ -53,8 +67,8 @@ export function rememberMember(memberId: string) {
 export async function clearEverything() {
   localStorage.removeItem(MEMBER_KEY)
   const db = await savedData()
-  const tx = db.transaction(['lists', 'changes', 'refused'], 'readwrite')
-  await Promise.all([tx.objectStore('lists').clear(), tx.objectStore('changes').clear(), tx.objectStore('refused').clear(), tx.done])
+  const tx = db.transaction(['lists', 'changes', 'refused', 'photos'], 'readwrite')
+  await Promise.all([tx.objectStore('lists').clear(), tx.objectStore('changes').clear(), tx.objectStore('refused').clear(), tx.objectStore('photos').clear(), tx.done])
 }
 
 /** Lists with changes from this person that the server does not have yet. */

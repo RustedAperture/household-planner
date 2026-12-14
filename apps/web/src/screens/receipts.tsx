@@ -4,11 +4,13 @@ import type { QueryResult } from '@planner/core'
 import { budgetShares, formatAmount, formatMoney, monthDay, periodLabel, type LineKind } from '@planner/core/domain'
 import { ChevronRight, Plus, ReceiptText } from 'lucide-react'
 import { useState } from 'react'
-import { undo, useChange, useRead } from '@/client/api'
+import { undo, useChange, useRead, useReader } from '@/client/api'
+import { addPhotos } from '@/client/receipt-photos'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Column, Columns, Empty, Footer, Head, Nav, Photo, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Empty, Footer, Head, Nav, Photo, PhotoButton, PickButton, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Card, Choose, ChooseRow, cn, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, StepperRow, Words } from '@/components/ui'
+import { ReadingRows, useReadingRows } from './reading-rows'
 
 type ReceiptCard = QueryResult<'receipts'>['drafts'][number]
 export type ReceiptData = QueryResult<'receipt'>
@@ -19,7 +21,22 @@ const RECENT = 12
 export function Receipts() {
   const { data, error, refetch } = useRead('receipts')
   const [isAllShown, setIsAllShown] = useState(false)
-  if (!data) return <Screen><Head group="Trip" at="Receipts" /><Waiting error={error} onRetry={refetch} /><Nav at="Trip" /></Screen>
+  const reader = useReader()
+  const rows = useReadingRows(data?.readings ?? [], reader.isReady)
+  const adding = reader.isSetUp && <PickButton isMany onFiles={(files) => void addPhotos(files)}>Add receipt photos</PickButton>
+  const isOffNoted = reader.isSetUp && !reader.isReady
+  // With no signal the photos can still be taken, and they are the reason to open this page in a car park.
+  if (!data) {
+    return (
+      <Screen>
+        <Head group="Trip" at="Receipts" />
+        {(adding || rows.length > 0) && <Body>{adding}{rows.length > 0 && <Section title="To review"><ReadingRows rows={rows} /></Section>}</Body>}
+        <Waiting error={error} onRetry={refetch} />
+        <Nav at="Trip" />
+      </Screen>
+    )
+  }
+  const isReviewing = rows.length + data.drafts.length > 0
   const [latest, ...older] = data.summaries
   return (
     <Screen>
@@ -27,17 +44,24 @@ export function Receipts() {
       <Body>
         <Columns>
           <Column>
-            {data.drafts.length > 0 && <Section title="To review"><ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} /></Section>}
+            {adding}
+            {isOffNoted && <p role="status" className="rounded-xl bg-warning px-4 py-3 text-[15px] text-warning-foreground">The receipt reader isn’t running. Photos will be read once it’s back.</p>}
+            {isReviewing && (
+              <Section title="To review">
+                <ReadingRows rows={rows} />
+                {data.drafts.length > 0 && <ReceiptRows isDraft receipts={data.drafts} sub={(r) => `${monthDay(r.boughtOn)}, ${r.itemCount} item${r.itemCount === 1 ? '' : 's'}`} />}
+              </Section>
+            )}
           </Column>
           <Column>
             {data.confirmed.length > 0 && (
               <Section title="Confirmed" side={latest && <Link href={`/summary?trip=${latest.tripId}`} className="-my-3 flex h-11 items-center gap-0.5 text-[15px] font-medium text-link no-underline">Trip summary<ChevronRight aria-hidden size={16} /></Link>}>
-                <ReceiptRows isAlone={data.drafts.length === 0} receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
+                <ReceiptRows isAlone={!isReviewing && !adding} receipts={isAllShown ? data.confirmed : data.confirmed.slice(0, RECENT)} sub={(r) => `${monthDay(r.boughtOn)}, ${r.categories.join(', ').toLowerCase()}`} />
                 {!isAllShown && data.confirmed.length > RECENT && <Button look="outline" onClick={() => setIsAllShown(true)}>Show all {data.confirmed.length}</Button>}
               </Section>
             )}
-            {data.drafts.length + data.confirmed.length === 0 && <Empty>No receipts yet. Send photos to your agent, or type one in.</Empty>}
-            <Button look="outline" icon={Plus} href="/receipt/edit">Type in a receipt</Button>
+            {!isReviewing && data.confirmed.length === 0 && <Empty>{adding ? 'No receipts yet. Add a photo, or type one in.' : 'No receipts yet. Send photos to your agent, or type one in.'}</Empty>}
+            <Button look="outline" size={adding ? 'small' : 'big'} icon={Plus} href="/receipt/edit">Type in a receipt</Button>
             {older.length > 0 && <Section title="Earlier summaries"><Rows>{older.map((s) => <Row key={s.tripId} href={`/summary?trip=${s.tripId}`}><span className="flex-1 font-medium">{monthDay(s.shopOn)} trip</span><Forward /></Row>)}</Rows></Section>}
           </Column>
         </Columns>

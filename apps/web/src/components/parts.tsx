@@ -2,7 +2,7 @@
 
 import { THEMES } from '@/client/themes'
 import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { NoSignalError, sendPhoto } from '@/client/api'
 import { back, go, Link, pagePlace, useRoute } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
@@ -191,23 +191,33 @@ export const Stars = ({ count, size = 16 }: { count: number; size?: number }) =>
   </span>
 )
 
-/** Takes or picks a photo. The phone offers its camera by itself. */
-export function PhotoButton({ kind, label, onPhoto, size, className }: { kind: 'receipt' | 'dinner'; label: string; onPhoto: (photoId: string) => void; size?: 'big' | 'small'; className?: string }) {
+/** Takes or picks photos. The phone offers its camera by itself. */
+export function PickButton({ isMany, isBusy, onFiles, children, ...look }: { isMany?: boolean; isBusy?: boolean; onFiles: (files: File[]) => void; children: ReactNode } & Pick<ComponentProps<typeof Button>, 'look' | 'size' | 'className'>) {
   const input = useRef<HTMLInputElement>(null)
-  const [isBusy, setIsBusy] = useState(false)
   return (
     <>
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" className="hidden" onChange={async (e) => {
-        const file = e.target.files?.[0]
+      <input ref={input} type="file" multiple={isMany} accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" className="hidden" onChange={(e) => {
+        const files = [...(e.target.files ?? [])]
         e.target.value = ''
-        if (!file) return
-        setIsBusy(true)
-        const photoId = await sendPhoto(file, kind)
-        setIsBusy(false)
-        if (photoId) onPhoto(photoId)
+        if (files.length > 0) onFiles(files)
       }} />
-      <Button look="outline" size={size} icon={Camera} className={className} disabled={isBusy} onClick={() => input.current?.click()}>{isBusy ? 'Saving photo…' : label}</Button>
+      <Button {...look} icon={Camera} disabled={isBusy} onClick={() => input.current?.click()}>{children}</Button>
     </>
+  )
+}
+
+/** Adds one photo to something that is already there. */
+export function PhotoButton({ kind, label, onPhoto, size, className }: { kind: 'receipt' | 'dinner'; label: string; onPhoto: (photoId: string) => void; size?: 'big' | 'small'; className?: string }) {
+  const [isBusy, setIsBusy] = useState(false)
+  return (
+    <PickButton look="outline" size={size} className={className} isBusy={isBusy} onFiles={async ([file]) => {
+      setIsBusy(true)
+      const photoId = await sendPhoto(file!, kind)
+      setIsBusy(false)
+      if (photoId) onPhoto(photoId)
+    }}>
+      {isBusy ? 'Saving photo…' : label}
+    </PickButton>
   )
 }
 

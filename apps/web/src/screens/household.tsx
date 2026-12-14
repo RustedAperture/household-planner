@@ -69,7 +69,7 @@ function PersonSheet({ person, onClose }: { person: Person; onClose: () => void 
     return <Confirm title={`Remove ${person.name}?`} text="Their phones are signed out and cleared, and their agents are disconnected. What they added stays." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { await remove.run({ memberId: person.memberId }); onClose() }} />
   }
   if (isLosingChanges) {
-    return <Confirm title="Sign out anyway?" text="Some shopping changes on this phone are not saved yet. Signing out deletes them." action="Sign out" isOpen onClose={onClose} onConfirm={() => void leaveThisPhone()} />
+    return <Confirm title="Sign out anyway?" text="Some changes or receipt photos on this phone are not saved yet. Signing out deletes them." action="Sign out" isOpen onClose={onClose} onConfirm={() => void leaveThisPhone()} />
   }
   return (
     <Sheet title={person.name} isOpen onClose={onClose}>

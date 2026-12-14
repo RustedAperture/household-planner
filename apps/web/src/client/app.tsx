@@ -103,11 +103,12 @@ function useKeepListSaved(isOn: boolean) {
     let isStopped = false
     const run = async () => {
       clearTimeout(timer)
-      const isAllSent = await sendAllWaiting()
+      // Photos can take minutes, and the list must not wait for them.
+      const sending = sendAllWaiting()
       const trips = await fetchRead('trips').catch(() => null)
       const next = trips?.open[0]
       if (next) await shoppingStore(next.id).sync()
-      if (!isAllSent && !isStopped) timer = setTimeout(run, 15_000)
+      if (!(await sending) && !isStopped) timer = setTimeout(run, 15_000)
     }
     timer = setTimeout(run, 1_500)
     window.addEventListener('online', run)

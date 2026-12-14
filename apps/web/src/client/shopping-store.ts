@@ -1,5 +1,6 @@
 import { applyChanges, type AddItemInput, type ListItem, type ShoppingChange, type ShoppingSnapshot } from '@planner/core/domain'
 import { ApiError, post } from './api'
+import { sendPhotos } from './receipt-photos'
 import { savedData, savedMember, tripsWaiting, type RefusedChange, type WaitingChange } from './saved'
 
 export interface ShoppingState {
@@ -197,8 +198,9 @@ export function shoppingStore(tripId: string): ShoppingStore {
 }
 
 
-/** Sends what is waiting on every list, not only the one on screen. Answers whether it all went. */
+/** Sends what is waiting on every list, not only the one on screen, and the receipt photos. Answers whether it all went. */
 export async function sendAllWaiting(): Promise<boolean> {
+  const photos = sendPhotos()
   for (const tripId of await tripsWaiting()) await shoppingStore(tripId).sync()
-  return (await tripsWaiting()).length === 0
+  return (await photos) && (await tripsWaiting()).length === 0
 }
