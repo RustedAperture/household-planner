@@ -13,14 +13,15 @@ RUN pnpm build
 
 FROM node:24-slim
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 \
-    DATA_DIR=/data BACKUP_DIR=/backups MIGRATIONS_DIR=/app/migrations
+    HOME=/home/node DATA_DIR=/data BACKUP_DIR=/data/backups MIGRATIONS_DIR=/app/migrations
 COPY --from=build /src/apps/web/.next/standalone /app
 COPY --from=build /src/packages/database/migrations /app/migrations
-RUN printf '#!/bin/sh\nexec node /app/planner/planner.mjs "$@"\n' > /usr/local/bin/planner \
+COPY --chmod=0755 scripts/as-node.sh /usr/local/bin/as-node
+RUN printf '#!/bin/sh\nexec as-node node /app/planner/planner.mjs "$@"\n' > /usr/local/bin/planner \
     && chmod +x /usr/local/bin/planner \
-    && mkdir /data /backups && chown node:node /data /backups
-USER node
+    && mkdir /data
 WORKDIR /app/apps/web
 EXPOSE 3000
 HEALTHCHECK --interval=30s --start-period=10s CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+ENTRYPOINT ["as-node"]
 CMD ["node", "server.js"]

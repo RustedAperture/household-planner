@@ -1,42 +1,21 @@
-name: household-planner
-
-x-planner: &planner
-  image: ghcr.io/rustedaperture/household-planner:latest
-  init: true
-  restart: unless-stopped
-  volumes:
-    - data:/data
-    # A normal folder, so the NAS can copy backups somewhere else.
-    - ${BACKUP_FOLDER:-./backups}:/backups
-  environment:
-    APP_URL: ${APP_URL:?Copy .env.example to .env and fill it in.}
-    AUTH_SECRET: ${AUTH_SECRET:?Copy .env.example to .env and fill it in.}
-    CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
-    AGENT_FILE_HOSTS: ${AGENT_FILE_HOSTS:-}
-    SMTP_HOST: ${SMTP_HOST:-}
-    SMTP_PORT: ${SMTP_PORT:-}
-    SMTP_USER: ${SMTP_USER:-}
-    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-    MAIL_FROM: ${MAIL_FROM:-}
-
 services:
-  app:
-    <<: *planner
+  household-planner:
+    container_name: household-planner
+    image: ghcr.io/rustedaperture/household-planner:latest
+    init: true
+    restart: unless-stopped
     ports:
       # Only this machine can reach it. The tunnel brings in everyone else, over https.
       - ${HOST_PORT:-127.0.0.1:3000}:3000
-
-  backup:
-    <<: *planner
-    command: sh -c 'while :; do if planner backup; then sleep 86400; else sleep 3600; fi; done'
-    # Unhealthy means there is no backup from the last 26 hours.
-    healthcheck:
-      test: find /backups -maxdepth 1 -name 'planner-*.db' -mmin -1560 | grep -q .
-      interval: 5m
-      start_period: 1m
-    depends_on:
-      app:
-        condition: service_healthy
-
-volumes:
-  data:
+    volumes:
+      - ${DATA_FOLDER:-./data}:/data
+    environment:
+      APP_URL: ${APP_URL:?Copy .env.example to .env and fill it in.}
+      AUTH_SECRET: ${AUTH_SECRET:?Copy .env.example to .env and fill it in.}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      AGENT_FILE_HOSTS: ${AGENT_FILE_HOSTS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}

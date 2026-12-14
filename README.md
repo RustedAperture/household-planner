@@ -20,9 +20,8 @@ Use a computer for this. Phones need an https address, so they come after the ap
 It needs Docker and two files from here in one folder: `docker-compose.yml`, and `.env.example` saved as `.env`. The image is for Intel and AMD processors.
 
 ```sh
-mkdir -p backups                      # must belong to user 1000
 docker compose up -d
-docker compose exec app planner install --name "Our house" --time-zone America/Toronto
+docker compose exec household-planner planner install --name "Our house" --time-zone America/Toronto
 ```
 
 The last command prints the link for the first person. That person invites the other one in Settings, Household.
@@ -36,15 +35,13 @@ To update, run `docker compose pull` and then `docker compose up -d`. Every chan
 
 ## Backups
 
-The `backup` container makes a checked copy every day in `backups` and keeps the newest 30. Copy that whole folder, `photos` included, to another machine. Anyone who has it can read your records. Keep `AUTH_SECRET` somewhere else. If `docker compose ps` says `backup` is unhealthy, there has been no backup for 26 hours. `docker compose logs backup` says why.
+Everything is in the `DATA_FOLDER` folder. Let your server's own backup copy it, with the container stopped while it copies. Anyone who has the copy can read your records.
+
+After you put an older copy back, run this once before you start the app. Otherwise the phones refuse data that is older than what they have.
 
 ```sh
-docker compose stop
-docker compose run --rm app planner restore /backups/planner-2026-01-31T080000Z.db
-docker compose up -d
+docker compose run --rm household-planner planner restore /data/planner.db
 ```
-
-A restore moves the current data aside and never deletes it.
 
 ## Move in from Notion
 
@@ -53,21 +50,21 @@ A restore moves the current data aside and never deletes it.
 3. Do a trial run. It saves nothing and lists what needs a look.
 
 ```sh
-docker compose run --rm -v "/path/to/export:/notion:ro" app planner import /notion --dry-run
+docker compose run --rm -v "/path/to/export:/notion:ro" household-planner planner import /notion --dry-run
 ```
 
 4. If it looks right, stop the app and run the same command without `--dry-run`.
 
-It only imports into a household with no records. It makes a backup first and prints how to go back to it.
+It only imports into a household with no records. It makes a copy first and prints how to go back to it.
 
 ## Other commands
 
 | Command | What it does |
 | --- | --- |
 | `planner phone-code --email you@example.com` | A code for a new phone, when nobody can sign in |
-| `planner backup` | A backup right now |
+| `planner backup` | A checked copy in `backups` in the data folder, also while the app runs |
 
-On the server, put `docker compose exec app` in front. In this folder, use `pnpm planner …`.
+On the server, put `docker compose exec household-planner` in front. In this folder, use `pnpm planner …`.
 
 ## Work on it
 
