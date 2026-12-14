@@ -45,6 +45,8 @@ export const ENTITIES = {
   receipt: schema.receipt,
   receiptLine: schema.receiptLine,
   productAlias: schema.productAlias,
+  receiptReading: schema.receiptReading,
+  storeAlias: schema.storeAlias,
 } as const
 
 export type Entity = keyof typeof ENTITIES

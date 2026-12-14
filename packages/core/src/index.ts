@@ -3,6 +3,7 @@ import { shoppingMutations } from './services/mutations/shopping'
 import { undoMutations } from './services/mutations/undo'
 import { dinnerMutations } from './services/mutations/dinners'
 import { pantryMutations } from './services/mutations/pantry'
+import { readingMutations } from './services/mutations/reading'
 import { receiptMutations } from './services/mutations/receipts'
 import { settingsMutations } from './services/mutations/settings'
 import { peopleMutations } from './services/people'
@@ -16,6 +17,7 @@ export const mutations = {
   ...dinnerMutations,
   ...pantryMutations,
   ...receiptMutations,
+  ...readingMutations,
   ...settingsMutations,
   ...peopleMutations,
 } as const
@@ -45,5 +47,6 @@ export const isQuery = (name: string): name is QueryName => Object.hasOwn(querie
 export { RuleError, type Actor } from './services/change'
 export { RemovedError, type MutationRequest, type MutationResult } from './services/runner'
 export { actorFor, cleanCode, createHousehold, findInvite, isAgentConnected, isMembershipRemoved, makePhoneCode, redeemInvite } from './services/people'
+export { nextReading } from './services/reading'
 export { MODES, THEMES } from './services/mutations/settings'
 export type { QueryName, QueryResult } from './services/queries'

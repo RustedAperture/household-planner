@@ -66,6 +66,19 @@ export function testHousehold() {
       run(alex, 'saveReceipt', { receiptId, store: 'Corner Market', boughtOn: '2026-12-12', totalCents, ...input })
       return receiptId
     },
+    /** A receipt's photo, as if a phone had sent it. */
+    addPhoto(takenOn: string | null = null) {
+      const id = randomUUID()
+      db.insert(schema.photo).values({ householdId, id, kind: 'receipt', bytes: 1, width: 1, height: 1, takenOn, createdBy: alex.userId, createdAt: now }).run()
+      return id
+    },
+    /** Sends a photo and gives back what the reader saw in it, with " / " between rows. The receipt gets the photo's id. */
+    readPhoto(text: string, options: { photoId?: string; addedOn?: string } = {}) {
+      const photoId = options.photoId ?? this.addPhoto()
+      run(alex, 'addReceiptPhoto', { photoId, addedOn: options.addedOn ?? '2026-12-12' })
+      run(alex, 'finishReading', { readingId: photoId, text: text.split(' / ').join('\n') })
+      return photoId
+    },
     confirm: (receiptId: string) => run(alex, 'confirmReceipt', { receiptId, version: read(db, alex, 'receipt', { receiptId }, now).version }),
   }
 }

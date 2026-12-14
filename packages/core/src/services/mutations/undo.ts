@@ -15,7 +15,7 @@ const { changeLog, mutationLog } = schema
 const CAN_UNDO = new Set([
   'tickItem', 'clearItem', 'skipItem', 'addItem', 'updateItem', 'swapItem', 'removeItem', 'answerCheck', 'addFoods',
   'planDinner', 'planEatingOut', 'clearDay', 'setDayServings', 'removeDinner', 'removeUsual',
-  'setReceiptCategory', 'updateReceiptLine', 'removeReceipt', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget', 'setPantryStock',
+  'setReceiptCategory', 'updateReceiptLine', 'removeReceipt', 'removeReading', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget', 'setPantryStock',
 ])
 
 const nameOf = (change: Change, userId: string) => peopleOf(change.db, change.householdId).find((p) => p.userId === userId)?.name ?? 'Someone'

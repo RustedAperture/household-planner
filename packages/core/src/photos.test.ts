@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { schema } from '@planner/database'
+import { eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterAll, describe, expect, it } from 'vitest'
 import { cropPhoto, openPhoto, savePhoto } from './photos'
@@ -21,6 +23,19 @@ async function saved(kind: 'receipt' | 'dinner') {
   }
   return { photoId, crop, sizeOf }
 }
+
+describe('saving a photo', () => {
+  it('keeps the day it was taken, and nothing else the phone added', async () => {
+    const { db, alex } = testHousehold()
+    const data = await sharp({ create: { width: 60, height: 40, channels: 3, background: 'red' } })
+      .withExif({ IFD0: { Make: 'PhoneMaker', DateTime: '2026:10:25 08:00:00' }, IFD2: { DateTimeOriginal: '2026:10:23 16:20:00' } })
+      .jpeg()
+      .toBuffer()
+    const photoId = await savePhoto(db, dataDir, alex, randomUUID(), 'receipt', data)
+    expect(db.select().from(schema.photo).where(eq(schema.photo.id, photoId)).get()).toMatchObject({ takenOn: '2026-10-23' })
+    expect((await openPhoto(db, dataDir, alex, photoId, 'full')).data.includes('PhoneMaker')).toBe(false)
+  })
+})
 
 describe('cropping a photo', () => {
   it('always cuts from the whole photo, so a second crop can be bigger', async () => {

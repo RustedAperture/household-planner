@@ -29,6 +29,7 @@ import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
+import { openReadings } from './reading'
 import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
@@ -46,7 +47,9 @@ const query = <S extends z.ZodType, R>(definition: Query<S, R>): Query<S, R> => 
 
 function toReview(db: Reader, householdId: string) {
   const drafts = receiptsWhere(db, householdId, 'draft')
-  return { count: drafts.length, totalCents: drafts.reduce((sum, r) => sum + r.totalCents, 0) }
+  // A photo counts once it needs a person, not while it is being read.
+  const readings = openReadings(db, householdId).filter((r) => r.status !== 'waiting')
+  return { count: drafts.length + readings.length, totalCents: [...drafts, ...readings.map((r) => r.printed)].reduce((sum, r) => sum + (r?.totalCents ?? 0), 0) }
 }
 
 const sumOf = (shares: ReturnType<typeof spending>) => shares.reduce((sum, s) => sum + s.cents, 0)
@@ -397,10 +400,28 @@ export const queries = {
       const confirmed = receiptsWhere(db, householdId, 'confirmed').map(card)
       const waiting = new Set(drafts.map((r) => r.tripId))
       return {
+        readings: openReadings(db, householdId).map(({ id, status, printed }) => ({
+          id,
+          status,
+          store: (printed?.storeId && stores.get(printed.storeId)) || (printed?.store ?? ''),
+          boughtOn: printed?.boughtOn ?? null,
+          totalCents: printed?.totalCents ?? null,
+          missing: printed ? [...(printed.storeId ? [] : ['store' as const]), ...(printed.boughtOn ? [] : ['date' as const]), ...(printed.totalCents === null ? ['total' as const] : [])] : [],
+        })),
         drafts,
         confirmed,
         summaries: tripsOf(db, householdId).filter((t) => confirmed.some((r) => r.tripId === t.id)).map((t) => ({ tripId: t.id, shopOn: t.shopOn, isReady: !waiting.has(t.id) })),
       }
+    },
+  }),
+
+  /** What was read from a photo that still needs its store, date or total. */
+  reading: query({
+    input: z.object({ readingId: id }),
+    run(db, { householdId }, { readingId }) {
+      const found = openReadings(db, householdId).find((r) => r.id === readingId)
+      if (!found) throw new RuleError('not-found', 'That photo is no longer here.')
+      return { id: found.id, photoId: found.id, status: found.status, printed: found.printed }
     },
   }),
 

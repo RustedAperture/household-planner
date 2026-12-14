@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import heic from 'heic-decode'
 import sharp, { type Sharp } from 'sharp'
 import { z } from 'zod'
+import { isDay } from './domain'
 import { RuleError, type Actor } from './services/change'
 
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024
@@ -43,7 +44,16 @@ async function readPhoto(data: Buffer): Promise<() => Sharp> {
 export async function savePhoto(db: Database, dataDir: string, actor: Actor, id: string, kind: 'receipt' | 'dinner', data: Buffer): Promise<string> {
   if (isTaken(db, actor, id)) return id
   if (data.length > MAX_PHOTO_BYTES) throw new RuleError('too-big', 'That photo is over 20 MB.')
-  return store(db, dataDir, actor, { id, kind, originalId: null }, () => readPhoto(data))
+  return store(db, dataDir, actor, { id, kind, originalId: null, takenOn: dayTaken(data) }, () => readPhoto(data))
+}
+
+/**
+ * The day in the photo's own details, which drawing it again removes. Phones write it as plain text,
+ * also in HEIC, next to the later times of edits. So the earliest one is when it was taken.
+ */
+function dayTaken(data: Buffer): string | null {
+  const days = [...data.toString('latin1').matchAll(/(20\d\d):(\d\d):(\d\d) \d\d:\d\d:\d\d/g)].map(([, y, m, d]) => `${y}-${m}-${d}`)
+  return days.filter(isDay).sort()[0] ?? null
 }
 
 const cropInput = z.object({ id: z.string(), left: z.number().min(0), top: z.number().min(0), size: z.number().min(1) })
@@ -60,7 +70,7 @@ export async function cropPhoto(db: Database, dataDir: string, actor: Actor, pho
   const [left, top, size] = [crop.data.left, crop.data.top, crop.data.size].map(Math.floor) as [number, number, number]
   if (left + size > original.width || top + size > original.height) throw new RuleError('bad-input', 'That crop is not valid.')
   const data = await readFile(fileOf(dataDir, original.id, 'full'))
-  return store(db, dataDir, actor, { id, kind: 'dinner', originalId: original.id }, async () => () => sharp(data).extract({ left, top, width: size, height: size }))
+  return store(db, dataDir, actor, { id, kind: 'dinner', originalId: original.id, takenOn: null }, async () => () => sharp(data).extract({ left, top, width: size, height: size }))
 }
 
 /** Whether this household already saved it, as when a phone sends it again after a lost answer. */
@@ -72,7 +82,8 @@ function isTaken(db: Database, actor: Actor, id: string): boolean {
   return same !== undefined
 }
 
-async function store(db: Database, dataDir: string, actor: Actor, { id, kind, originalId }: { id: string; kind: 'receipt' | 'dinner'; originalId: string | null }, open: () => Promise<() => Sharp>): Promise<string> {
+async function store(db: Database, dataDir: string, actor: Actor, details: Pick<typeof schema.photo.$inferSelect, 'id' | 'kind' | 'originalId' | 'takenOn'>, open: () => Promise<() => Sharp>): Promise<string> {
+  const { id } = details
   const [full, small] = await open().then((read) => Promise.all([
     read().resize(2400, 3600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true }),
     read().resize(900, 900, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer(),
@@ -82,7 +93,7 @@ async function store(db: Database, dataDir: string, actor: Actor, { id, kind, or
 
   await mkdir(path.join(dataDir, 'photos'), { recursive: true })
   await Promise.all([save(fileOf(dataDir, id, 'full'), full.data), save(fileOf(dataDir, id, 'small'), small)])
-  db.insert(schema.photo).values({ householdId: actor.householdId, id, kind, bytes: full.data.length, width: full.info.width, height: full.info.height, originalId, createdBy: actor.userId, createdAt: Date.now() }).onConflictDoNothing().run()
+  db.insert(schema.photo).values({ householdId: actor.householdId, ...details, bytes: full.data.length, width: full.info.width, height: full.info.height, createdBy: actor.userId, createdAt: Date.now() }).onConflictDoNothing().run()
   return id
 }
 

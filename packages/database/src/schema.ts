@@ -143,6 +143,8 @@ export const photo = sqliteTable(
     height: integer('height').notNull(),
     /** The whole photo this one was cut from, so it can be cropped again without losing more of it. */
     originalId: text('original_id'),
+    /** The day the phone says it was taken. It tells which of the dates a receipt's numbers can mean is right. */
+    takenOn: text('taken_on'),
     createdBy: text('created_by').notNull(),
     createdAt: time('created_at').notNull(),
   },
@@ -522,6 +524,13 @@ export const receipt = sqliteTable(
     note: text('note').notNull().default(''),
     /** The earlier receipt a person said this is not a copy of. */
     notDuplicateOf: json<string[]>('not_duplicate_of').notNull(),
+    /** The app read it from a photo. Names, the pantry and the first budget work differently for these. */
+    isRead: bool('is_read').notNull().default(false),
+    printedSubtotalCents: integer('printed_subtotal_cents'),
+    /** A person looked at items that do not match the printed subtotal, and said they are right. */
+    isTaxAccepted: bool('is_tax_accepted').notNull().default(false),
+    /** A person chose the budget, so another store does not change it. */
+    isCategoryChosen: bool('is_category_chosen').notNull().default(false),
     /** Goes up with every edit, so nobody confirms numbers they have not seen. */
     version: integer('version').notNull().default(1),
     confirmedAt: time('confirmed_at'),
@@ -552,6 +561,8 @@ export const receiptLine = sqliteTable(
     name: text('name').notNull(),
     foodKey: text('food_key').notNull(),
     isNameUnsure: bool('is_name_unsure').notNull().default(false),
+    /** Where the name of a line the app read came from. "none" is only the printed text. Null when the app did not read it. */
+    nameFrom: text('name_from', { enum: ['person', 'fixed', 'match', 'none'] }),
     /** How many were bought: 2 bags is 2. Weights go in weightGrams. */
     count: real('count').notNull().default(1),
     amount: real('amount'),
@@ -600,6 +611,53 @@ export const productAlias = sqliteTable(
     removedAt: time('removed_at'),
   },
   (t) => [key(t), link(t, t.storeId, () => store), uniqueIndex('product_alias_text').on(t.householdId, t.storeId, t.rawText).where(sql`removed_at is null`)],
+)
+
+/** What was read from a photo, without the rows about cards and points. */
+export interface SavedPrint {
+  store: string
+  /** The household's store with that name, if there is one. */
+  storeId: string | null
+  boughtOn: string | null
+  subtotalCents: number | null
+  taxCents: number
+  discountCents: number
+  totalCents: number | null
+  lines: { id: string; rawText: string; count: number; amount: number | null; unit: string; weightGrams: number | null; unitPriceCents: number | null; cents: number; isTaxed: boolean }[]
+}
+
+/**
+ * A receipt photo that is not a receipt yet. Its id is the photo's, and becomes the receipt's. One that
+ * has no store, date or total stays here until a person fills it in, so a receipt always has all three.
+ */
+export const receiptReading = sqliteTable(
+  'receipt_reading',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    /** The day on the phone when the photo was added. */
+    addedOn: text('added_on').notNull(),
+    status: text('status', { enum: ['waiting', 'incomplete', 'unreadable', 'done'] }).notNull().default('waiting'),
+    tries: integer('tries').notNull().default(0),
+    printed: json<SavedPrint>('printed'),
+    createdBy: text('created_by').notNull(),
+    createdAt: time('created_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.id, () => photo), index('receipt_reading_status').on(t.status, t.createdAt)],
+)
+
+/** Which store a printed name belongs to, learned when a person fills in or corrects the store. */
+export const storeAlias = sqliteTable(
+  'store_alias',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    printed: text('printed').notNull(),
+    storeId: text('store_id').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.storeId, () => store), uniqueIndex('store_alias_printed').on(t.householdId, t.printed).where(sql`removed_at is null`)],
 )
 
 /** A past price that was imported without its receipt. */
