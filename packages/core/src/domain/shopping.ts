@@ -62,6 +62,8 @@ export interface ShoppingSnapshot {
   me: Person & { memberId: string }
   people: Person[]
   stores: { id: string; name: string }[]
+  /** In the household's order. A list saved on a phone by an older version has none. */
+  departments?: string[]
   trip: { id: string; shopOn: Day; firstDinner: Day; lastDinner: Day; doneAt: number | null; budgetCents: number | null }
   items: ListItem[]
   checks: ServerCheck[]
@@ -211,11 +213,6 @@ export function tripTotals(items: readonly ListItem[]) {
   return { listCents, cartCents }
 }
 
-const departmentOrder = (name: string) => {
-  const at = DEPARTMENTS.indexOf(name as (typeof DEPARTMENTS)[number])
-  return at < 0 ? DEPARTMENTS.length : at
-}
-
 /** One department's items under each store, in the household's order of stores. Items for any store come last. */
 export function byStore<T extends Pick<ListItem, 'storeId'>>(items: readonly T[], stores: ShoppingSnapshot['stores']): { id: string; name: string; items: T[] }[] {
   const known = new Set(stores.map((s) => s.id))
@@ -226,12 +223,13 @@ export function byStore<T extends Pick<ListItem, 'storeId'>>(items: readonly T[]
 }
 
 /** Items stay in the order they were added. Ticking one never moves it. */
-export function byDepartment<T extends Pick<ListItem, 'department' | 'position' | 'id'>>(items: readonly T[]): { department: string; items: T[] }[] {
+export function byDepartment<T extends Pick<ListItem, 'department' | 'position' | 'id'>>(items: readonly T[], order: readonly string[] = DEPARTMENTS): { department: string; items: T[] }[] {
+  const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length)
   const groups = new Map<string, T[]>()
   for (const item of [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))) {
     groups.set(item.department, [...(groups.get(item.department) ?? []), item])
   }
   return [...groups]
     .map(([department, list]) => ({ department, items: list }))
-    .sort((a, b) => departmentOrder(a.department) - departmentOrder(b.department))
+    .sort((a, b) => place(a.department) - place(b.department))
 }

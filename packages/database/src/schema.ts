@@ -29,6 +29,8 @@ export const household = sqliteTable('household', {
   dinnersPerWeek: json<Record<'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb', number>>('dinners_per_week').notNull(),
   gymDays: json<string[]>('gym_days').notNull(),
   favouriteSources: json<string[]>('favourite_sources').notNull(),
+  /** Null until someone changes the usual order. */
+  departmentOrder: json<string[]>('department_order'),
   agentAccess: json<AgentAccess>('agent_access').notNull(),
   agentNote: text('agent_note').notNull().default(''),
   createdAt: time('created_at').notNull(),

@@ -43,6 +43,7 @@ function screensOf(app: App): Record<string, string> {
     cards: '/settings/cards',
     items: '/settings/items',
     stores: '/settings/stores',
+    departments: '/settings/departments',
     weekly: '/settings/weekly',
     household: '/settings/household',
     invite: '/settings/invite',

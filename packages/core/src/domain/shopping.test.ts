@@ -1,6 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { planList, type DinnerToCook, type PantryStock } from './list'
 import { replayStock, type Movement } from './pantry'
+import { DEPARTMENTS, departmentsIn } from './food'
 import { applyChanges, byStore, checksFor, statusOf, type ListItem, type ShoppingChange, type ShoppingSnapshot } from './shopping'
 
 const listItem = (id: string, name: string, more: Partial<ListItem> = {}): ListItem => ({
@@ -95,6 +96,10 @@ describe('making the list', () => {
     const { buy } = planList([dinner('a', '2026-12-13', ['Ginger', 20, 'g']), dinner('b', '2026-12-14', ['Ginger', 1, 'piece'])], [], today)
     expect(buy[0]).toMatchObject({ amount: null, covers: 2 })
   })
+})
+
+test('a department that is new to the app comes last in the order a household chose, and one that is gone is left out', () => {
+  expect(departmentsIn(['Frozen', 'Gone', 'Produce'])).toEqual(['Frozen', 'Produce', ...DEPARTMENTS.filter((d) => d !== 'Frozen' && d !== 'Produce')])
 })
 
 test('puts a department’s items under their stores, with "any store" last', () => {

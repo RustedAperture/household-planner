@@ -55,7 +55,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
   const changes = useSteady(useMemo(() => (isOnline && view.trip.doneAt === null ? listChangesOf(view) : null), [view, isOnline]), touchedAt)
   const waiting = useSteady(useMemo(() => new Set(state.waiting.flatMap((c) => ('itemId' in c.input ? [c.input.itemId] : 'hint' in c && c.hint ? [c.hint.itemId] : []))), [state.waiting]), touchedAt)
 
-  const departments = byDepartment(items)
+  const departments = byDepartment(items, view.departments)
   const [pickedDepartment, setPickedDepartment] = useState(() => lastDepartment.get(view.trip.id))
   const at = departments.find((d) => d.department === pickedDepartment) ?? departments[0]
   // Kept even when nobody picked it, or an item added to an earlier department would change what is on screen.

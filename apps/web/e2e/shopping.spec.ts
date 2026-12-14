@@ -400,6 +400,32 @@ test('a swipe to the right buys, a swipe to the left skips, and both can be take
   await expect.poll(marks).toEqual({ Milk: [], Butter: [] })
 })
 
+test('departments go in the order they were dragged into, on both phones', async ({ app, browser }) => {
+  const tripId = app.addTrip([])
+  for (const name of ['Lemons', 'Bread', 'Butter']) app.run('addItem', { tripId, itemId: randomUUID(), name })
+  const sam = await app.phone(browser, 'sam')
+  await openList(sam.page, tripId)
+  const shown = () => sam.page.getByRole('group', { name: 'Department' }).getByRole('button').allInnerTexts().then((all) => all.map((text) => text.split('\n')[0]))
+  await expect.poll(shown).toEqual(['Produce', 'Bakery', 'Dairy & Eggs'])
+
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/settings/departments')
+  const handle = (name: string) => page.getByRole('button', { name: new RegExp(`^Move ${name},`) })
+  const middle = async (name: string) => {
+    const box = (await handle(name).boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+  await page.mouse.move(...(await middle('Dairy & Eggs')))
+  const top = await middle('Produce')
+  await page.mouse.down()
+  await page.mouse.move(...top, { steps: 8 })
+  await page.mouse.up()
+  await handle('Produce').press('ArrowDown')
+  await expect(page.getByRole('listitem')).toHaveText(['Dairy & Eggs', 'Bakery', 'Produce', 'Meat & Fish', 'Deli', 'Frozen', 'Groceries', 'Household', 'Other'])
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(shown).toEqual(['Dairy & Eggs', 'Bakery', 'Produce'])
+})
+
 test('each department shows its stores, with a lower price paid somewhere else', async ({ app, browser }) => {
   const stores = ['Corner Market', 'Green Grocer'].map((name) => {
     const storeId = randomUUID()

@@ -2,7 +2,7 @@
 export const PATHS = [
   '/', '/dinners', '/dinners/new', '/dinner', '/dinner/edit', '/pick', '/rate', '/pantry',
   '/trips', '/trips/new', '/trips/plan', '/trip', '/receipts', '/receipt', '/receipt/edit', '/summary', '/budget',
-  '/settings', '/settings/budgets', '/settings/cards', '/settings/items', '/settings/stores', '/settings/weekly', '/settings/household', '/settings/invite', '/settings/phone', '/settings/agent', '/settings/appearance',
+  '/settings', '/settings/budgets', '/settings/cards', '/settings/items', '/settings/stores', '/settings/departments', '/settings/weekly', '/settings/household', '/settings/invite', '/settings/phone', '/settings/agent', '/settings/appearance',
   '/join', '/sign-in', '/welcome', '/consent',
 ] as const
 

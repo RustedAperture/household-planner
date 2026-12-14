@@ -1,6 +1,12 @@
 export const DEPARTMENTS = ['Produce', 'Bakery', 'Meat & Fish', 'Deli', 'Dairy & Eggs', 'Frozen', 'Groceries', 'Household', 'Other'] as const
 export type Department = (typeof DEPARTMENTS)[number]
 
+/** Every department once, in the household's order. One added to the app since then comes last. */
+export const departmentsIn = (order: readonly string[] | null): Department[] => {
+  const known = (order ?? []).flatMap((name) => DEPARTMENTS.filter((d) => d === name))
+  return [...new Set([...known, ...DEPARTMENTS])]
+}
+
 export const PLACES = ['Fridge', 'Freezer', 'Pantry', 'Other'] as const
 export type Place = (typeof PLACES)[number]
 

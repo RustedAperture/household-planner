@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
+import { DEPARTMENTS, foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
-import { cents, day, id, name, note, periodKey } from '../inputs'
+import { cents, day, department, id, name, note, periodKey } from '../inputs'
 import { loadPeriods } from '../periods'
 import { mutation } from '../runner'
 
@@ -205,6 +205,12 @@ export const settingsMutations = {
       if (Object.values(input.dinnersPerWeek).reduce((a, b) => a + b, 0) > 7) throw new RuleError('too-many', 'A week has seven dinners.')
       change.update('household', change.householdId, input)
     },
+  }),
+
+  setDepartmentOrder: mutation({
+    area: 'settings',
+    input: z.object({ departments: z.array(department).length(DEPARTMENTS.length).refine((all) => new Set(all).size === all.length, 'Name each department once.') }),
+    run: (change, input) => change.update('household', change.householdId, { departmentOrder: input.departments }),
   }),
 
   setAgentNote: mutation({

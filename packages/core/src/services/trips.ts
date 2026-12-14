@@ -5,6 +5,7 @@ import {
   addAmounts,
   countOf,
   dayIn,
+  departmentsIn,
   duplicateKey,
   foodKey,
   guessDepartment,
@@ -363,6 +364,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
     me: { userId: me.userId, name: me.name, position: me.position, memberId: actor.memberId },
     people: people.map(({ userId, name, position }) => ({ userId, name, position })),
     stores: db.select().from(store).where(and(eq(store.householdId, householdId))).orderBy(store.position).all().filter((s) => usedStores.has(s.id) || (s.isPreferred && s.removedAt === null)).map((s) => ({ id: s.id, name: s.name })),
+    departments: departmentsIn(householdOf(db, householdId).departmentOrder),
     trip: {
       id: row.id,
       shopOn: row.shopOn,

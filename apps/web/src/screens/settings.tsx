@@ -2,7 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatMoney, parseMoney } from '@planner/core/domain'
-import { Check, CreditCard, House, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
+import { Check, CreditCard, House, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
 import { parseHex } from '@/client/colour'
@@ -26,7 +26,7 @@ export function Settings() {
   const link = (icon: LucideIcon, name: string, path: string, right?: ReactNode) => ({ icon, name, path, right })
   const groups: [string, ReturnType<typeof link>[]][] = [
     ['Money', [link(Wallet, 'Budgets', 'budgets'), link(CreditCard, 'Paid with', 'cards')]],
-    ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores')]],
+    ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores'), link(ListOrdered, 'Department order', 'departments')]],
     ['Dinners', [link(Utensils, 'Weekly plan', 'weekly')]],
     ['App', [link(House, 'Household', 'household'), link(MessageCircle, 'Agent', 'agent')]],
     ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme in THEMES ? me.theme : 'Your own colour'} className="size-[22px] rounded-full bg-primary" />)]],

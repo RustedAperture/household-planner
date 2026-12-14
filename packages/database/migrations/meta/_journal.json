@@ -50,6 +50,13 @@
       "when": 1797203914156,
       "tag": "0006_no_day_note",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797206159657,
+      "tag": "0007_department_order",
+      "breakpoints": true
     }
   ]
 }

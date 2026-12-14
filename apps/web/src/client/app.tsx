@@ -39,6 +39,7 @@ const SCREENS: Record<Path, ComponentType> = {
   '/settings/cards': from(() => import('@/screens/settings'), 'Cards'),
   '/settings/items': from(() => import('@/screens/settings-shopping'), 'PreferredItems'),
   '/settings/stores': from(() => import('@/screens/settings-shopping'), 'PreferredStores'),
+  '/settings/departments': from(() => import('@/screens/settings-shopping'), 'DepartmentOrder'),
   '/settings/weekly': from(() => import('@/screens/settings-shopping'), 'WeeklyPlan'),
   '/settings/household': from(() => import('@/screens/household'), 'Household'),
   '/settings/invite': from(() => import('@/screens/household'), 'Invite'),

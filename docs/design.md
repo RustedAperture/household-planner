@@ -70,7 +70,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **A changed dinner never changes a list by itself.** Nor does a changed recipe, sauce, batch, number of servings or an undo. The open list offers what would be added, changed and removed. "Update list" does exactly what was offered, and "Not now" is remembered for exactly that, so a later change asks again.
 
-**Rows stay put.** Order is department, then store, then creation order. Ticking never moves a row, and skipping moves it to the end of its department. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
+**Rows stay put.** Order is department, in the order the household chose in Settings, then store, then creation order. Ticking never moves a row, and skipping moves it to the end of its department. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
 ## The original plan
 
