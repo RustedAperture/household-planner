@@ -4,9 +4,9 @@ services:
     image: ghcr.io/rustedaperture/household-planner:latest
     init: true
     restart: unless-stopped
-    ports:
-      # Only this machine can reach it. The tunnel brings in everyone else, over https.
-      - ${HOST_PORT:-127.0.0.1:3000}:3000
+    # No port is opened. The tunnel reaches the app at http://household-planner:3000.
+    networks:
+      - cloud
     volumes:
       - ${DATA_FOLDER:-./data}:/data
     environment:
@@ -19,3 +19,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
+
+networks:
+  # The Docker network that cloudflared is on. It has to exist already.
+  cloud:
+    external: true
