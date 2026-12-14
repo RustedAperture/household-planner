@@ -3,10 +3,12 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { schema, type Database } from '@planner/database'
 import { and, eq } from 'drizzle-orm'
-import sharp from 'sharp'
+import heic from 'heic-decode'
+import sharp, { type Sharp } from 'sharp'
 import { RuleError, type Actor } from './services/change'
 
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024
+const MAX_PIXELS = 80_000_000
 const isUuid = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
 const fileOf = (dataDir: string, id: string, size: 'full' | 'small') => path.join(dataDir, 'photos', `${id}${size === 'small' ? '-small' : ''}.jpg`)
 
@@ -19,6 +21,23 @@ async function save(file: string, data: Buffer) {
   await rename(part, file)
 }
 
+const isHeic = (data: Buffer) => /^ftyp(hei[cxms]|hev[cxms]|mif1|msf1)/.test(data.toString('latin1', 4, 12))
+
+/** sharp cannot read an iPhone's own photo format, because its ready-made build leaves the patented part out. */
+async function readPhoto(data: Buffer): Promise<() => Sharp> {
+  if (!isHeic(data)) return () => sharp(data, { limitInputPixels: MAX_PIXELS }).rotate()
+  const images = await heic.all({ buffer: data })
+  try {
+    const [first] = images
+    if (!first || first.width * first.height > MAX_PIXELS) throw new Error('This photo is empty or too large.')
+    // The decoder has already turned it the right way up.
+    const { width, height, data: pixels } = await first.decode()
+    return () => sharp(pixels, { raw: { width, height, channels: 4 } })
+  } finally {
+    images.dispose()
+  }
+}
+
 /** Photos are drawn again as plain JPEGs. That removes the place and device a phone adds, and anything hidden in the file. */
 export async function savePhoto(db: Database, dataDir: string, actor: Actor, id: string, kind: 'receipt' | 'dinner', data: Buffer): Promise<string> {
   if (!isUuid(id)) throw new RuleError('bad-id', 'A photo needs a unique id.')
@@ -28,12 +47,11 @@ export async function savePhoto(db: Database, dataDir: string, actor: Actor, id:
   if (same) return id
   if (data.length > MAX_PHOTO_BYTES) throw new RuleError('too-big', 'That photo is over 20 MB.')
 
-  const read = () => sharp(data, { limitInputPixels: 80_000_000 }).rotate()
-  const [full, small] = await Promise.all([
+  const [full, small] = await readPhoto(data).then((read) => Promise.all([
     read().resize(2400, 3600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true }),
     read().resize(900, 900, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer(),
-  ]).catch(() => {
-    throw new RuleError('bad-photo', 'That file is not a photo this app can read. Use a JPEG or PNG.')
+  ])).catch(() => {
+    throw new RuleError('bad-photo', 'That file is not a photo this app can read. Use a JPEG, PNG or HEIC.')
   })
 
   await mkdir(path.join(dataDir, 'photos'), { recursive: true })

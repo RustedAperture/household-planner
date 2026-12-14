@@ -172,7 +172,7 @@ const photoInput = z.object({
   receiptId: id.optional(),
   dinnerId: id.optional(),
   photo: chatFile.optional().describe('The photo the person attached.'),
-  imageBase64: z.string().max(Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 4).optional().describe('The JPEG, PNG or WebP itself in base64, when you cannot send "photo".'),
+  imageBase64: z.string().max(Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 4).optional().describe('The JPEG, PNG, WebP or HEIC itself in base64, when you cannot send "photo".'),
 })
 
 async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 }: z.output<typeof photoInput>): Promise<CallToolResult> {

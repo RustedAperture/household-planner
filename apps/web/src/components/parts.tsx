@@ -197,8 +197,7 @@ export function PhotoButton({ kind, label, onPhoto, size, className }: { kind: '
   const [isBusy, setIsBusy] = useState(false)
   return (
     <>
-      {/* Naming these types makes an iPhone turn its own photo format into one every browser can read. */}
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={async (e) => {
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" className="hidden" onChange={async (e) => {
         const file = e.target.files?.[0]
         e.target.value = ''
         if (!file) return

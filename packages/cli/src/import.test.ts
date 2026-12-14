@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,6 +58,8 @@ describe('reading Notion’s text', () => {
 })
 
 const migrationsDir = fileURLToPath(new URL('../../database/migrations', import.meta.url))
+/** Taken sideways, the way a phone does: 64 by 48, with a note to turn it. */
+const sidewaysPhoto = fileURLToPath(new URL('../../core/fixtures/sideways.heic', import.meta.url))
 const NOW = Date.parse('2026-12-14T17:00:00Z')
 
 let root: string
@@ -121,9 +123,16 @@ async function writeExport() {
   addPage('Groceries', 'Bagels', { ...bought, Quantity: '1 bag' })
   addPage('Groceries', 'Sticky sauce', { ...bought, Store: 'Green Grocer', Quantity: '1 jar' })
   addPage('Groceries', 'Black beans', { ...bought, Store: 'Green Grocer', Quantity: '2 cans', 'Actual price CAD': '3' })
+  addPage('Groceries', 'Butter', { ...bought, Store: 'Green Grocer', Quantity: '1 pack' })
+  addPage('Groceries', 'Leek soup', { ...bought, 'Shopping date': 'November 14, 2026', Quantity: '1 can' })
+  addPage('Groceries', 'Cat litter', { ...bought, Store: 'Pet Corner', Quantity: '1 box', 'Actual price CAD': '20' })
   addPage('Groceries', 'Chicken wings', { Store: 'Green Grocer', 'Shopping date': 'December 19, 2026', Quantity: '1 bag, 1 kg', 'Listed price CAD': '12.5', 'Price source': 'Flyer', Purchased: 'No', Skip: 'No', Recipes: linkTo('Recipes', 'Air fryer wings') })
 
-  addPage('Receipts', 'Corner Market — Nov 30, 2026', { Store: 'Corner Market', 'Purchase date': 'November 30, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '17.95', Notes: 'Subtotal $17.30, HST $0.65, total $17.95.', Groceries: ['Cheddar', 'Navel oranges', 'Bagels'].map((i) => linkTo('Groceries', i)).join(', ') })
+  addPage('Receipts', 'Corner Market — Nov 30, 2026', { Store: 'Corner Market', 'Purchase date': 'November 30, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '17.95', Notes: 'Subtotal $17.30, HST $0.65, total $17.95.', Attachment: 'Corner%20Market%20%E2%80%94%20Nov%2030,%202026/IMG_1.heic', Groceries: ['Cheddar', 'Navel oranges', 'Bagels'].map((i) => linkTo('Groceries', i)).join(', ') })
+  // What some unzip programs make of the long dash in "Corner Market — Nov 30, 2026".
+  mkdirSync(path.join(folder, 'Planner/Databases/Receipts/Corner Market ÔÇö Nov 30, 2026'))
+  copyFileSync(sidewaysPhoto, path.join(folder, 'Planner/Databases/Receipts/Corner Market ÔÇö Nov 30, 2026/IMG_1.heic'))
+  addPage('Receipts', 'Pet Corner — Nov 28, 2026', { Store: 'Pet Corner', 'Purchase date': 'November 28, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '22.6', Notes: '$20.00 subtotal, $2.60 HST. Excluded from the grocery budget.', Groceries: linkTo('Groceries', 'Cat litter') })
   addPage('Receipts', 'Gift shop — Dec 12, 2026', { Store: 'Other', 'Purchase date': 'December 12, 2026', 'Total CAD': '25', Notes: 'A present.' })
 
   addPage('Food Inventory', 'Farfalle', { Location: 'Pantry', Quantity: '2 packages', Stock: 'In stock' })
@@ -161,27 +170,37 @@ describe('importing from Notion', () => {
     expect(planned.map((p) => p.sauceIds)).toEqual([null, [uuidOf('Sticky sauce')], null, null])
 
     const trips = db.select().from(schema.trip).orderBy(schema.trip.shopOn).all()
-    expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
-    const old = read(db, actor, 'shopping', { tripId: trips[0]!.id }, NOW)
-    expect(old.items.map((i) => [i.name, i.amount, statusOf(i.marks)]).sort()).toEqual([['Bagels', 1, 'purchased'], ['Black beans', 2, 'purchased'], ['Cheddar', 2, 'purchased'], ['Navel oranges', 0.5, 'purchased'], ['Sticky sauce', 1, 'purchased']])
-    const list = read(db, actor, 'shopping', { tripId: trips[1]!.id }, NOW)
+    expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-14', '2026-11-28', true], ['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
+    const old = read(db, actor, 'shopping', { tripId: trips[1]!.id }, NOW)
+    expect(old.items.map((i) => [i.name, i.amount, statusOf(i.marks)]).sort()).toEqual([['Bagels', 1, 'purchased'], ['Black beans', 2, 'purchased'], ['Butter', 1, 'purchased'], ['Cat litter', 1, 'purchased'], ['Cheddar', 2, 'purchased'], ['Navel oranges', 0.5, 'purchased'], ['Sticky sauce', 1, 'purchased']])
+    const list = read(db, actor, 'shopping', { tripId: trips[2]!.id }, NOW)
     expect(list.items.map((i) => [i.name, i.amount, i.unit, i.quotedCents, i.dinners.map((d) => d.name)])).toEqual([['Chicken wings', 1, 'bag', 1250, ['Air fryer wings']]])
 
     const receipts = db.select().from(schema.receipt).orderBy(schema.receipt.boughtOn).all()
+    const photos = db.select().from(schema.photo).all()
+    expect(photos.filter((p) => p.kind === 'receipt')).toMatchObject([{ id: receipts[1]!.photoId, width: 48, height: 64 }])
     expect(receipts.map((r) => [r.status, r.totalCents, r.taxCents, r.period])).toEqual([
+      // Not groceries, so a person chooses the budget first.
+      ['draft', 2260, 260, '2026-12-1'],
       // Bought near the end of November for the period that its shopping day started.
       ['confirmed', 1795, 65, '2026-12-1'],
       ['draft', 2500, 0, '2026-12-1'],
     ])
     const { lines } = read(db, actor, 'receipt', { receiptId: uuidOf('Corner Market — Nov 30, 2026') }, NOW)
     expect(lines.map((l) => [l.name, l.count, l.weightGrams, l.cents, l.kind])).toEqual([['Cheddar', 2, null, 1000, 'planned'], ['Navel oranges', 1, 500, 330, 'planned'], ['Not itemised in Notion', 1, null, 400, 'unplanned']])
-    expect(db.select().from(schema.pricePoint).all()).toMatchObject([{ name: 'Black beans', cents: 150, boughtOn: '2026-11-28' }])
+    expect(db.select().from(schema.pricePoint).all()).toMatchObject([{ name: 'Black beans', cents: 150, boughtOn: '2026-11-28' }, { name: 'Cat litter', cents: 2000 }])
 
     const pantry = read(db, actor, 'pantry', {}, NOW).items
-    expect(Object.fromEntries(pantry.map((i) => [i.name, i.trackBy === 'dinners' ? i.dinnersLeft : i.level]))).toEqual({ Farfalle: 2, 'Bok choy': 1, Butter: 'low' })
+    expect(Object.fromEntries(pantry.map((i) => [i.name, i.trackBy === 'dinners' ? i.dinnersLeft : i.level]))).toEqual({
+      Farfalle: 2, 'Bok choy': 1,
+      // Low in Notion, then bought on the last shopping day. The soup from the trip before is gone.
+      Butter: 'in',
+      // The receipt does not list the bagels, so the app asks about them first.
+      'Black beans': 1, Cheddar: 1, 'Navel oranges': 1, 'Sticky sauce': 1,
+    })
     db.sqlite.close()
 
-    expect(report.receiptTotals).toEqual({ found: 4295, confirmed: 1795, toReview: 2500 })
+    expect(report.receiptTotals).toEqual({ found: 6555, confirmed: 1795, toReview: 4760 })
     const notes = Object.fromEntries(report.notes)
     expect(notes['Check the type of these dinners']).toEqual(['Mystery bowl: Protein, but this is only a guess'])
     expect(notes['Sauces. Notion does not say how many dinners a batch makes, so each is set to one']).toEqual(['Sticky sauce'])

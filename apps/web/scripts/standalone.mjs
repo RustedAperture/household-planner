@@ -13,11 +13,11 @@ await cp('public', `${to}/public`, { recursive: true, force: true })
 const planner = `${standalone}/planner`
 await rm(planner, { recursive: true, force: true })
 await mkdir(`${planner}/node_modules`, { recursive: true })
-const native = ['better-sqlite3', 'sharp']
-await build({ entryPoints: ['../../packages/cli/src/main.ts'], outfile: `${planner}/planner.mjs`, bundle: true, platform: 'node', format: 'esm', target: 'node24', external: native, logLevel: 'warning' })
+const external = ['better-sqlite3', 'sharp', 'heic-decode']
+await build({ entryPoints: ['../../packages/cli/src/main.ts'], outfile: `${planner}/planner.mjs`, bundle: true, platform: 'node', format: 'esm', target: 'node24', external, logLevel: 'warning' })
 const store = path.join(standalone, 'node_modules/.pnpm')
 const stored = await readdir(store)
-for (const name of native) {
+for (const name of external) {
   const folder = stored.find((s) => s.startsWith(`${name}@`))
   if (!folder) throw new Error(`Next.js did not copy ${name} into ${store}.`)
   await symlink(path.relative(`${planner}/node_modules`, path.join(store, folder, 'node_modules', name)), `${planner}/node_modules/${name}`)

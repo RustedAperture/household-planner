@@ -6,6 +6,7 @@ import { actorFor, change, read, RuleError, type Actor, type MutationInputs, typ
 import { savePhoto } from '@planner/core/photos'
 import { addDays, dayIn, foodKey, formatMoney, isCountable, isSameFood, isStaple, longDate, Periods, PLACES, type Day } from '@planner/core/domain'
 import { migrateDatabase, openDatabase, schema, type Database } from '@planner/database'
+import { and, eq, gte } from 'drizzle-orm'
 import { backup, isInUse } from './backup'
 import { centsOf, DATABASE_NAMES, dayOf, filesOf, isYes, linksOf, listItems, numberOf, parseIngredient, parseQuantity, parseSteps, readExport, sectionsOf, textOf, type DatabaseName, type NotionExport, type NotionPage } from './notion'
 
@@ -61,11 +62,14 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
   }
 
   const addPhoto = async (page: NotionPage, property: string, kind: 'receipt' | 'dinner'): Promise<string | null> => {
-    const [file, ...others] = filesOf(page, property)
-    if (!file) return null
+    const [linked, ...others] = filesOf(page, property)
+    if (!linked) return null
+    // Some unzip programs garble a “—” in a folder's name, so the link no longer leads there.
+    const sameName = existsSync(linked) ? [linked] : notion.files.filter((f) => path.basename(f) === path.basename(linked))
+    const file = sameName.length === 1 ? sameName[0] : undefined
     if (others.length > 0) tell('Only the first photo was kept', page.title)
     try {
-      if (!existsSync(file)) throw new RuleError('missing', 'The file is not in the export.')
+      if (!file) throw new RuleError('missing', 'The file is not in the export.')
       return await savePhoto(db, dataDir, actor, randomUUID(), kind, readFileSync(file))
     } catch (error) {
       if (!(error instanceof RuleError)) throw error
@@ -253,8 +257,8 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     const unpriced = items.filter((i) => !priced.includes(i))
     const itemCents = priced.reduce((sum, i) => sum + centsOf(i, 'Actual price CAD')!, 0)
     const noted = textOf(page, 'Notes')
-    const hst = /\bHST\s*:?\s*\$\s*(\d+(?:\.\d\d)?)/i.exec(noted)
-    const statedTax = hst ? Math.round(Number(hst[1]) * 100) : 0
+    const tax = /\b(?:HST|tax)\s*:?\s*\$\s*(\d+(?:\.\d\d)?)|\$\s*(\d+(?:\.\d\d)?)\s+(?:HST|tax)\b/i.exec(noted)
+    const statedTax = tax ? Math.round(Number(tax[1] ?? tax[2]) * 100) : 0
     const taxCents = itemCents + statedTax <= totalCents ? statedTax : 0
     const restCents = totalCents - taxCents - itemCents
     const shown = textOf(page, 'Store')
@@ -300,13 +304,14 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     if (period && period !== loadPeriods().containing(boughtOn)) run(page, 'updateReceipt', { receiptId: page.id, period }, timeOn(boughtOn, 20))
 
     const { version } = read(db, actor, 'receipt', { receiptId: page.id }, now)
-    const result = items.length > 0 ? attempt('confirmReceipt', { receiptId: page.id, version }, timeOn(boughtOn, 21)) : null
+    const isPartlyOther = /\bexcluded\b/i.test(noted)
+    const result = items.length > 0 && !isPartlyOther ? attempt('confirmReceipt', { receiptId: page.id, version }, timeOn(boughtOn, 21)) : null
     if (result?.ok) {
       receiptTotals.confirmed += totalCents
       for (const item of priced) onReceipt.add(item.id)
     } else {
       receiptTotals.toReview += totalCents
-      tell('Receipts to review in the app. They do not count in the budget until you confirm them', `${page.title}, ${formatMoney(totalCents)}: ${result ? result.message : 'no groceries on it, so choose its budget'}`)
+      tell('Receipts to review in the app. They do not count in the budget until you confirm them', `${page.title}, ${formatMoney(totalCents)}: ${result ? result.message : isPartlyOther ? 'Notion says it is not all groceries, so choose its budget' : 'no groceries on it, so choose its budget'}`)
     }
   }
 
@@ -337,9 +342,14 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     }).run()
   }
 
-  // Notion's inventory is what is really at home, so whatever the old receipts added goes away first.
+  // Notion's inventory is from before the last shopping day, so it replaces whatever was bought earlier
+  // and what was bought that day is added to it.
 
-  for (const item of read(db, actor, 'pantry', {}, now).items) run(null, 'removePantryItem', { pantryItemId: item.id })
+  const lastShop = groceries.filter((g) => isYes(g, 'Purchased')).flatMap((g) => dayOf(g, 'Shopping date') ?? []).sort().at(-1)
+  const countedAt = lastShop ? Math.min(timeOn(lastShop, 8), now) : now
+  const boughtSince = new Set(db.select().from(schema.pantryMovement).where(and(eq(schema.pantryMovement.kind, 'bought'), gte(schema.pantryMovement.at, countedAt))).all().map((m) => m.pantryItemId))
+  for (const item of read(db, actor, 'pantry', {}, now).items) if (!boughtSince.has(item.id)) run(null, 'removePantryItem', { pantryItemId: item.id })
+  if (boughtSince.size > 0) tell('Pantry', `What you bought on ${longDate(lastShop!)} or later was added to Notion’s inventory. Have a quick look through it.`)
   const stocked = new Set<string>()
   let uncounted = 0
   for (const item of inventory) {
@@ -362,7 +372,7 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       place: PLACES.find((p) => p === textOf(item, 'Location')),
       trackBy: isCounted ? 'dinners' : 'level',
       ...(isCounted ? { dinnersLeft: count ?? 1 } : { level }),
-    })
+    }, countedAt)
     const note = [quantity, textOf(item, 'Notes')].filter(Boolean).join('. ')
     if (note) run(item, 'updatePantryItem', { pantryItemId, note })
     imported['Food Inventory']++

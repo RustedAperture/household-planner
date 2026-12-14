@@ -26,6 +26,7 @@ export interface NotionExport {
   pages: Record<DatabaseName, NotionPage[]>
   /** Rows in each CSV file, to notice pages the export left out. */
   rows: Partial<Record<DatabaseName, number>>
+  files: string[]
 }
 
 const toUuid = (hex: string) => hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
@@ -71,7 +72,7 @@ export function readExport(folder: string): NotionExport {
       rows[table as DatabaseName] = Math.max(rows[table as DatabaseName] ?? 0, countCsvRows(readFileSync(file, 'utf8')))
     }
   }
-  return { pages, rows }
+  return { pages, rows, files }
 }
 
 export const textOf = (page: NotionPage, name: string) => plain(page.values[name] ?? '')
@@ -121,7 +122,8 @@ export function linksOf(page: NotionPage, name: string, targets: readonly Notion
 export function filesOf(page: NotionPage, name: string): string[] {
   const text = page.values[name] ?? ''
   return text
-    .split(/,\s*(?=\S)/)
+    // A space inside a file's own address is %20, so only the commas between files have one after them.
+    .split(/,\s+/)
     .map((part) => /\(([^)]+)\)\s*$/.exec(part)?.[1] ?? part.trim())
     .filter((part) => part !== '' && !/^https?:/.test(part))
     .map((part) => path.resolve(path.dirname(page.file), decode(part)))

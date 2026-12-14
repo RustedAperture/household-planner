@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import path from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { addDays } from '@planner/core/domain'
-import sharp from 'sharp'
 import { expect, test, type App } from './app'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -84,8 +82,8 @@ test('a copy of a receipt is caught, and two real ones can both stay', async ({ 
 test('a missing photo is added from the phone, and only people in the household can open it', async ({ app, browser, request }) => {
   const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }])
   const { page } = await app.phone(browser, 'alex')
-  const file = path.join(app.folder, 'photo.jpg')
-  await writeFile(file, await sharp({ create: { width: 1200, height: 2400, channels: 3, background: '#ddd' } }).jpeg().toBuffer())
+  // An iPhone's own format, which most browsers cannot show.
+  const file = fileURLToPath(new URL('../../../packages/core/fixtures/sideways.heic', import.meta.url))
   await page.goto('/receipts')
   const chooser = page.waitForEvent('filechooser')
   await button(page, 'Add missing photo').click()

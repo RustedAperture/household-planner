@@ -22,7 +22,7 @@ export default withSerwist({
   outputFileTracingRoot: new URL('../..', import.meta.url).pathname,
   turbopack: { root: new URL('../..', import.meta.url).pathname },
   transpilePackages: ['@planner/core', '@planner/database'],
-  serverExternalPackages: ['better-sqlite3', 'sharp'],
+  serverExternalPackages: ['better-sqlite3', 'sharp', 'heic-decode'],
   poweredByHeader: false,
   reactStrictMode: true,
   headers: async () => [

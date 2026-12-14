@@ -10,7 +10,11 @@
   "dependencies": {
     "@planner/database": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "heic-decode": "^2.1.0",
     "sharp": "^0.35.6",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/heic-decode": "^2.0.1"
   }
 }
