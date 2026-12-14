@@ -17,7 +17,7 @@ Use a computer for this. Phones need an https address, so they come after the ap
 
 ## Put it on your server
 
-It needs Docker and two files from here in one folder: `compose.yaml`, and `.env.example` saved as `.env`. The image is for x86-64.
+It needs Docker and two files from here in one folder: `docker-compose.yml`, and `.env.example` saved as `.env`. The image is for Intel and AMD processors.
 
 ```sh
 mkdir -p backups                      # must belong to user 1000
@@ -29,7 +29,7 @@ The last command prints the link for the first person. That person invites the o
 
 - Choose `APP_URL` first. Passkeys stop working if it changes.
 - While the image is private, sign in first with `docker login ghcr.io`: your GitHub name, and a classic token that has only `read:packages`.
-- The app only listens on the server itself, on port 3000. Point the tunnel there and set `CLIENT_IP_HEADER=cf-connecting-ip`.
+- The app only listens on the server itself, on port 3000. `HOST_PORT` changes that. Point the tunnel there and set `CLIENT_IP_HEADER=cf-connecting-ip`.
 - Keep the data on a local disk, not a network share. SQLite needs that.
 
 To update, run `docker compose pull` and then `docker compose up -d`. Every change on `main` makes a new image once its tests pass.

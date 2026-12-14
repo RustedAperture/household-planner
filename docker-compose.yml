@@ -24,7 +24,7 @@ services:
     <<: *planner
     ports:
       # Only this machine can reach it. The tunnel brings in everyone else, over https.
-      - 127.0.0.1:${PORT:-3000}:3000
+      - ${HOST_PORT:-127.0.0.1:3000}:3000
 
   backup:
     <<: *planner
