@@ -123,7 +123,7 @@ function Details({ data, today, startsWithSteps }: { data: DinnerData; today: st
             : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
             : isCooking || !hasSteps ? (
               <Button icon={canCook ? Check : undefined} disabled={!canCook || cooked.isBusy} onClick={async () => {
-                if (await cooked.run({ plannedId: planned.id })) go(`/?day=${planned.day}`)
+                if (await cooked.run({ plannedId: planned.id })) go(`/rate?planned=${planned.id}`, { isReplacing: true })
               }}>{canCook ? 'Cooked' : `Planned ${shortDate(planned.day)}`}</Button>
             ) : <Button onClick={() => setIsCooking(true)}>Start cooking</Button>}
           {(data.history.length > 0 || data.original) && <Button look="outline" size="icon" icon={History} aria-label="History" onClick={() => setOpen('history')} />}

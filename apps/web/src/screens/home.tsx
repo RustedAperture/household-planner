@@ -7,7 +7,6 @@ import { useChange, useRead } from '@/client/api'
 import { useList } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
 import { shoppingStore } from '@/client/shopping-store'
-import { toast } from '@/client/toast'
 import { AddItem } from '@/components/add-item'
 import { DINNER_TYPES, DinnerTag, Head, Nav, PAGE, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Forward, IconButton } from '@/components/ui'
@@ -136,7 +135,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
   const main = 'flex-1 border-white'
   const side = 'border-white/60 bg-black/45 text-white'
   const markCooked = async () => {
-    if (await cooked.run({ plannedId: planned.id })) toast(`${dinner.name} is cooked`)
+    if (await cooked.run({ plannedId: planned.id })) go(`/rate?planned=${planned.id}`)
   }
   return (
     <section aria-label={label} className="relative flex min-h-[max(14rem,33dvh)] flex-1 flex-col justify-end wide:min-h-40 overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
