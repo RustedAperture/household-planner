@@ -7,7 +7,6 @@
 - [x] Shopping works from the phone; the server settles conflicts
 - [x] The original plan is computed from history, so arrival order does not matter
 - [x] The pantry replays dated movements, so nothing is added twice
-- [x] Reviewed by council: Claude Opus 7/10, GPT Sol 6/10, and their findings are in this version
 
 ## Layout
 

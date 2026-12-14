@@ -2,9 +2,7 @@
 
 A self-hosted app for two people to plan dinners, shop, keep a pantry and track receipts. `household-planner` is a working name.
 
-- Design: engineering handoff and app mockups
-- How it works inside: [docs/design.md](docs/design.md)
-- Questions and checks that need a person: [docs/morning.md](docs/morning.md)
+How it works inside: [docs/design.md](docs/design.md)
 
 ## Try it
 
@@ -15,22 +13,26 @@ pnpm install && pnpm demo
 
 It builds the app, makes a made-up household and prints a link for each person. Open one, then make a passkey. Press Ctrl+C to stop. Each `pnpm demo` starts again with a new household in `data/demo`.
 
-Use a computer for this. Phones need an https address, so they come after the app is on the NAS.
+Use a computer for this. Phones need an https address, so they come after the app is on your server.
 
-## Put it on the NAS
+## Put it on your server
+
+It needs Docker and two files from here in one folder: `compose.yaml`, and `.env.example` saved as `.env`. The image is for x86-64.
 
 ```sh
-cp .env.example .env                  # then fill it in
 mkdir -p backups                      # must belong to user 1000
-docker compose up -d --build
+docker compose up -d
 docker compose exec app planner install --name "Our house" --time-zone America/Toronto
 ```
 
 The last command prints the link for the first person. That person invites the other one in Settings, Household.
 
 - Choose `APP_URL` first. Passkeys stop working if it changes.
-- The app only listens on the NAS itself, on port 3000. Point the tunnel there and set `CLIENT_IP_HEADER=cf-connecting-ip`.
+- While the image is private, sign in first with `docker login ghcr.io`: your GitHub name, and a classic token that has only `read:packages`.
+- The app only listens on the server itself, on port 3000. Point the tunnel there and set `CLIENT_IP_HEADER=cf-connecting-ip`.
 - Keep the data on a local disk, not a network share. SQLite needs that.
+
+To update, run `docker compose pull` and then `docker compose up -d`. Every change on `main` makes a new image once its tests pass.
 
 ## Backups
 
@@ -65,7 +67,7 @@ It only imports into a household with no records. It makes a backup first and pr
 | `planner phone-code --email you@example.com` | A code for a new phone, when nobody can sign in |
 | `planner backup` | A backup right now |
 
-On the NAS, put `docker compose exec app` in front. In this folder, use `pnpm planner …`.
+On the server, put `docker compose exec app` in front. In this folder, use `pnpm planner …`.
 
 ## Work on it
 

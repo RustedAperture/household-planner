@@ -1,7 +1,7 @@
 name: household-planner
 
 x-planner: &planner
-  image: household-planner
+  image: ghcr.io/rustedaperture/household-planner:latest
   init: true
   restart: unless-stopped
   volumes:
@@ -22,7 +22,6 @@ x-planner: &planner
 services:
   app:
     <<: *planner
-    build: .
     ports:
       # Only this machine can reach it. The tunnel brings in everyone else, over https.
       - 127.0.0.1:${PORT:-3000}:3000
