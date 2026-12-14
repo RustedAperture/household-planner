@@ -137,10 +137,11 @@ export function originalOf(ingredient: Ingredient, original: Recipe | null): str
 
 /**
  * Puts what a person typed onto the stored recipe. Only details they changed are converted back to
- * the stored number of servings, so the rest keep their exact amounts.
+ * the stored number of servings, so the rest keep their exact amounts. What they changed comes back
+ * if the stored recipe has lost it since.
  */
 export function editRecipe(stored: Recipe, shown: Recipe, edited: Recipe, shownServings: number, storedServings: number): Recipe {
-  const change = changeForDay(shown, edited)
+  const change = keepForDay(changeForDay(shown, edited), shown, stored)
   const back = <T extends { amount?: number | null }>(i: T): T => (i.amount ? { ...i, amount: (i.amount * storedServings) / shownServings } : i)
   return recipeForDay(stored, {
     ...change,

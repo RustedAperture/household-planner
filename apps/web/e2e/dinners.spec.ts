@@ -74,6 +74,13 @@ test('a change for one day leaves the other days alone, and servings scale the s
   expect(app.read('dinner', { plannedId: one }).ingredients[0]!.amount).toBe(500)
 
   await page.goto(`/dinner/edit?planned=${one}`)
+  await page.getByLabel('Note').fill('Salt the water.')
+  await button(page, 'Save for all dates').click()
+  await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
+  const other = app.read('dinner', { plannedId: two })
+  expect([other.dinner.note, other.ingredients[0]!.amount]).toEqual(['Salt the water.', 300])
+
+  await page.goto(`/dinner/edit?planned=${one}`)
   await button(page, 'Save for all dates').click()
   // 500 g for the 4 servings of that day is 250 g for 2.
   await expect.poll(() => app.read('dinner', { plannedId: two }).ingredients[0]!.amount).toBe(250)

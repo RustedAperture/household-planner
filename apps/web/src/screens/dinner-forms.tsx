@@ -216,10 +216,11 @@ function RecipeForm({ isSauce = false, day }: { isSauce?: boolean; day?: string 
 
 export function EditDinner() {
   const { get } = useRoute()
-  const { data, error, refetch } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') })
-  // The form keeps what it opened with, so a change from the other phone cannot wipe out typing.
+  const { data, error, refetch, isFetchedAfterMount } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') }, { isAskedAgain: true })
+  // The form keeps what it opened with, so a change from the other phone cannot wipe out typing. That has to
+  // be what the server has now: amounts typed for 3 servings are wrong on a day that was just set to 4.
   const [opened, setOpened] = useState<QueryResult<'dinner'>>()
-  if (data && !opened) setOpened(data)
+  if (data && isFetchedAfterMount && !opened) setOpened(data)
   if (!opened) return <Screen><Top title="Edit dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
   return <EditForm data={opened} />
 }
@@ -248,8 +249,8 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
     if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Change the rest from the Food page.')
     if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
     const recipe = toRecipe(rows, steps)
-    // What one day's version shows is saved for every date, also when nobody typed anything.
-    const isDayForAll = scope === 'all' && planned?.isChangedForDay
+    // Saving one day's version for every date needs no typing. But someone who only wrote a note did not ask for that.
+    const isDayForAll = scope === 'all' && planned?.isChangedForDay && changed.length === 0
     if (!isEasy && (isDayForAll || JSON.stringify(recipe) !== openedRecipe)) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe, seenRev: data.rev, isOverwriting }, {
         onRefused(refusal) {

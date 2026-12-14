@@ -86,6 +86,21 @@ describe('editing a dinner', () => {
     expect(recipeOf().ingredients.map((i) => i.amount)).toEqual([4, 400])
   })
 
+  it.each([
+    ['with its own amount', 375, 375],
+    ['with an amount typed now', 200, 400],
+  ])('brings back from a cooked day what the dinner has lost since, %s', (_, cooked, saved) => {
+    const { home, dinnerId, first, second } = plannedTwice()
+    edit(home, first, 'day', cooked)
+    home.setNow(NOON + 12 * DAY)
+    home.run(home.alex, 'markCooked', { plannedId: first })
+    const { ingredients, rev } = dinnerOn(home, second)
+    const recipe = { ingredients: ingredients.filter((i) => i.food !== 'Rice').map(({ id, food, amount, unit }) => ({ id, food, amount, unit })), steps: [] }
+    home.run(home.alex, 'editRecipe', { dinnerId, scope: 'all', servings: 2, recipe, seenRev: rev })
+    edit(home, first, 'all', saved)
+    expect(riceOn(home, second)).toBe(saved)
+  })
+
   it('is refused when someone else changed it after it was opened', () => {
     const { home, first, dinnerId } = plannedTwice()
     const { rev } = dinnerOn(home, first)

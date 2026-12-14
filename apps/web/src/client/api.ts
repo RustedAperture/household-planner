@@ -50,11 +50,12 @@ export async function fetchRead<N extends QueryName>(name: N, input: Record<stri
   return call(`/api/read/${name}?${search}`)
 }
 
-export function useRead<N extends QueryName>(name: N, input: Record<string, string | number | undefined> = {}, options: { isOn?: boolean } = {}) {
+export function useRead<N extends QueryName>(name: N, input: Record<string, string | number | undefined> = {}, options: { isOn?: boolean; isAskedAgain?: boolean } = {}) {
   return useQuery<QueryResult<N>>({
     queryKey: [name, input],
     queryFn: () => fetchRead(name, input),
     enabled: options.isOn ?? true,
+    refetchOnMount: options.isAskedAgain ? 'always' : true,
     retry: (count, error) => !(error instanceof ApiError) && count < 1,
     placeholderData: (before) => before,
   })

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNotNull, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   changeForDay,
@@ -342,10 +342,9 @@ export const dinnerMutations = {
           ...(!dinner.original && { original: { recipe: dinner.recipe, servings: dinner.servings } }),
         })
         if (planned) change.update('plannedDinner', planned.id, { dayChange: null })
-        for (const day of upcoming(change, dinner.id)) {
-          if (day.id === planned?.id || !day.dayChange) continue
-          change.update('plannedDinner', day.id, { dayChange: keepForDay(day.dayChange as DayChange, dinner.recipe, result) })
-        }
+        // Cooked days too: their own version can still be saved for all dates.
+        const changedDays = change.db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, change.householdId), eq(plannedDinner.dinnerId, dinner.id), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.dayChange))).all()
+        for (const day of changedDays) change.update('plannedDinner', day.id, { dayChange: keepForDay(day.dayChange as DayChange, dinner.recipe, result) })
       }
     },
   }),
