@@ -215,6 +215,19 @@ export const receiptMutations = {
     },
   }),
 
+  /** One category for the whole receipt, also for lines that had their own. */
+  setReceiptCategory: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, categoryId: id }),
+    run(change, { receiptId, categoryId }) {
+      const row = draft(change, receiptId)
+      change.update('receipt', receiptId, { categoryId })
+      for (const line of linesOf(change.db, change.householdId, receiptId)) if (line.categoryId) change.update('receiptLine', line.id, { categoryId: null })
+      bump(change, row)
+      refreshReceiptStock(change, receiptId)
+    },
+  }),
+
   /** Details of one line that do not change what the receipt adds up to. */
   updateReceiptLine: mutation({
     area: 'receipts',

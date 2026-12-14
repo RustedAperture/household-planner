@@ -421,6 +421,31 @@ describe('budget totals', () => {
     expect(spent('2027-01-2')).toEqual([['Groceries', 0], ['Pets', 0]])
   })
 
+  it('move what the first half left, or went over by, to the second half but not to the next month', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    const allowance = (period: string) => {
+      const { limitCents, carriedCents, monthLeftCents } = budgetOf(home, period)[0]!
+      return [limitCents, carriedCents, monthLeftCents]
+    }
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-05', lines: [{ name: 'Rice', cents: 297_00 }] }))
+    expect(allowance('2026-12-1')).toEqual([300_00, 0, 303_00])
+    expect(allowance('2026-12-2')).toEqual([303_00, 3_00, 303_00])
+
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-06', lines: [{ name: 'Beans', cents: 8_00 }] }))
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-20', lines: [{ name: 'Beef', cents: 95_00 }] }))
+    expect(allowance('2026-12-1')).toEqual([300_00, 0, 200_00])
+    expect(allowance('2026-12-2')).toEqual([295_00, -5_00, 200_00])
+    expect(allowance('2027-01-1')).toEqual([300_00, 0, 600_00])
+  })
+
+  it('carry nothing from a first half that had no budget', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-2', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-05', lines: [{ name: 'Rice', cents: 50_00 }] }))
+    expect(budgetOf(home, '2026-12-2')[0]).toMatchObject({ limitCents: 300_00, carriedCents: 0, monthLeftCents: 300_00 })
+  })
+
   it('change only after a person agrees to exactly the receipts that would move', () => {
     const home = testHousehold()
     const receiptId = home.addReceipt({ boughtOn: '2026-12-13', lines: [{ name: 'Rice', cents: 900 }] })

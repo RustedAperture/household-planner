@@ -63,7 +63,7 @@ const asText = (cents: number | null | undefined) => (cents === null || cents ==
 export const Budgets = () => <SettingsScreen title="Budgets">{(data) => <BudgetsForm data={data} />}</SettingsScreen>
 
 function BudgetsForm({ data }: { data: SettingsData }) {
-  const [from, setFrom] = useState(data.periods[0]!.key)
+  const [from, setFrom] = useState(data.currentPeriod)
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [firstDay, setFirstDay] = useState(String(data.periodDays.first))
   const [secondDay, setSecondDay] = useState(String(data.periodDays.second))

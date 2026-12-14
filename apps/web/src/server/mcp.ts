@@ -54,7 +54,7 @@ const VIEWS: Record<string, Reply> = {
   list_receipts: view('Receipts to review and confirmed ones.', z.object({}), (actor) => read(db(), actor, 'receipts', {})),
   get_receipt: view('One receipt with its lines, matches, possible duplicates and how far off its total is. Keep "version" for save_receipt.', z.object({ receiptId: id }), (actor, input) => read(db(), actor, 'receipt', input)),
   get_trip_summary: view('Planned against spent for one trip, with the reason for every difference.', z.object({ tripId: id }), (actor, input) => read(db(), actor, 'tripSummary', input)),
-  get_budget: view('Spending by category and store for a pay period, such as 2026-12-1 for the first half of December. Leave it out for the current one.', z.object({ period: z.string().optional() }), (actor, input) => read(db(), actor, 'budget', input)),
+  get_budget: view('Spending by category and store for a pay period, such as 2026-12-1 for the first half of December. Leave it out for the current one. In a second half, limitCents includes what the first half left (carriedCents). monthLeftCents is what is left of the whole month.', z.object({ period: z.string().optional() }), (actor, input) => read(db(), actor, 'budget', input)),
   get_past_prices: view('What the household really paid for a food before, newest first.', z.object({ food: z.string().min(1).max(120) }), (actor, input) => read(db(), actor, 'priceHistory', input)),
 }
 

@@ -15,7 +15,7 @@ function draft(app: App, lines: { name: string; cents: number; rawText?: string;
 const groceries = (app: App, period?: string) => app.read('budget', { period }).categories.find((c) => c.name === 'Groceries')
 
 test('a typed receipt only counts after a person confirms it', async ({ app, browser }) => {
-  app.run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId: app.read('settings').budgets[0]!.id, cents: 200_00 }] })
+  app.run('setBudgets', { fromPeriod: app.read('budget').current, amounts: [{ categoryId: app.read('settings').budgets[0]!.id, cents: 200_00 }] })
   const { page, context } = await app.phone(browser, 'alex')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/receipt/edit')
@@ -52,6 +52,55 @@ test('a receipt that does not add up has to be fixed first', async ({ app, brows
   await button(page, 'Save').click()
   await button(page, 'Confirm').click()
   await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
+})
+
+test('a receipt with items in different categories says so on each one, even after a budget is removed', async ({ app, browser }) => {
+  const categoryId = randomUUID()
+  app.run('addBudget', { categoryId, name: 'Christmas', cents: null, fromPeriod: '2026-12-1' })
+  const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }, { name: 'Ornaments', cents: 1200 }])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/receipt?id=${receiptId}`)
+  await button(page, /^Ornaments/).click()
+  const sheet = page.getByRole('dialog', { name: 'Ornaments' })
+  await sheet.getByLabel('Category').selectOption({ label: 'Christmas' })
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(button(page, /^Ornaments/)).toContainText('Christmas')
+  await expect(button(page, /^Cheddar/)).toContainText('Groceries')
+  const forAll = page.getByLabel('Category for all items')
+  await expect(forAll.locator('option:checked')).toHaveText('Mixed')
+
+  app.run('removeBudget', { categoryId })
+  await page.reload()
+  await expect(button(page, /^Ornaments/)).toContainText('Christmas')
+  await button(page, /^Ornaments/).click()
+  await expect(sheet.getByLabel('Category')).toHaveValue(categoryId)
+  await sheet.getByRole('button', { name: 'Close' }).click()
+
+  await forAll.selectOption({ label: 'Groceries' })
+  await expect(forAll.locator('option:checked')).toHaveText('Groceries')
+  await expect(button(page, /^Ornaments/)).not.toContainText('Christmas')
+  await button(page, 'Undo').click()
+  await expect(forAll.locator('option:checked')).toHaveText('Mixed')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mixed.png` })
+})
+
+test('the budget page shows what is left of the month, with what the first half left', async ({ app, browser }) => {
+  const { id: categoryId } = app.read('settings').budgets[0]!
+  app.run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId, cents: 300_00 }] })
+  const month = app.read('home').today.slice(0, 7)
+  const receiptId = draft(app, [{ name: 'Rice', cents: 297_00 }])
+  app.run('updateReceipt', { receiptId, period: `${month}-1` })
+  app.run('confirmReceipt', { receiptId, version: app.read('receipt', { receiptId }).version })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/budget?period=${month}-1`)
+  await expect(page.getByText('$297.00 of $300.00')).toBeVisible()
+  await expect(page.getByText('$3.00 left', { exact: true })).toBeVisible()
+  await expect(page.getByText('$303.00 left this month')).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/budget-first.png` })
+  await page.goto(`/budget?period=${month}-2`)
+  await expect(page.getByText('$0.00 of $303.00')).toBeVisible()
+  await expect(page.getByText('$3.00 from the first half')).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/budget-second.png` })
 })
 
 test('a name is remembered for the store once a person says yes', async ({ app, browser }) => {
@@ -157,11 +206,12 @@ test('budgets are added and changed from one pay period on', async ({ app, brows
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByLabel('Pets per pay period')).toHaveValue('40.00')
 
-  const next = app.read('settings').periods[1]!
+  const { periods, currentPeriod } = app.read('settings')
+  const next = periods.find((p) => p.key > currentPeriod)!
   await page.getByLabel('Use from').selectOption(next.key)
   await page.getByLabel('Pets per pay period').fill('55')
   await button(page, 'Save').click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  const pets = (period?: string) => app.read('budget', { period }).categories.find((c) => c.name === 'Pets')!.limitCents
-  expect([pets(), pets(next.key)]).toEqual([40_00, 55_00])
+  const { amounts } = app.read('settings').budgets.find((b) => b.name === 'Pets')!
+  expect([amounts[currentPeriod], amounts[next.key]]).toEqual([40_00, 55_00])
 })

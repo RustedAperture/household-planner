@@ -41,7 +41,7 @@ export function Budget() {
             </Link>
           )}
           <div className="contents wide:-mb-4 wide:block wide:gap-6 wide:has-[>:nth-child(2)]:columns-2">
-            {data.categories.map((c) => <div key={c.id} className="contents wide:block wide:break-inside-avoid wide:pb-4"><Category category={c} /></div>)}
+            {data.categories.map((c) => <div key={c.id} className="contents wide:block wide:break-inside-avoid wide:pb-4"><Category category={c} isSecondHalf={data.period.key.endsWith('-2')} /></div>)}
           </div>
           {data.categories.length === 0 && <Empty>No budgets yet. <Link href="/settings/budgets" className="font-medium text-link">Add one</Link></Empty>}
           {data.categories.length > 0 && <Button icon={Copy} onClick={() => void copyTotals(data)}>Copy for Google Sheets</Button>}
@@ -53,17 +53,23 @@ export function Budget() {
   )
 }
 
-function Category({ category: c }: { category: BudgetData['categories'][number] }) {
+function Category({ category: c, isSecondHalf }: { category: BudgetData['categories'][number]; isSecondHalf: boolean }) {
   const limit = c.limitCents
   const isOver = limit !== null && c.spentCents > limit
   return (
     <Card className="gap-2.5 p-4">
       <div className="flex items-center gap-3">
         <h2 className="flex-1 text-[17px] font-semibold">{c.name}</h2>
-        <span className="money text-[15px] font-medium">{formatMoney(c.spentCents)}{limit !== null && ` of ${formatMoney(limit)}`}</span>
+        <span className="money text-[15px] font-medium">{formatMoney(c.spentCents)}{limit !== null && ` of ${formatMoney(Math.max(0, limit))}`}</span>
       </div>
       {limit !== null && <Bar parts={[{ share: limit > 0 ? c.spentCents / limit : c.spentCents > 0 ? 1 : 0, tone: isOver ? 'over' : 'fill' }]} />}
-      {isOver && <span className="text-sm font-medium text-warning-foreground">{formatMoney(c.spentCents - limit)} over</span>}
+      {limit !== null && (
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
+          <span className={isOver ? 'font-medium text-warning-foreground' : 'font-medium'}>{formatMoney(Math.abs(limit - c.spentCents))} {isOver ? 'over' : 'left'}{isSecondHalf && ' this month'}</span>
+          {!isSecondHalf && c.monthLeftCents !== null && <span className="text-muted-foreground">{formatMoney(Math.abs(c.monthLeftCents))} {c.monthLeftCents < 0 ? 'over' : 'left'} this month</span>}
+          {c.carriedCents !== 0 && <span className="text-muted-foreground">{formatMoney(Math.abs(c.carriedCents))} {c.carriedCents < 0 ? 'over in' : 'from'} the first half</span>}
+        </div>
+      )}
       {c.stores.length > 0 && (
         <div className="mt-1">
           {c.stores.map((s) => (

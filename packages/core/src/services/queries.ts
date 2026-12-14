@@ -3,7 +3,6 @@ import { and, asc, desc, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
-  budgetShares,
   dayIn,
   dayRange,
   daysBetween,
@@ -19,6 +18,7 @@ import {
   type DayChange,
   type PeriodKey,
 } from '../domain'
+import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
@@ -42,38 +42,14 @@ interface Query<S extends z.ZodType = z.ZodType, R = unknown> {
 }
 const query = <S extends z.ZodType, R>(definition: Query<S, R>): Query<S, R> => definition
 
-const receiptsWhere = (db: Reader, householdId: string, status: 'draft' | 'confirmed') =>
-  db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.status, status), isNull(receipt.removedAt))).orderBy(desc(receipt.boughtOn), desc(receipt.createdAt)).all()
-
 function toReview(db: Reader, householdId: string) {
   const drafts = receiptsWhere(db, householdId, 'draft')
   return { count: drafts.length, totalCents: drafts.reduce((sum, r) => sum + r.totalCents, 0) }
 }
 
-/** Confirmed spending that counts in one pay period, including later shares of split costs. */
-export function spending(db: Reader, householdId: string, period: PeriodKey) {
-  const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
-  const shares: { categoryId: string; store: string; receiptId: string; cents: number; split: { name: string; share: number; of: number } | null }[] = []
-  for (const row of receiptsWhere(db, householdId, 'confirmed')) {
-    if (row.period > period) continue
-    for (const line of costedLines(db, row)) {
-      for (const share of budgetShares(line.cost.totalCents, row.period, line.splitPeriods)) {
-        if (share.period !== period) continue
-        shares.push({
-          categoryId: line.categoryId ?? row.categoryId,
-          store: stores.get(row.storeId)!,
-          receiptId: row.id,
-          cents: share.cents,
-          split: line.splitPeriods > 1 ? { name: line.name, share: share.share, of: line.splitPeriods } : null,
-        })
-      }
-    }
-  }
-  return shares
-}
-
 function budget(db: Reader, householdId: string, period: PeriodKey) {
   const shares = spending(db, householdId, period)
+  const allowanceOf = allowances(db, householdId, period)
   return db
     .select()
     .from(budgetCategory)
@@ -88,7 +64,7 @@ function budget(db: Reader, householdId: string, period: PeriodKey) {
         receiptIds: [...new Set(list.map((s) => s.receiptId))],
         splits: list.flatMap((s) => s.split ?? []),
       }))
-      return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, limitCents: budgetFor(db, householdId, c.id, period), spentCents: mine.reduce((sum, s) => sum + s.cents, 0), stores }
+      return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, ...allowanceOf(c.id), spentCents: mine.reduce((sum, s) => sum + s.cents, 0), stores }
     })
     .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null))
 }
@@ -168,7 +144,7 @@ export const queries = {
           return { day: d, isShoppingDay: shopDays.has(d), planned: on ? plannedCard(db, householdId, on.planned, on.dinner, rated) : null }
         }),
         askCooked: yesterday?.dinner && !yesterday.planned.cookedAt && !yesterday.planned.isCookedAnswered ? { plannedId: yesterday.planned.id, name: yesterday.dinner.name } : null,
-        left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents })),
+        left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents, monthLeftCents: c.monthLeftCents })),
         toReview: toReview(db, householdId),
       }
     },
@@ -368,7 +344,7 @@ export const queries = {
       const all = tripsOf(db, householdId)
       const card = (t: Row<'trip'>) => {
         const items = listItems(db, householdId, t.id)
-        return { id: t.id, shopOn: t.shopOn, firstDinner: t.firstDinner, lastDinner: t.lastDinner, itemCount: items.length, ...tripTotals(items), budgetCents: food ? budgetFor(db, householdId, food.id, periods.containing(t.shopOn)) : null }
+        return { id: t.id, shopOn: t.shopOn, firstDinner: t.firstDinner, lastDinner: t.lastDinner, itemCount: items.length, ...tripTotals(items), budgetCents: food ? tripBudget(db, householdId, food.id, periods.containing(t.shopOn)) : null }
       }
       const last = all[0]
       return {
@@ -432,6 +408,8 @@ export const queries = {
       const items = r.tripId ? itemsOnList(db, householdId, r.tripId) : []
       const byId = new Map(items.map((i) => [i.id, i]))
       const periods = loadPeriods(db, householdId)
+      const lines = costedLines(db, r)
+      const usedCategories = new Set([r.categoryId, ...lines.map((l) => l.categoryId)])
       return {
         id: r.id,
         version: r.version,
@@ -452,7 +430,7 @@ export const queries = {
         note: r.note,
         tripId: r.tripId,
         duplicates: duplicatesOf(db, r).map((d) => ({ id: d.id, store: stores.get(d.storeId)!, boughtOn: d.boughtOn, totalCents: d.totalCents, photoId: d.photoId, status: d.status, lines: linesOf(db, householdId, d.id).map((l) => ({ name: l.name, cents: l.cents })) })),
-        lines: costedLines(db, r).map((l) => {
+        lines: lines.map((l) => {
           const item = l.tripItemId ? byId.get(l.tripItemId) : undefined
           return {
             id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
@@ -461,7 +439,8 @@ export const queries = {
           }
         }),
         items: items.map((i) => ({ id: i.id, name: i.name, store: i.storeId ? stores.get(i.storeId)! : null, text: formatAmount(i) })),
-        categories: db.select().from(budgetCategory).where(and(eq(budgetCategory.householdId, householdId), isNull(budgetCategory.removedAt))).orderBy(budgetCategory.position).all().map((c) => ({ id: c.id, name: c.name })),
+        /** A removed budget stays here while this receipt uses it. */
+        categories: db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all().filter((c) => c.removedAt === null || usedCategories.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
         cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name })),
       }
     },
@@ -491,7 +470,7 @@ export const queries = {
       const category = foodCategory(db, householdId)
       return {
         trip: { id: row.id, shopOn: row.shopOn },
-        budgetCents: category ? budgetFor(db, householdId, category.id, periods.containing(row.shopOn)) : null,
+        budgetCents: category ? tripBudget(db, householdId, category.id, periods.containing(row.shopOn)) : null,
         waiting: receiptsWhere(db, householdId, 'draft').filter((r) => r.tripId === tripId).length,
         plannedCount: planned.length,
         ...summary,
@@ -524,6 +503,8 @@ export const queries = {
       const home = householdOf(db, householdId)
       const periods = loadPeriods(db, householdId)
       const current = periods.containing(dayIn(home.timeZone, now))
+      // In a second half, this month's first half can still be given an amount, as what it left carries over.
+      const offered = (current.endsWith('-2') ? [-1, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4]).map((n) => shiftPeriod(current, n))
       const live = <T extends { removedAt: number | null }>(rows: T[]) => rows.filter((r) => r.removedAt === null)
       const categories = live(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all())
       return {
@@ -538,8 +519,9 @@ export const queries = {
         agentNote: home.agentNote,
         agentAccess: home.agentAccess,
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay, isMovedByTrip: home.isPeriodMovedByTrip },
-        periods: [0, 1, 2, 3, 4].map((n) => periods.get(shiftPeriod(current, n))),
-        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, amounts: Object.fromEntries([0, 1, 2, 3, 4].map((n) => [shiftPeriod(current, n), budgetFor(db, householdId, c.id, shiftPeriod(current, n))])) })),
+        currentPeriod: current,
+        periods: offered.map((key) => periods.get(key)),
+        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),
         cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual })),
         stores: live(db.select().from(store).where(and(eq(store.householdId, householdId), eq(store.isPreferred, true))).orderBy(store.position).all()).map((s) => ({ id: s.id, name: s.name, bestFor: s.bestFor, loyalty: s.loyalty })),
         items: live(db.select().from(preferredItem).where(eq(preferredItem.householdId, householdId)).orderBy(preferredItem.name).all()).map((p) => ({ id: p.id, name: p.name, prefer: p.prefer, avoid: p.avoid, isOnlyPreferred: p.isOnlyPreferred, keepOnHand: p.keepOnHand })),

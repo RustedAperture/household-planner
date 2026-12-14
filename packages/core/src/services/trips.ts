@@ -18,11 +18,12 @@ import {
   type ServerCheck,
   type ShoppingSnapshot,
 } from '../domain'
+import { tripBudget } from './budget'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
 import { departmentsOf, isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
-import { budgetFor, foodCategory, householdOf, loadPeriods, today } from './periods'
+import { foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
@@ -387,7 +388,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
       firstDinner: row.firstDinner,
       lastDinner: row.lastDinner,
       doneAt: row.doneAt,
-      budgetCents: food ? budgetFor(db, householdId, food.id, loadPeriods(db, householdId).containing(row.shopOn)) : null,
+      budgetCents: food ? tripBudget(db, householdId, food.id, loadPeriods(db, householdId).containing(row.shopOn)) : null,
     },
     items,
     checks: row.doneAt === null ? serverChecks(db, householdId, row, now) : [],

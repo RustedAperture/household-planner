@@ -77,6 +77,7 @@ function Review({ data }: { data: ReceiptData }) {
   const [isPhotoOpen, setIsPhotoOpen] = useState(false)
   const [isRemoving, setIsRemoving] = useState(false)
   const update = useChange('updateReceipt')
+  const categorize = useChange('setReceiptCategory')
   const confirm = useChange('confirmReceipt')
   const remove = useChange('removeReceipt')
   const isConfirmed = data.status === 'confirmed'
@@ -86,6 +87,12 @@ function Review({ data }: { data: ReceiptData }) {
   const others = settled.filter((l) => !isOnStoreList(l))
   const open = data.lines.find((l) => l.id === openLine)
   const set = (patch: Partial<Parameters<typeof update.run>[0]>) => void update.run({ receiptId: data.id, ...patch })
+  const used = [...new Set(data.lines.map((l) => l.categoryId ?? data.categoryId))]
+  const isMixed = used.length > 1
+  const setCategory = async (categoryId: string) => {
+    const done = await categorize.run({ receiptId: data.id, categoryId })
+    if (done && isMixed) toast(`All items are ${data.categories.find((c) => c.id === categoryId)!.name} now`, { label: 'Undo', run: () => void undo(done.id) })
+  }
 
   return (
     <Screen>
@@ -121,12 +128,12 @@ function Review({ data }: { data: ReceiptData }) {
             )}
           </Column>
           <Column>
-            {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
-            {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} storeId={data.storeId} onOpen={setOpenLine} /></Section>}
+            {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
+            {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
 
             <Section title="Where it counts">
               <Rows>
-                <ChooseRow label="Category for all items" value={data.categoryId} options={data.categories.map((c) => ({ value: c.id, label: c.name }))} onChange={(categoryId) => set({ categoryId })} />
+                <ChooseRow label="Category for all items" value={isMixed ? '' : (used[0] ?? data.categoryId)} options={[...(isMixed ? [{ value: '', label: 'Mixed' }] : []), ...data.categories.map((c) => ({ value: c.id, label: c.name }))]} onChange={(categoryId) => void setCategory(categoryId)} />
                 <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
                 {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
               </Rows>
@@ -150,12 +157,13 @@ function Review({ data }: { data: ReceiptData }) {
   )
 }
 
-function LineRows({ lines, storeId, onOpen }: { lines: Line[]; storeId: string; onOpen: (lineId: string) => void }) {
+function LineRows({ lines, receipt, isMixed, onOpen }: { lines: Line[]; receipt: ReceiptData; /** Whether each item says its category. */ isMixed: boolean; onOpen: (lineId: string) => void }) {
   return (
     <Rows>
       {lines.map((l) => {
-        const planned = l.item && l.item.storeId !== null && l.item.storeId !== storeId && `Planned at ${l.item.store}`
+        const planned = l.item && l.item.storeId !== null && l.item.storeId !== receipt.storeId && `Planned at ${l.item.store}`
         const sub = [
+          isMixed && receipt.categories.find((c) => c.id === (l.categoryId ?? receipt.categoryId))?.name,
           l.count > 1 && `${l.count}`,
           formatAmount(l),
           l.kind === 'substitution' && l.item ? `instead of ${l.item.name.toLowerCase()}` : l.item?.quotedCents && l.item.quotedCents !== l.cents ? `Quoted ${formatMoney(l.item.quotedCents)}` : null,
