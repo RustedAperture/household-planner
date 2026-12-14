@@ -33,9 +33,21 @@ The last command prints the link for the first person. That person invites the o
 
 To update, run `docker compose pull` and then `docker compose up -d`. Every change on `main` makes a new image once its tests pass.
 
+## Reading receipt photos
+
+A second container, `household-planner-ocr`, reads the text in receipt photos on your own server. No photo leaves it, and nothing has to be paid for or signed up to. It needs no graphics card. A receipt takes about a minute on a recent desktop processor.
+
+It starts with `docker compose up -d`. The first start downloads its model, about 1.4 GB, and checks it. Until then, Receipts in the app says that the reader isn’t running. Photos added before that wait for it.
+
+- **Is it ready?** `docker logs household-planner-ocr` shows "listening on", and the message on the Receipts page is gone.
+- **Memory:** up to about 4 GB while it reads, and little after five quiet minutes. It can never use more than 6 GB.
+- **Turn it off:** put an empty `READER_URL=` in `.env`, run `docker compose up -d`, then `docker compose stop household-planner-ocr`. Receipts can still be typed in.
+
+Did you install the app before it could read photos? Put the new `docker-compose.yml` in place of yours, keep your `.env`, then run `docker compose pull` and `docker compose up -d`.
+
 ## Backups
 
-Everything is in the `DATA_FOLDER` folder. Let your server's own backup copy it, with the container stopped while it copies. Anyone who has the copy can read your records.
+Everything is in the `DATA_FOLDER` folder. The reader's model is not, because it can be downloaded again. Let your server's own backup copy it, with the container stopped while it copies. Anyone who has the copy can read your records.
 
 After you put an older copy back, run this once before you start the app. Otherwise the phones refuse data that is older than what they have.
 

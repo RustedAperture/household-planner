@@ -118,6 +118,19 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - Each line can have a short budget note, such as "Christmas", which the budget shows under the store. Costs from one store with different notes are separate rows there. The receipt page sets it for all items in a category, or for one item.
 - A split stores only the number of periods. Shares are computed from the line's current cost.
 
+## Reading receipts
+
+- A photo on a phone is saved there first, with the ids it will have on the server, and sent when there is signal. So a lost answer or a closed app makes neither a second receipt nor a lost one.
+- On the server it becomes a `receipt_reading`. Its id is the photo's id, and later the receipt's. One loop in the app sends the oldest waiting photo to the reader (llama.cpp with GLM-OCR) and saves the answer as an ordinary change. The reader being off is not a failed try. After three failed tries a person has to look.
+- The text that was read is never saved or logged, because it can hold card numbers. Only what the rules took out of it is kept: the store's printed name, date, money and items.
+- The rules in `domain/reading.ts` read the text two ways where a printed discount can mean two things, and keep the one that adds up. A date is the closest real one that is not after the photo.
+- A reading without a store, date or total is not a receipt. The edit form fills it in and saves it under the same id. So no receipt ever has a gap or a guess in it.
+- When the items fit the total but not the printed subtotal, a person has to look before it can be confirmed. A tax row that was taken for an item looks like that.
+- A store's printed name is remembered in `store_alias` once someone says which store it is. A read receipt starts in the budget of that store's last confirmed receipt, or in groceries if that one was mixed.
+- A line's name comes from what a person said before about that text (`product_alias`), else from the list, the pantry and the other foods the household knows, if the shortened text fits one of them clearly better than the rest. `name_from` says which. A weaker match is asked about.
+- A line without a name does not stop anyone from confirming. It counts in the budget, but stays out of the pantry and the prices until someone names it. Items that were ticked on the list wait for that too, so they are not reported as missing from the receipt.
+- Only a person can add photos to be read, name lines or accept a tax. Agents can still make and edit drafts of their own.
+
 ## Tables
 
 Auth (Better Auth): `user`, `session`, `account`, `verification`, `passkey`, `jwks`, OAuth client, token and consent tables.
@@ -126,7 +139,7 @@ Household: `household`, `member`, `invite`, `mutation_log`, `change_log`, `photo
 Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`, `store`, `preferred_item`.
 Dinners: `dinner`, `planned_dinner`, `sauce_batch`, `usual` (breakfasts and snacks). Pantry: `pantry_item`, `pantry_movement`.
 Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
-Receipts: `receipt`, `receipt_line`, `product_alias`, `price_point` (imported prices without a receipt).
+Receipts: `receipt`, `receipt_line`, `receipt_reading` (photos on their way to a receipt), `product_alias` and `store_alias` (what printed names mean), `price_point` (imported prices without a receipt).
 
 Foreign keys between household tables include `household_id`, so SQLite itself refuses a link to another household's row.
 

@@ -7,6 +7,7 @@ services:
     # No port is opened. The tunnel reaches the app at http://household-planner:3000.
     networks:
       - cloud
+      - reader
     volumes:
       - ${DATA_FOLDER:-./data}:/data
     environment:
@@ -19,8 +20,47 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      READER_URL: ${READER_URL-http://household-planner-ocr:8080}
+
+  # Reads the text in receipt photos, on this server only. The app works without it.
+  household-planner-ocr:
+    container_name: household-planner-ocr
+    # llama.cpp, build 13258. Pinned, because another build can read differently.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:9547102e04ebb17443c8251ee0dd7fddfe4ecfe5a770d8a8dfba6ad12abc84b0
+    init: true
+    restart: unless-stopped
+    mem_limit: 6g
+    healthcheck:
+      # The first start is still downloading for a while, and that is not a fault.
+      start_period: 30m
+    # No port is opened, and only the app can reach it.
+    networks:
+      - reader
+    volumes:
+      - reader-models:/models
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        get() {
+          if [ -f "/models/$$1" ]; then return; fi
+          echo "Downloading $$1"
+          curl -fsSL --retry 5 --retry-all-errors --speed-limit 1000 --speed-time 60 -o "/models/$$1.part" "https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/65a42de1148dbed2297e922b5dbc7d9b70c36578/$$1"
+          if ! echo "$$2  /models/$$1.part" | sha256sum -c -; then
+            rm "/models/$$1.part"
+            exit 1
+          fi
+          mv "/models/$$1.part" "/models/$$1"
+        }
+        get GLM-OCR-Q8_0.gguf 45bc244a6446aff850521dc41f18bc8d7105ad5f0c2c8c28af04e7cc4f4d50b1
+        get mmproj-GLM-OCR-Q8_0.gguf 9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f
+        exec /app/llama-server -m /models/GLM-OCR-Q8_0.gguf --mmproj /models/mmproj-GLM-OCR-Q8_0.gguf --host 0.0.0.0 --port 8080 -c 12288 -np 1 -t 8 --jinja --reasoning-budget 0 --sleep-idle-seconds 300
 
 networks:
   # The Docker network that cloudflared is on. It has to exist already.
   cloud:
     external: true
+  reader:
+
+volumes:
+  # About 1.4 GB that is downloaded on the first start, and again if it is ever gone. It needs no backup.
+  reader-models:
