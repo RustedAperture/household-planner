@@ -6,6 +6,7 @@ import {
   changeForDay,
   editRecipe,
   foodKey,
+  foodWords,
   isDayChangeEmpty,
   keepForDay,
   linkStep,
@@ -42,7 +43,8 @@ const details = { source: z.string().trim().max(120), sourceUrl: webAddress, not
 
 /**
  * A step that is as it was opened is linked only to ingredients that were just changed. Another one can
- * have the amount of the step by chance, because of this day's servings.
+ * have the amount of the step by chance, because of this day's servings. Nor is it linked to a changed one
+ * that shares a word with another: "1 tbsp olive oil" is not the chili oil that was just filled in.
  */
 function toRecipe(input: z.output<typeof recipeInput>, opened?: Recipe): Recipe {
   const isAsOpened = (step: { id?: string; text: string }) => opened?.steps.some((o) => o.id === step.id && o.text === step.text)
@@ -55,7 +57,9 @@ function toRecipe(input: z.output<typeof recipeInput>, opened?: Recipe): Recipe 
     unit: normalUnit(i.unit),
     ...(i.isOptional && { isOptional: true }),
   }))
-  const changed = ingredients.filter((i) => !opened?.ingredients.some((o) => o.id === i.id && o.food === i.food && o.amount === i.amount && o.unit === i.unit))
+  const same = ingredients.filter((i) => opened?.ingredients.some((o) => o.id === i.id && o.food === i.food && o.amount === i.amount && o.unit === i.unit))
+  const wordsOfSame = same.flatMap((i) => foodWords(i.food))
+  const changed = ingredients.filter((i) => !same.includes(i) && !foodWords(i.food).some((w) => wordsOfSame.includes(w)))
   return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: linkStep(s.text, isAsOpened(s) ? changed : ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
 }
 

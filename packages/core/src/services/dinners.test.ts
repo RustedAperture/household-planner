@@ -103,11 +103,12 @@ describe('editing a dinner', () => {
 
   it('links an untouched step only to what was changed, so part of an ingredient stays as it was written', () => {
     const home = testHousehold()
-    const { dinnerId } = home.run(home.alex, 'addDinner', { dinnerId: randomUUID(), name: 'Risotto', type: 'Carb', servings: 4, recipe: { ingredients: [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }, { food: 'Rice' }], steps: [{ text: 'Heat 1 tbsp olive oil.' }, { text: 'Add 150 g rice.' }] } }).value
+    const { dinnerId } = home.run(home.alex, 'addDinner', { dinnerId: randomUUID(), name: 'Risotto', type: 'Carb', servings: 4, recipe: { ingredients: [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }, { food: 'Chili oil' }, { food: 'Rice' }], steps: [{ text: 'Heat 1 tbsp olive oil.' }, { text: 'Add 150 g rice.' }] } }).value
     const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId }).value
     home.run(home.alex, 'setDayServings', { plannedId, servings: 2 })
     const { ingredients, steps, rev } = dinnerOn(home, plannedId)
-    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, ...(food === 'Rice' ? { unit: 'g', amount: 150 } : { unit, amount }) })), steps: steps.map(({ id, text }) => ({ id, text })) }
+    const filledIn: Record<string, { amount: number; unit: string }> = { Rice: { amount: 150, unit: 'g' }, 'Chili oil': { amount: 1, unit: 'tbsp' } }
+    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, unit, amount, ...filledIn[food] })), steps: steps.map(({ id, text }) => ({ id, text })) }
     home.run(home.alex, 'editRecipe', { dinnerId, plannedId, scope: 'all', servings: 2, recipe, seenRev: rev })
     expect(read(home.db, home.alex, 'dinner', { dinnerId }, home.now).steps.map((s) => s.shown)).toEqual(['Heat 1 tbsp olive oil.', 'Add 300 g rice.'])
   })
