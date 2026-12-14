@@ -6,14 +6,14 @@ import { daysBetween, foodKey, formatMoney, normalUnit, isSameKind, isSameShelf,
 import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
-import { aliasesFor, differenceOf, duplicatesOf, linesOf, rawKey, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
+import { aliasesFor, differenceOf, duplicatesOf, isTaxToCheck, linesOf, rawKey, rememberName, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
 import { itemsOnList, type TripItemRow } from '../items'
 import { originalPlan } from '../marks'
-import { rememberStore } from '../reading'
+import { rememberStore, startingCategory, workOutNames } from '../reading'
 import { mutation } from '../runner'
 import { refreshReceiptStock, rowFor } from '../stock'
 
-const { trip, payPeriodStart, paymentCard, productAlias, receipt, receiptLine } = schema
+const { trip, payPeriodStart, paymentCard, receipt, receiptLine } = schema
 
 /** A receipt this close to a shopping day belongs to that trip. */
 const TRIP_DAYS = 2
@@ -33,7 +33,7 @@ const lineInput = z.object({
   categoryId: id.nullish(),
 })
 
-function draft(change: Change, receiptId: string, version?: number): ReceiptRow {
+export function draft(change: Change, receiptId: string, version?: number): ReceiptRow {
   const row = change.need('receipt', receiptId)
   if (row.removedAt !== null) throw new RuleError('not-found', 'That receipt was removed.')
   if (row.status === 'confirmed' && change.actor.agentId) throw new RuleError('is-confirmed', 'This receipt is confirmed. Only a person can correct it.')
@@ -53,12 +53,27 @@ function keepPeriod(change: Change, period: string) {
 /** Works out what a line is and which list item it bought, unless a person already chose. */
 function matchLine(change: Change, line: LineRow, row: ReceiptRow) {
   if (line.isMatchChosen) return
+  // Printed text can hold the word for another food.
+  if (line.nameFrom === 'none') return change.update('receiptLine', line.id, { tripItemId: null, kind: 'unplanned' })
   const items = row.tripId ? itemsOnList(change.db, change.householdId, row.tripId) : []
   const match = rowFor(change.db, line, row)
   const before = items.find((i) => i.id === line.tripItemId)
   // "Chicken thighs" corrected to "Boneless thighs" is still the same purchase. "Chicken broth" is not.
   const item = items.find((i) => i.id === match?.id) ?? (before && isSameKind(line.name, before.name) && isSameShelf(line.name, before.name) ? before : null)
   change.update('receiptLine', line.id, { tripItemId: item?.id ?? null, kind: kindOf(line, item, item && originalPlan(change.db, change.householdId, item.tripId)) })
+}
+
+/** Gives a line the name a person chose, and the same to every line of the receipt with the same text. */
+export function nameLine(change: Change, line: LineRow, row: ReceiptRow, given: string) {
+  change.update('receiptLine', line.id, { name: given, foodKey: foodKey(given), isNameUnsure: false, ...(row.isRead && { nameFrom: 'person' }) })
+  if (line.rawText) rememberName(change, row.storeId, line.rawText, given)
+  matchLine(change, change.need('receiptLine', line.id), row)
+  if (!row.isRead || !line.rawText) return
+  const twins = linesOf(change.db, change.householdId, row.id).filter((l) => l.nameFrom !== 'person' && rawKey(l.rawText) === rawKey(line.rawText))
+  for (const twin of twins) {
+    change.update('receiptLine', twin.id, { name: given, foodKey: foodKey(given), isNameUnsure: false, nameFrom: 'fixed' })
+    matchLine(change, change.need('receiptLine', twin.id), row)
+  }
 }
 
 /** Compared with the original plan, so changing the list in the shop does not hide a swap or a stock-up. */
@@ -82,6 +97,14 @@ export function relabelLines(change: Change, tripId: string) {
     change.update('receiptLine', line.id, { kind })
     bump(change, row)
   }
+}
+
+/** Another budget or list can give the lines of a receipt the app read other names. */
+function nameAgain(change: Change, receiptId: string) {
+  const row = change.need('receipt', receiptId)
+  if (!row.isRead) return
+  workOutNames(change, row)
+  for (const line of linesOf(change.db, change.householdId, receiptId)) matchLine(change, line, row)
 }
 
 function checkReceipt(change: Change, row: ReceiptRow) {
@@ -135,7 +158,9 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
     .filter((t) => t.distance <= TRIP_DAYS)
     .sort((a, b) => a.distance - b.distance)[0]
   const usualCard = db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), eq(paymentCard.isUsual, true), isNull(paymentCard.removedAt))).get()
-  const categoryId = input.categoryId ?? before?.categoryId ?? foodCategory(db, householdId)?.id
+  const isStoreChanged = before !== undefined && before.storeId !== storeId
+  const isBudgetOpen = isRead && (!before || (isStoreChanged && !before.isCategoryChosen && before.status === 'draft'))
+  const categoryId = input.categoryId ?? (isBudgetOpen ? startingCategory(db, householdId, storeId) : (before?.categoryId ?? foodCategory(db, householdId)?.id))
   if (!categoryId) throw new RuleError('no-budget', 'Add a budget in Settings first.')
 
   const fields = {
@@ -158,14 +183,20 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   if (isRead && printed && storeId !== (before?.storeId ?? printed.storeId)) rememberStore(change, printed.store, storeId)
 
   const aliases = aliasesFor(db, householdId, storeId)
+  const isAgent = change.actor.agentId !== undefined
   const read = new Map(isRead && !before ? printed!.lines.map((l) => [l.id, l]) : [])
   const old = new Map(before ? linesOf(db, householdId, before.id).map((l) => [l.id, l]) : [])
   const touched = [...old.values()].flatMap((l) => l.tripItemId ?? [])
   const kept = new Set<string>()
+  const renamed: { id: string; name: string }[] = []
   input.lines.forEach((line, position) => {
-    const known = line.rawText ? aliases.get(rawKey(line.rawText)) : undefined
+    const known = line.rawText && !isRead ? aliases.get(rawKey(line.rawText)) : undefined
     const existing = line.id ? old.get(line.id) : undefined
     const lineName = known && !existing ? known : line.name
+    const lineId = existing?.id ?? (line.id && read.has(line.id) ? line.id : randomUUID())
+    // The edit form sends every name back. Only one that changed was given by someone.
+    const isGiven = isRead && line.name !== (existing?.name ?? (read.has(lineId) ? line.rawText : undefined))
+    if (isGiven && !isAgent) renamed.push({ id: lineId, name: line.name })
     const values = {
       position,
       rawText: line.rawText,
@@ -179,10 +210,9 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
       unitPriceCents: line.unitPriceCents,
       cents: line.cents,
       isTaxed: line.isTaxed,
-      ...(isRead && { nameFrom: lineName === line.rawText ? ('none' as const) : ('person' as const) }),
+      ...(isRead && { nameFrom: isGiven ? ('match' as const) : (existing?.nameFrom ?? ('none' as const)), isNameUnsure: isGiven || (existing?.isNameUnsure ?? false) }),
       ...(line.categoryId !== undefined && { categoryId: line.categoryId }),
     }
-    const lineId = existing?.id ?? (line.id && read.has(line.id) ? line.id : randomUUID())
     kept.add(lineId)
     if (existing) change.update('receiptLine', lineId, values)
     else change.insert('receiptLine', { id: lineId, receiptId: input.receiptId, kind: 'unplanned', ...values })
@@ -190,6 +220,15 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   for (const line of old.values()) if (!kept.has(line.id)) change.update('receiptLine', line.id, { removedAt: change.now })
 
   const row = change.need('receipt', input.receiptId)
+  if (isRead) {
+    for (const { id: lineId, name: given } of renamed) nameLine(change, change.need('receiptLine', lineId), row, given)
+    const isMoved = !before || isStoreChanged || before.tripId !== row.tripId
+    if (isStoreChanged) for (const l of linesOf(db, householdId, row.id)) if (l.nameFrom === 'person') rememberName(change, storeId, l.rawText, l.name)
+    if (isMoved) workOutNames(change, row)
+    const centsOf = (lines: Iterable<LineRow>) => JSON.stringify([...lines].map((l) => l.cents))
+    const isMoneySame = before && before.totalCents === row.totalCents && before.taxCents === row.taxCents && before.discountCents === row.discountCents && centsOf(old.values()) === centsOf(linesOf(db, householdId, row.id))
+    if (!isMoneySame) change.update('receipt', row.id, { isTaxAccepted: false })
+  }
   for (const line of linesOf(db, householdId, row.id)) matchLine(change, line, row)
   if (before) bump(change, row)
   if (row.status === 'confirmed') {
@@ -214,7 +253,8 @@ export const receiptMutations = {
     run(change, { receiptId, ...patch }) {
       const row = draft(change, receiptId)
       const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
-      change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }) })
+      change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }), ...(patch.categoryId && { isCategoryChosen: true }) })
+      if (patch.categoryId || patch.tripId !== undefined) nameAgain(change, receiptId)
       if (patch.tripId !== undefined) {
         for (const line of linesOf(change.db, change.householdId, receiptId)) {
           change.update('receiptLine', line.id, { isMatchChosen: false })
@@ -234,10 +274,12 @@ export const receiptMutations = {
     input: z.object({ receiptId: id, categoryId: id }),
     run(change, { receiptId, categoryId }) {
       const row = draft(change, receiptId)
-      change.update('receipt', receiptId, { categoryId })
+      const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
+      change.update('receipt', receiptId, { categoryId, isCategoryChosen: true })
       for (const line of linesOf(change.db, change.householdId, receiptId)) if (line.categoryId) change.update('receiptLine', line.id, { categoryId: null })
+      nameAgain(change, receiptId)
       bump(change, row)
-      refreshReceiptStock(change, receiptId)
+      refreshReceiptStock(change, receiptId, touched)
     },
   }),
 
@@ -272,7 +314,7 @@ export const receiptMutations = {
       const item = tripItemId ? change.need('tripItem', tripItemId) : null
       change.update('receiptLine', lineId, {
         ...patch,
-        ...(patch.name && { foodKey: foodKey(patch.name), isNameUnsure: false }),
+        ...(patch.name && { foodKey: foodKey(patch.name), isNameUnsure: row.isRead, ...(row.isRead && { nameFrom: 'match' }) }),
         ...(isMatching && {
           tripItemId,
           isMatchChosen: true,
@@ -280,7 +322,9 @@ export const receiptMutations = {
           kind: patch.kind ?? (item && suggestMatch(line, row.storeId, [item]) ? kindOf(line, item, originalPlan(change.db, change.householdId, item.tripId)) : item ? 'substitution' : 'unplanned'),
         }),
       })
-      if (patch.name) matchLine(change, change.need('receiptLine', lineId), row)
+      if (patch.name && row.isRead && !change.actor.agentId) nameLine(change, change.need('receiptLine', lineId), row, patch.name)
+      else if (patch.name) matchLine(change, change.need('receiptLine', lineId), row)
+      if (patch.categoryId !== undefined) nameAgain(change, row.id)
       bump(change, row)
       refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
     },
@@ -292,17 +336,9 @@ export const receiptMutations = {
     input: z.object({ lineId: id, name }),
     run(change, input) {
       if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to confirm what receipt text means.')
-      const { db, householdId } = change
       const line = change.need('receiptLine', input.lineId)
       const row = draft(change, line.receiptId)
-      change.update('receiptLine', line.id, { name: input.name, foodKey: foodKey(input.name), isNameUnsure: false })
-      if (line.rawText) {
-        const rawText = rawKey(line.rawText)
-        const alias = db.select().from(productAlias).where(and(eq(productAlias.householdId, householdId), eq(productAlias.storeId, row.storeId), eq(productAlias.rawText, rawText), isNull(productAlias.removedAt))).get()
-        if (alias) change.update('productAlias', alias.id, { name: input.name })
-        else change.insert('productAlias', { id: randomUUID(), storeId: row.storeId, rawText, name: input.name })
-      }
-      matchLine(change, change.need('receiptLine', line.id), row)
+      nameLine(change, line, row, input.name)
       bump(change, row)
       refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
     },
@@ -327,6 +363,7 @@ export const receiptMutations = {
       const row = draft(change, receiptId, version)
       if (row.status === 'confirmed') return
       checkReceipt(change, row)
+      if (isTaxToCheck(change.db, row)) throw new RuleError('check-tax', 'Check the tax and items first.')
       // An item or a tick can come after the receipt was typed in, from a phone that had no signal.
       for (const line of linesOf(change.db, change.householdId, receiptId)) matchLine(change, line, row)
       change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })

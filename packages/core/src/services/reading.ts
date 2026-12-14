@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, asc, eq, isNull } from 'drizzle-orm'
-import { findStore, type KnownStore } from '../domain'
+import { and, asc, desc, eq, isNull } from 'drizzle-orm'
+import { findStore, foodKey, matchFood, type KnownStore } from '../domain'
 import type { Actor, Change, Reader } from './change'
-import { rawKey } from './receipts'
+import { itemsOnList } from './items'
+import { foodCategory } from './periods'
+import { aliasesFor, linesOf, rawKey, type LineRow, type ReceiptRow } from './receipts'
+import { foodCategories } from './stock'
 
-const { member, receiptReading, store, storeAlias } = schema
+const { dinner, member, pantryItem, preferredItem, receipt, receiptLine, receiptReading, store, storeAlias, tripItem } = schema
 
 /** Photos that are not receipts yet, the newest first. */
 export const openReadings = (db: Reader, householdId: string) =>
@@ -36,4 +39,62 @@ export function rememberStore(change: Change, printedName: string, storeId: stri
   const known = change.db.select().from(storeAlias).where(and(eq(storeAlias.householdId, change.householdId), eq(storeAlias.printed, printed), isNull(storeAlias.removedAt))).get()
   if (known) change.update('storeAlias', known.id, { storeId })
   else change.insert('storeAlias', { id: randomUUID(), printed, storeId })
+}
+
+/** Every food name the household uses. Printed text and guesses nobody agreed with are not names. */
+export function knownFoods(db: Reader, householdId: string): string[] {
+  const bought = db
+    .select({ name: receiptLine.name, nameFrom: receiptLine.nameFrom, isNameUnsure: receiptLine.isNameUnsure })
+    .from(receiptLine)
+    .innerJoin(receipt, and(eq(receipt.householdId, receiptLine.householdId), eq(receipt.id, receiptLine.receiptId)))
+    .where(and(eq(receiptLine.householdId, householdId), isNull(receiptLine.removedAt), isNull(receipt.removedAt), eq(receipt.status, 'confirmed')))
+    .all()
+  const names = [
+    ...db.select({ name: tripItem.name }).from(tripItem).where(eq(tripItem.householdId, householdId)).all().map((i) => i.name),
+    ...db.select({ name: pantryItem.name }).from(pantryItem).where(eq(pantryItem.householdId, householdId)).all().map((i) => i.name),
+    ...db.select({ name: preferredItem.name }).from(preferredItem).where(eq(preferredItem.householdId, householdId)).all().map((i) => i.name),
+    ...bought.filter((l) => l.nameFrom !== 'none' && !l.isNameUnsure).map((l) => l.name),
+    ...db.select({ recipe: dinner.recipe }).from(dinner).where(eq(dinner.householdId, householdId)).all().flatMap((d) => d.recipe.ingredients.map((i) => i.food)),
+  ]
+  return [...new Map(names.toReversed().map((n) => [foodKey(n), n.charAt(0).toUpperCase() + n.slice(1)])).values()].sort((a, b) => a.localeCompare(b))
+}
+
+/** The budget a new receipt from this store starts in: the one its last confirmed receipt used, if that was only one. */
+export function startingCategory(db: Reader, householdId: string, storeId: string): string | undefined {
+  const last = db
+    .select()
+    .from(receipt)
+    .where(and(eq(receipt.householdId, householdId), eq(receipt.storeId, storeId), eq(receipt.status, 'confirmed'), isNull(receipt.removedAt)))
+    .orderBy(desc(receipt.boughtOn), desc(receipt.confirmedAt))
+    .limit(1)
+    .get()
+  const used = last ? [...new Set(linesOf(db, householdId, last.id).map((l) => l.categoryId ?? last.categoryId))] : []
+  const only = used.length === 1 ? db.select().from(schema.budgetCategory).where(and(eq(schema.budgetCategory.householdId, householdId), eq(schema.budgetCategory.id, used[0]!), isNull(schema.budgetCategory.removedAt))).get() : undefined
+  return only?.id ?? foodCategory(db, householdId)?.id
+}
+
+type Named = Pick<LineRow, 'name' | 'nameFrom' | 'isNameUnsure'>
+
+/** Names the lines of a receipt the app read, except those a person named. On a confirmed one, only those that still ask. */
+export function workOutNames(change: Change, row: ReceiptRow) {
+  const { db, householdId } = change
+  const isOpen = (l: LineRow) => l.nameFrom !== 'person' && (row.status === 'draft' || l.nameFrom === 'none' || l.isNameUnsure)
+  const lines = linesOf(db, householdId, row.id).filter(isOpen)
+  if (lines.length === 0) return
+  const fixed = aliasesFor(db, householdId, row.storeId)
+  const food = foodCategories(db, householdId)
+  const onList = row.tripId ? itemsOnList(db, householdId, row.tripId).map((i) => i.name) : []
+  const known = knownFoods(db, householdId)
+
+  const nameFor = (line: LineRow): Named => {
+    const alias = fixed.get(rawKey(line.rawText))
+    if (alias) return { name: alias, nameFrom: 'fixed', isNameUnsure: false }
+    const guesses = food.has(line.categoryId ?? row.categoryId) ? [matchFood(line.rawText, onList), matchFood(line.rawText, known)] : []
+    const best = guesses.find((g) => g?.isClear) ?? guesses.find((g) => g)
+    return best ? { name: best.name, nameFrom: 'match', isNameUnsure: !best.isClear } : { name: line.rawText, nameFrom: 'none', isNameUnsure: false }
+  }
+  for (const line of lines) {
+    const named = nameFor(line)
+    change.update('receiptLine', line.id, { ...named, foodKey: foodKey(named.name) })
+  }
 }

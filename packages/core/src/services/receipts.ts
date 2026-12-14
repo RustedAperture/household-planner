@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, asc, eq, isNull, ne } from 'drizzle-orm'
-import { foodKey, lineCosts, receiptDifference, type LineCost } from '../domain'
-import type { Reader, Row } from './change'
+import { foodKey, isSubtotalOff, lineCosts, receiptDifference, type LineCost } from '../domain'
+import type { Change, Reader, Row } from './change'
 
 const { receipt, receiptLine, productAlias, store } = schema
 
@@ -24,6 +25,20 @@ export function costedLines(db: Reader, row: ReceiptRow): (LineRow & { cost: Lin
 }
 
 export const differenceOf = (db: Reader, row: ReceiptRow): number => receiptDifference(linesOf(db, row.householdId, row.id), row)
+
+/** The items of a receipt the app read make the total, but not the printed subtotal. A person has to look once. */
+export const isTaxToCheck = (db: Reader, row: ReceiptRow): boolean =>
+  row.isRead && row.status === 'draft' && !row.isTaxAccepted && differenceOf(db, row) === 0 && isSubtotalOff(linesOf(db, row.householdId, row.id), { subtotalCents: row.printedSubtotalCents, discountCents: row.discountCents })
+
+/** "name" has only its printed text, and "check" has a name that a person has not agreed with yet. */
+export type Ask = 'name' | 'check' | null
+
+/** What a line still needs from a person. Only groceries ask on receipts the app read. `food` holds the ids of the grocery budgets. */
+export function askOf(line: LineRow, row: ReceiptRow, food: ReadonlySet<string>): Ask {
+  if (row.isRead && !food.has(line.categoryId ?? row.categoryId)) return null
+  if (row.isRead && line.nameFrom === 'none') return 'name'
+  return line.isNameUnsure ? 'check' : null
+}
 
 /** Other receipts from the same store, day and total that nobody has said are separate. */
 export function duplicatesOf(db: Reader, row: ReceiptRow): ReceiptRow[] {
@@ -56,6 +71,16 @@ export function aliasesFor(db: Reader, householdId: string, storeId: string): Ma
       .all()
       .map((a) => [a.rawText, a.name]),
   )
+}
+
+/** A person said what a store's printed text means, so the next receipt knows it. */
+export function rememberName(change: Change, storeId: string, printed: string, name: string) {
+  const { db, householdId } = change
+  const rawText = rawKey(printed)
+  if (!rawText) return
+  const alias = db.select().from(productAlias).where(and(eq(productAlias.householdId, householdId), eq(productAlias.storeId, storeId), eq(productAlias.rawText, rawText), isNull(productAlias.removedAt))).get()
+  if (alias) change.update('productAlias', alias.id, { name })
+  else change.insert('productAlias', { id: randomUUID(), storeId, rawText, name })
 }
 
 export function storeNamed(db: Reader, householdId: string, name: string) {

@@ -4,10 +4,12 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { readPrinted } from '../../domain'
 import { RuleError, type Change } from '../change'
-import { day, id } from '../inputs'
+import { day, id, name } from '../inputs'
 import { findPrintedStore } from '../reading'
+import { linesOf } from '../receipts'
 import { mutation } from '../runner'
-import { writeReceipt } from './receipts'
+import { refreshReceiptStock } from '../stock'
+import { bump, draft, nameLine, writeReceipt } from './receipts'
 
 /** A photo gets this many tries before a person has to look. */
 const TRIES = 3
@@ -65,6 +67,35 @@ export const readingMutations = {
         discountCents,
         lines: printed.lines.map((l) => ({ ...l, name: l.rawText, isNameUnsure: false })),
       })
+    },
+  }),
+
+  /** "Name these": several names at once. Each is remembered for the store. */
+  nameLines: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id, names: z.array(z.object({ lineId: id, name })).min(1).max(300) }),
+    run(change, { receiptId, names }) {
+      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to say what receipt text means.')
+      const row = draft(change, receiptId)
+      const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
+      for (const given of names) {
+        const line = change.need('receiptLine', given.lineId)
+        if (line.receiptId === receiptId && line.removedAt === null) nameLine(change, line, row, given.name)
+      }
+      bump(change, row)
+      refreshReceiptStock(change, receiptId, touched)
+    },
+  }),
+
+  /** "It's right": the items are as bought, whatever the printed subtotal says. */
+  acceptTax: mutation({
+    area: 'receipts',
+    input: z.object({ receiptId: id }),
+    run(change, { receiptId }) {
+      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to check the tax and items.')
+      const row = draft(change, receiptId)
+      change.update('receipt', receiptId, { isTaxAccepted: true })
+      bump(change, row)
     },
   }),
 

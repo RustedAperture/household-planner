@@ -29,8 +29,8 @@ import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
-import { openReadings } from './reading'
-import { costedLines, differenceOf, duplicatesOf, linesOf, type ReceiptRow } from './receipts'
+import { knownFoods, openReadings } from './reading'
+import { askOf, costedLines, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
@@ -392,9 +392,10 @@ export const queries = {
     run(db, { householdId }) {
       const stores = new Map(db.select().from(store).where(eq(store.householdId, householdId)).all().map((s) => [s.id, s.name]))
       const categories = new Map(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).all().map((c) => [c.id, c.name]))
+      const food = foodCategories(db, householdId)
       const card = (r: ReceiptRow) => {
         const lines = linesOf(db, householdId, r.id)
-        return { id: r.id, store: stores.get(r.storeId)!, boughtOn: r.boughtOn, totalCents: r.totalCents, itemCount: lines.length, categories: [...new Set(lines.map((l) => categories.get(l.categoryId ?? r.categoryId)!))], isPhotoMissing: r.photoId === null, photoProblem: r.photoProblem, tripId: r.tripId }
+        return { id: r.id, store: stores.get(r.storeId)!, boughtOn: r.boughtOn, totalCents: r.totalCents, itemCount: lines.length, differenceCents: differenceOf(db, r), isTaxToCheck: isTaxToCheck(db, r), toNameCount: r.isRead ? lines.filter((l) => askOf(l, r, food) !== null).length : 0, categories: [...new Set(lines.map((l) => categories.get(l.categoryId ?? r.categoryId)!))], isPhotoMissing: r.photoId === null, photoProblem: r.photoProblem, tripId: r.tripId }
       }
       const drafts = receiptsWhere(db, householdId, 'draft').map(card)
       const confirmed = receiptsWhere(db, householdId, 'confirmed').map(card)
@@ -435,6 +436,7 @@ export const queries = {
       const byId = new Map(items.map((i) => [i.id, i]))
       const periods = loadPeriods(db, householdId)
       const lines = costedLines(db, r)
+      const food = foodCategories(db, householdId)
       const usedCategories = new Set([r.categoryId, ...lines.map((l) => l.categoryId)])
       const [byDate, byTrip] = [periods.containing(r.boughtOn), periods.ofTrip(r.boughtOn)]
       return {
@@ -448,6 +450,10 @@ export const queries = {
         taxCents: r.taxCents,
         discountCents: r.discountCents,
         differenceCents: differenceOf(db, r),
+        isRead: r.isRead,
+        isTaxToCheck: isTaxToCheck(db, r),
+        /** Names to pick from, sent only when a line needs one. */
+        foods: lines.some((l) => askOf(l, r, food) === 'name') ? knownFoods(db, householdId) : [],
         categoryId: r.categoryId,
         period: periods.get(r.period),
         /** The two pay periods a draft can be for when it was bought just before the second one starts. Null when there is nothing to ask. */
@@ -462,7 +468,7 @@ export const queries = {
         lines: lines.map((l) => {
           const item = l.tripItemId ? byId.get(l.tripItemId) : undefined
           return {
-            id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
+            id: l.id, rawText: l.rawText, name: l.name, isNameUnsure: l.isNameUnsure, ask: askOf(l, r, food), count: l.count, amount: l.amount, unit: l.unit, weightGrams: l.weightGrams, unitPriceCents: l.unitPriceCents,
             cents: l.cents, isTaxed: l.isTaxed, categoryId: l.categoryId, kind: l.kind, covers: item ? coversOf(item, [l]) : (l.covers ?? Math.max(1, Math.round(l.count))), splitPeriods: l.splitPeriods, budgetNote: l.budgetNote, totalCents: l.cost.totalCents,
             item: item ? { id: item.id, name: item.name, quotedCents: item.quotedCents, storeId: item.storeId, store: item.storeId ? stores.get(item.storeId)! : null, text: formatAmount(item) } : null,
           }
