@@ -37,7 +37,8 @@ export interface Allowance {
   limitCents: number | null
   /** The part of the limit that comes from the month's first half. Below zero when that half went over. */
   carriedCents: number
-  /** What is left of both halves of the month together. */
+  /** Both halves of the month together. Null while a half was spent in without a budget, as there is nothing to compare that with. */
+  monthLimitCents: number | null
   monthLeftCents: number | null
 }
 
@@ -51,10 +52,13 @@ export function allowances(db: Reader, householdId: string, period: PeriodKey): 
   const [inFirst, inSecond] = [spending(db, householdId, first), spending(db, householdId, second)]
   return (categoryId) => {
     const [firstCents, secondCents] = [budgetFor(db, householdId, categoryId, first), budgetFor(db, householdId, categoryId, second)]
-    const carried = firstCents === null ? 0 : firstCents - spentOn(inFirst, categoryId)
-    const monthLeftCents = secondCents === null ? null : secondCents + carried - spentOn(inSecond, categoryId)
-    if (!isSecondHalf) return { limitCents: firstCents, carriedCents: 0, monthLeftCents }
-    return { limitCents: secondCents === null ? null : secondCents + carried, carriedCents: secondCents === null ? 0 : carried, monthLeftCents }
+    const [firstSpent, secondSpent] = [spentOn(inFirst, categoryId), spentOn(inSecond, categoryId)]
+    const isComparable = (firstCents !== null || firstSpent === 0) && (secondCents !== null || secondSpent === 0) && (firstCents !== null || secondCents !== null)
+    const monthLimitCents = isComparable ? (firstCents ?? 0) + (secondCents ?? 0) : null
+    const month = { monthLimitCents, monthLeftCents: monthLimitCents === null ? null : monthLimitCents - firstSpent - secondSpent }
+    if (!isSecondHalf || secondCents === null) return { limitCents: isSecondHalf ? null : firstCents, carriedCents: 0, ...month }
+    const carriedCents = firstCents === null ? 0 : firstCents - firstSpent
+    return { limitCents: secondCents + carriedCents, carriedCents, ...month }
   }
 }
 

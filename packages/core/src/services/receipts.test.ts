@@ -439,11 +439,27 @@ describe('budget totals', () => {
     expect(allowance('2027-01-1')).toEqual([300_00, 0, 600_00])
   })
 
+  it('add both halves together for the month', () => {
+    const home = testHousehold()
+    const giftsId = randomUUID()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.run(home.alex, 'addBudget', { categoryId: giftsId, name: 'Gifts', cents: 80_00, fromPeriod: '2026-12-2' })
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-05', lines: [{ name: 'Rice', cents: 297_00 }] }))
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-20', lines: [{ name: 'Beef', cents: 95_00 }, { name: 'Scarf', cents: 30_00, categoryId: giftsId }] }))
+    const { categories, label, range } = read(home.db, home.alex, 'budgetMonth', { month: '2026-12' }, home.now)
+    expect([label, range]).toEqual(['December', 'December 1 to 31'])
+    expect(categories.map((c) => [c.name, c.limitCents, c.spentCents, c.leftCents, c.halfCents])).toEqual([
+      ['Groceries', 600_00, 392_00, 208_00, [297_00, 95_00]],
+      ['Gifts', 80_00, 30_00, 50_00, [0, 30_00]],
+    ])
+    expect(categories[0]!.stores).toMatchObject([{ cents: 392_00 }])
+  })
+
   it('carry nothing from a first half that had no budget', () => {
     const home = testHousehold()
     home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-2', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
     home.confirm(home.addReceipt({ boughtOn: '2026-12-05', lines: [{ name: 'Rice', cents: 50_00 }] }))
-    expect(budgetOf(home, '2026-12-2')[0]).toMatchObject({ limitCents: 300_00, carriedCents: 0, monthLeftCents: 300_00 })
+    expect(budgetOf(home, '2026-12-2')[0]).toMatchObject({ limitCents: 300_00, carriedCents: 0, monthLeftCents: null })
   })
 
   it('change only after a person agrees to exactly the receipts that would move', () => {

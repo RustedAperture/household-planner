@@ -38,6 +38,7 @@ function screensOf(app: App): Record<string, string> {
     'new-receipt': '/receipt/edit',
     summary: `/summary?trip=${app.read('receipts').summaries[0]!.tripId}`,
     budget: '/budget',
+    'budget-month': `/budget?month=${app.read('budget').current.slice(0, 7)}`,
     settings: '/settings',
     budgets: '/settings/budgets',
     cards: '/settings/cards',

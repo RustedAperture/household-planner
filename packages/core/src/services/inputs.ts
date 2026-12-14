@@ -4,6 +4,7 @@ import { isDay, isPeriodKey } from '../domain'
 export const id = z.uuid()
 export const day = z.string().refine(isDay, 'Use a real date, written YYYY-MM-DD.')
 export const periodKey = z.string().refine(isPeriodKey, 'Use a pay period such as 2026-12-1.')
+export const month = z.string().refine((text) => isPeriodKey(`${text}-1`), 'Use a month such as 2026-12.')
 export const name = z.string().trim().min(1).max(120)
 export const note = z.string().trim().max(4000)
 export const cents = z.int().min(0).max(100_000_00)

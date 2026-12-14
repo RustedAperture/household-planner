@@ -9,6 +9,7 @@ import {
   daysFrom,
   foodKey,
   formatAmount,
+  monthName,
   originalOf,
   recipeForDay,
   shiftPeriod,
@@ -16,13 +17,14 @@ import {
   summarizeTrip,
   tripTotals,
   type DayChange,
+  type Period,
   type PeriodKey,
 } from '../domain'
 import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
 import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
-import { day, id, periodKey } from './inputs'
+import { day, id, month, periodKey } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
@@ -47,24 +49,25 @@ function toReview(db: Reader, householdId: string) {
   return { count: drafts.length, totalCents: drafts.reduce((sum, r) => sum + r.totalCents, 0) }
 }
 
+const sumOf = (shares: ReturnType<typeof spending>) => shares.reduce((sum, s) => sum + s.cents, 0)
+
+const byStore = (shares: ReturnType<typeof spending>) =>
+  [...Map.groupBy(shares, (s) => s.store)].map(([name, list]) => ({
+    name,
+    cents: sumOf(list),
+    receiptIds: [...new Set(list.map((s) => s.receiptId))],
+    splits: list.flatMap((s) => s.split ?? []),
+  }))
+
+const allCategories = (db: Reader, householdId: string) => db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(asc(budgetCategory.position)).all()
+
 function budget(db: Reader, householdId: string, period: PeriodKey) {
   const shares = spending(db, householdId, period)
   const allowanceOf = allowances(db, householdId, period)
-  return db
-    .select()
-    .from(budgetCategory)
-    .where(eq(budgetCategory.householdId, householdId))
-    .orderBy(asc(budgetCategory.position))
-    .all()
+  return allCategories(db, householdId)
     .map((c) => {
       const mine = shares.filter((s) => s.categoryId === c.id)
-      const stores = [...Map.groupBy(mine, (s) => s.store)].map(([name, list]) => ({
-        name,
-        cents: list.reduce((sum, s) => sum + s.cents, 0),
-        receiptIds: [...new Set(list.map((s) => s.receiptId))],
-        splits: list.flatMap((s) => s.split ?? []),
-      }))
-      return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, ...allowanceOf(c.id), spentCents: mine.reduce((sum, s) => sum + s.cents, 0), stores }
+      return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, ...allowanceOf(c.id), spentCents: sumOf(mine), stores: byStore(mine) }
     })
     .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null))
 }
@@ -493,6 +496,34 @@ export const queries = {
         toReview: toReview(db, householdId),
         categories: budget(db, householdId, period),
         starts: [-1, 0, 1, 2].map((n) => periods.get(shiftPeriod(period, n))),
+      }
+    },
+  }),
+
+  /** Both halves of a month together. */
+  budgetMonth: query({
+    input: z.object({ month: month.optional() }),
+    run(db, { householdId }, input, now) {
+      const periods = loadPeriods(db, householdId)
+      const current = periods.containing(dayIn(householdOf(db, householdId).timeZone, now))
+      const [first, second] = [1, 2].map((half) => periods.get(`${input.month ?? current.slice(0, 7)}-${half}`)) as [Period, Period]
+      const [inFirst, inSecond] = [spending(db, householdId, first.key), spending(db, householdId, second.key)]
+      const allowanceOf = allowances(db, householdId, first.key)
+      return {
+        label: monthName(`${first.key.slice(0, 7)}-01`),
+        range: dayRange(first.startsOn, second.endsOn),
+        currentPeriod: current,
+        halves: [first.key, second.key],
+        previous: shiftPeriod(first.key, -1).slice(0, 7),
+        next: shiftPeriod(second.key, 1).slice(0, 7),
+        toReview: toReview(db, householdId),
+        categories: allCategories(db, householdId)
+          .map((c) => {
+            const halves = [inFirst, inSecond].map((shares) => shares.filter((s) => s.categoryId === c.id))
+            const { monthLimitCents, monthLeftCents } = allowanceOf(c.id)
+            return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, limitCents: monthLimitCents, leftCents: monthLeftCents, spentCents: sumOf(halves.flat()), halfCents: halves.map(sumOf), stores: byStore(halves.flat()) }
+          })
+          .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null)),
       }
     },
   }),

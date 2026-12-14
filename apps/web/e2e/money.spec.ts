@@ -101,6 +101,11 @@ test('the budget page shows what is left of the month, with what the first half 
   await expect(page.getByText('$0.00 of $303.00')).toBeVisible()
   await expect(page.getByText('$3.00 from the first half')).toBeVisible()
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/budget-second.png` })
+  await button(page, 'Month').click()
+  await expect(page.getByText('$297.00 of $600.00')).toBeVisible()
+  await expect(page.getByText('$303.00 left this month')).toBeVisible()
+  await page.getByRole('link', { name: 'First half $297.00' }).click()
+  await expect(page.getByText('$297.00 of $300.00')).toBeVisible()
 })
 
 test('a name is remembered for the store once a person says yes', async ({ app, browser }) => {
