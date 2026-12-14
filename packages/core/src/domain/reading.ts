@@ -26,8 +26,8 @@ export interface PrintedReceipt {
   lines: PrintedLine[]
 }
 
-/** A price at the end of a row, with the letters some stores print after it. */
-const PRICE = /(-)?\s?\$?\s?(-)?(\d{1,3},\d{3}|\d{1,5})\s?[.,]\s?(\d{2})\s?(-)?\s?([A-Z]{1,2})?$/
+/** A price at the end of a row, with the letters or the star some stores print after it. */
+const PRICE = /(-)?\s?\$?\s?(-)?(\d{1,3},\d{3}|\d{1,5})\s?[.,]\s?(\d{2})\s?(-)?\s?([A-Z]{1,2}|\*)?$/
 const PRODUCT_NUMBER = /^\W*(?:\((\d+)\)\s?)?\d[\d-]{3,}\s+/
 /** The letters before a price. H is taxed. The others say which points or returns apply. */
 const CODE = /\s+\d?(H?MRJ|H?RQ)$/
@@ -50,7 +50,7 @@ const BY_WEIGHT = /(\d+[.,]\d+)\s?kg\s?(?:net)?\s?@\s?\$?\s?(\d+)[.,](\d{2})\s?\
 /** What one tax or two together come to in a Canadian province, in percent. */
 const TAX_RATES = [5, 11, 12, 13, 14, 14.975, 15]
 
-const isLabel = { subtotal: (tight: string) => /^\W*(SUB-?TOTAL|TOTAL\W*(EXCL|BEF[O0]RE))/.test(tight), total: (tight: string) => /^\W*TOTAL(AMOUNT|CAD|\W|\d|$)/.test(tight) && !/DISCOUNT|NUMBER|SAVING|ITEM|TENDER/.test(tight) }
+const isLabel = { subtotal: (tight: string) => /^\W*(SUB-?TOTAL|TOTAL\W*(EXCL|BEF[O0]RE|FOR[\dO]+ITEM))/.test(tight), total: (tight: string) => /^\W*((GRAND)?TOTAL(DUE|AMOUNT|CAD|\W|\d|$)|(BALANCE|AMOUNT)DUE)/.test(tight) && !/DISCOUNT|NUMBER|SAVING|ITEM|TENDER/.test(tight) }
 
 interface Item extends PrintedLine {
   isMarked: boolean
@@ -212,7 +212,7 @@ const centsOf = (dollars: string, cents: string): Cents => Number(dollars) * 100
 function itemOf(name: string, cents: Cents, after: string): Item {
   const code = CODE.exec(name)?.[1] ?? ''
   const rawText = name.replace(CODE, '').replace(PRODUCT_NUMBER, '').replace(/\s*\$$/, '').trim()
-  return { rawText, count: 1, amount: null, unit: '', weightGrams: null, unitPriceCents: null, cents, isTaxed: false, isMarked: /^[HGT]/.test(after) || code.startsWith('H') }
+  return { rawText, count: 1, amount: null, unit: '', weightGrams: null, unitPriceCents: null, cents, isTaxed: false, isMarked: /^[HGT*]/.test(after) || code.startsWith('H') }
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
