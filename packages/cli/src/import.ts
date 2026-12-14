@@ -64,9 +64,9 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
   const addPhoto = async (page: NotionPage, property: string, kind: 'receipt' | 'dinner'): Promise<string | null> => {
     const [linked, ...others] = filesOf(page, property)
     if (!linked) return null
-    // Some unzip programs garble a “—” in a folder's name, so the link no longer leads there.
-    const sameName = existsSync(linked) ? [linked] : notion.files.filter((f) => path.basename(f) === path.basename(linked))
-    const file = sameName.length === 1 ? sameName[0] : undefined
+    // When unzip garbled the folder's name, the link no longer leads there.
+    const sameName = [...notion.files].filter(([name]) => path.basename(name) === path.basename(linked))
+    const file = notion.files.get(linked) ?? (sameName.length === 1 ? sameName[0]![1] : undefined)
     if (others.length > 0) tell('Only the first photo was kept', page.title)
     try {
       if (!file) throw new RuleError('missing', 'The file is not in the export.')

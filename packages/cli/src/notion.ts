@@ -26,15 +26,16 @@ export interface NotionExport {
   pages: Record<DatabaseName, NotionPage[]>
   /** Rows in each CSV file, to notice pages the export left out. */
   rows: Partial<Record<DatabaseName, number>>
-  files: string[]
+  /** Every file by its path as text, with the path to open it by. */
+  files: Map<string, Buffer>
 }
 
 const toUuid = (hex: string) => hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
 const plain = (text: string) => text.replace(/\\([\\`*_{}[\]()#+\-.!$<>&~|])/g, '$1').trim()
 const withoutId = (name: string) => name.replace(/ [0-9a-f]{32}(_all)?$/, '')
 
-function readPage(file: string, properties: readonly string[]): NotionPage {
-  const [first = '', ...rest] = readFileSync(file, 'utf8').replace(/^﻿/, '').split(/\r?\n/)
+function readPage(file: string, text: string, properties: readonly string[]): NotionPage {
+  const [first = '', ...rest] = text.replace(/^﻿/, '').split(/\r?\n/)
   const values: Record<string, string> = {}
   let current = ''
   let at = rest.findIndex((line) => line.trim() !== '')
@@ -55,21 +56,29 @@ export function countCsvRows(text: string): number {
   return Math.max(0, withoutQuoted.split(/\r?\n/).filter((line) => line.trim() !== '').length - 1)
 }
 
+/** Paths stay as bytes, because unzip can garble a “—” or an “é” into a name that is not valid text. */
+function filesIn(folder: Buffer): Buffer[] {
+  return readdirSync(folder, 'buffer').flatMap((name) => {
+    const found = Buffer.concat([folder, Buffer.from(path.sep), name])
+    return statSync(found).isDirectory() ? filesIn(found) : [found]
+  })
+}
+
 /** Reads an unzipped "Markdown & CSV" export, with or without the pages around the databases. */
 export function readExport(folder: string): NotionExport {
   const pages = Object.fromEntries(DATABASE_NAMES.map((name) => [name, [] as NotionPage[]])) as NotionExport['pages']
   const rows: NotionExport['rows'] = {}
-  const files = (readdirSync(folder, { recursive: true }) as string[]).sort().map((name) => path.join(folder, name)).filter((file) => statSync(file).isFile())
-  for (const file of files) {
+  const files = new Map(filesIn(Buffer.from(path.resolve(folder))).map((file) => [file.toString(), file] as const).sort(([a], [b]) => (a < b ? -1 : 1)))
+  for (const [file, bytes] of files) {
     const { name, ext } = path.parse(file)
     const parent = withoutId(path.basename(path.dirname(file)))
     if (ext === '.md' && Object.hasOwn(DATABASES, parent) && /[0-9a-f]{32}$/.test(name)) {
-      pages[parent as DatabaseName].push(readPage(file, DATABASES[parent as DatabaseName]))
+      pages[parent as DatabaseName].push(readPage(file, readFileSync(bytes, 'utf8'), DATABASES[parent as DatabaseName]))
     }
     const table = withoutId(name)
     if (ext === '.csv' && Object.hasOwn(DATABASES, table)) {
       // "_all.csv" has every row. The other file can be a filtered view.
-      rows[table as DatabaseName] = Math.max(rows[table as DatabaseName] ?? 0, countCsvRows(readFileSync(file, 'utf8')))
+      rows[table as DatabaseName] = Math.max(rows[table as DatabaseName] ?? 0, countCsvRows(readFileSync(bytes, 'utf8')))
     }
   }
   return { pages, rows, files }

@@ -129,9 +129,10 @@ async function writeExport() {
   addPage('Groceries', 'Chicken wings', { Store: 'Green Grocer', 'Shopping date': 'December 19, 2026', Quantity: '1 bag, 1 kg', 'Listed price CAD': '12.5', 'Price source': 'Flyer', Purchased: 'No', Skip: 'No', Recipes: linkTo('Recipes', 'Air fryer wings') })
 
   addPage('Receipts', 'Corner Market — Nov 30, 2026', { Store: 'Corner Market', 'Purchase date': 'November 30, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '17.95', Notes: 'Subtotal $17.30, HST $0.65, total $17.95.', Attachment: 'Corner%20Market%20%E2%80%94%20Nov%2030,%202026/IMG_1.heic', Groceries: ['Cheddar', 'Navel oranges', 'Bagels'].map((i) => linkTo('Groceries', i)).join(', ') })
-  // What some unzip programs make of the long dash in "Corner Market — Nov 30, 2026".
-  mkdirSync(path.join(folder, 'Planner/Databases/Receipts/Corner Market ÔÇö Nov 30, 2026'))
-  copyFileSync(sidewaysPhoto, path.join(folder, 'Planner/Databases/Receipts/Corner Market ÔÇö Nov 30, 2026/IMG_1.heic'))
+  // What unzip makes of the long dash in "Corner Market — Nov 30, 2026". These bytes are not text in any language.
+  const garbled = Buffer.concat([Buffer.from(`${folder}/Planner/Databases/Receipts/Corner Market `), Buffer.from([0xd4, 0xc7, 0xf6]), Buffer.from(' Nov 30, 2026')])
+  mkdirSync(garbled)
+  copyFileSync(sidewaysPhoto, Buffer.concat([garbled, Buffer.from('/IMG_1.heic')]))
   addPage('Receipts', 'Pet Corner — Nov 28, 2026', { Store: 'Pet Corner', 'Purchase date': 'November 28, 2026', 'Shopping date': 'November 28, 2026', 'Total CAD': '22.6', Notes: '$20.00 subtotal, $2.60 HST. Excluded from the grocery budget.', Groceries: linkTo('Groceries', 'Cat litter') })
   addPage('Receipts', 'Gift shop — Dec 12, 2026', { Store: 'Other', 'Purchase date': 'December 12, 2026', 'Total CAD': '25', Notes: 'A present.' })
 
