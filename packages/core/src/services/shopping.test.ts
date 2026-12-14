@@ -654,8 +654,8 @@ it('takes a name in any alphabet', () => {
   for (const name of ['豆腐', '김치', 'กุ้ง', 'กั้ง', 'चीनी', 'चना', 'Jalapeño']) home.addItem(tripId, name)
   const duplicates = () => checksFor(home.shopping(tripId)).flatMap((c) => (c.kind === 'duplicate' ? c.title : []))
   expect(duplicates()).toEqual([])
-  home.addItem(tripId, 'Jalapenos')
-  expect(duplicates()).toEqual(['Jalapenos added twice'])
+  for (const name of ['Jalapenos', '豆腐 ❤️']) home.addItem(tripId, name)
+  expect(duplicates()).toEqual(['Jalapenos added twice', '豆腐 ❤️ added twice'])
 })
 
 describe('departments the household chose', () => {
@@ -690,8 +690,10 @@ describe('departments the household chose', () => {
     home.run(home.alex, 'updateItem', { itemId: older, department: 'Salad bar' })
     home.setNow(NOON + 2 * DAY)
     const next = home.addTrip('2026-12-15')
-    home.addItem(next, 'Spinach')
-    expect(home.shopping(next).items[0]!.department).toBe('Salad bar')
+    home.run(home.alex, 'swapItem', { itemId: home.addItem(next, 'Lettuce'), name: 'Spinach' })
+    home.setNow(NOON + 3 * DAY)
+    const itemId = home.addItem(next, 'Spinach')
+    expect(home.shopping(next).items.find((i) => i.id === itemId)!.department).toBe('Salad bar')
   })
 
   it('finds the last choice for a food that was typed twice and merged', () => {

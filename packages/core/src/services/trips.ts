@@ -27,7 +27,7 @@ import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
-const { trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
+const { changeLog, trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
 
 export function needsOf(db: Reader, householdId: string, itemIds: readonly string[]) {
   if (itemIds.length === 0) return []
@@ -210,7 +210,7 @@ function offersIn({ needed, add, change, remove }: Comparison, reasonFor: (gone:
 /** A person chose this, so making the list again keeps it. */
 function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, fields: ('amount' | 'unit' | 'isOptional')[]): boolean {
   if (!item.isFromPlan) return true
-  const { changeLog, mutationLog } = schema
+  const { mutationLog } = schema
   return (
     db
       .select({ seq: changeLog.seq })
@@ -221,19 +221,31 @@ function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, field
   )
 }
 
-/** The last row made for a food, on any list. Its department is the household's last choice, which moveSameFood keeps true. */
-export const newestOf = (db: Reader, householdId: string, food: string) =>
-  db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).limit(1).get()
+const everListed = (db: Reader, householdId: string, food: string) =>
+  db.select().from(tripItem).where(and(eq(tripItem.householdId, householdId), eq(tripItem.foodKey, food))).orderBy(desc(tripItem.createdAt)).all()
+
+/** Where someone last moved this food, on any list. Without that, where it was last time, or a guess. */
+export function knownDepartment(db: Reader, householdId: string, food: string, name: string): string {
+  const rows = everListed(db, householdId, food)
+  const moved = db
+    .select({ to: changeLog.after })
+    .from(changeLog)
+    .where(and(eq(changeLog.householdId, householdId), eq(changeLog.entity, 'tripItem'), inArray(changeLog.entityId, rows.map((r) => r.id)), eq(changeLog.field, 'department')))
+    .orderBy(desc(changeLog.seq))
+    .limit(1)
+    .get()
+  return (moved?.to as string | undefined) ?? rows[0]?.department ?? guessDepartment(name)
+}
 
 /** Store, department and price from the last time the household bought this. Nothing is made up. */
 export function knownDetails(db: Reader, householdId: string, food: string, name: string, quantity: { amount: number | null; unit: string }) {
   const [last] = pricesFor(db, householdId, food, 1)
-  const before = newestOf(db, householdId, food)
+  const [before] = everListed(db, householdId, food)
   const stores = db.select().from(store).where(and(eq(store.householdId, householdId), isNull(store.removedAt), eq(store.isPreferred, true))).orderBy(store.position).all()
   const isKnownStore = (id: string | null | undefined) => id != null && stores.some((s) => s.id === id)
   const storeId = [last?.storeId, before?.storeId].find(isKnownStore) ?? stores[0]?.id ?? null
   return {
-    department: before?.department ?? guessDepartment(name),
+    department: knownDepartment(db, householdId, food, name),
     storeId,
     quotedCents: last && last.weightGrams === null ? Math.round(last.cents * (countOf(quantity) ?? 1)) : (last?.cents ?? null),
     priceSource: last ? priceSource(last) : '',

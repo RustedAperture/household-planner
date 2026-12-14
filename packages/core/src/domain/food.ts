@@ -26,15 +26,15 @@ function singular(word: string): string {
 }
 
 export function foodWords(name: string): string[] {
-  return name
+  return (name
     .normalize('NFD')
     // "Jalapeño" is "jalapeno", but in Thai or Hindi the marks are vowels and tones.
     .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
     .normalize('NFC')
     .toLowerCase()
     .replace(/['’]/g, '')
-    .split(/[^\p{L}\p{M}\p{N}%]+/u)
-    .filter(Boolean)
+    // Starts with a letter, or the invisible mark after an emoji would count as a word.
+    .match(/[\p{L}\p{N}%][\p{L}\p{M}\p{N}%]*/gu) ?? [])
     .map(singular)
 }
 

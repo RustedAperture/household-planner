@@ -242,16 +242,15 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
   const isBusy = editRecipe.isBusy || update.isBusy
 
   const save = async (scope: 'all' | 'day', isOverwriting = false) => {
-    if (scope === 'all') {
-      // Only what this person changed, or it would put back what the other one changed since.
-      const opened: Record<string, unknown> = { ...dinner, makes: data.batch?.makes ?? 1 }
-      const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
-      if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
-    }
+    // Only what this person changed, or it would put back what the other one changed since.
+    const opened: Record<string, unknown> = { ...dinner, makes: data.batch?.makes ?? 1 }
+    const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
+    if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Save the rest for all dates.')
+    if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
     const recipe = toRecipe(rows, steps)
-    // One day's version becomes every day's without any typing.
-    const isForAllNow = scope === 'all' && planned?.isChangedForDay
-    if (!isEasy && (isForAllNow || JSON.stringify(recipe) !== openedRecipe)) {
+    // What one day's version shows is saved for every date, also when nobody typed anything.
+    const isDayForAll = scope === 'all' && planned?.isChangedForDay && !planned.isCooked
+    if (!isEasy && (isDayForAll || JSON.stringify(recipe) !== openedRecipe)) {
       const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, recipe, seenRev: data.rev, isOverwriting }, {
         onRefused(refusal) {
           if (refusal.code !== 'changed-since' || isOverwriting) return false

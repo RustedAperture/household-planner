@@ -23,7 +23,7 @@ export function AddItem({ store, isForNextList, className }: { store: ShoppingSt
         if (store.getState().connection === 'online') await Promise.race([store.sync(), new Promise((done) => setTimeout(done, 2_000))])
         const { view } = store.getState()
         const item = view?.items.find((i) => i.id === itemId)
-        if (item) toast(`${typed} added to ${shownDepartment(item.department, view!.departments)}`)
+        toast(item ? `${typed} added to ${shownDepartment(item.department, view!.departments)}` : `${typed} added`)
       }}
     >
       <input aria-label="Add an item" placeholder="Add an item" value={name} onChange={(e) => setName(e.target.value)} enterKeyHint="done" autoComplete="off" maxLength={120} className="h-12 min-w-0 flex-1 rounded-[10px] border border-input bg-card px-3.5 text-base" />

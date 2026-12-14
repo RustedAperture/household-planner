@@ -32,6 +32,15 @@ describe('editing a dinner', () => {
     expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 250])
   })
 
+  it('can make one day’s version the one for every day', () => {
+    const { home, first, second } = plannedTwice()
+    edit(home, first, 'day', 300)
+    edit(home, first, 'all', 300)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([300, 300])
+    edit(home, second, 'all', 250)
+    expect([riceOn(home, first), riceOn(home, second)]).toEqual([250, 250])
+  })
+
   it('keeps the first recipe as the original', () => {
     const { home, first } = plannedTwice()
     edit(home, first, 'all', 250)

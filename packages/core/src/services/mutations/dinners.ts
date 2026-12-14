@@ -303,7 +303,7 @@ export const dinnerMutations = {
       dinnerId: id,
       /** The day it was opened from, if any. */
       plannedId: id.nullish(),
-      /** "day" changes only that day. "all" changes the dinner, except details that were changed for one day. */
+      /** "day" changes only that day. "all" changes the dinner, and what was changed for this one day goes with it. Other days keep their own changes. */
       scope: z.enum(['all', 'day']),
       /** The number of servings the typed amounts are for. */
       servings,
@@ -329,7 +329,7 @@ export const dinnerMutations = {
       const dayChange = (planned?.dayChange ?? null) as DayChange | null
       const current = planned ? recipeForDay(dinner.recipe, dayChange) : dinner.recipe
       // A cooked day shows the version that was cooked. Only what the person changed on it goes into the recipe.
-      const opened = planned?.cooked ?? { recipe: current, servings: dinner.servings }
+      const opened = planned?.cooked ?? { recipe: input.scope === 'all' ? dinner.recipe : current, servings: dinner.servings }
       const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
 
       if (input.scope === 'day') {
@@ -342,7 +342,7 @@ export const dinnerMutations = {
           ...(!dinner.original && { original: { recipe: dinner.recipe, servings: dinner.servings } }),
         })
         if (planned && dayChange) {
-          const next = dropEdited(dayChange, changeForDay(shown, edited))
+          const next = planned.cooked ? dropEdited(dayChange, changeForDay(shown, edited)) : {}
           change.update('plannedDinner', planned.id, { dayChange: isDayChangeEmpty(next) ? null : next })
         }
       }
