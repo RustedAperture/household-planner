@@ -1,0 +1,216 @@
+import { daysBetween, isDay, type Day } from './dates'
+import { splitEqually, type Cents } from './money'
+import type { LineMoney } from './receipts'
+
+export interface PrintedLine {
+  /** What the receipt says, without its product number and the letters that say how it is taxed. */
+  rawText: string
+  count: number
+  amount: number | null
+  unit: string
+  weightGrams: number | null
+  unitPriceCents: Cents | null
+  cents: Cents
+  isTaxed: boolean
+}
+
+export interface PrintedReceipt {
+  /** The rows above the first item. Only used to find the store, never saved. */
+  headings: string[]
+  boughtOn: Day | null
+  subtotalCents: Cents | null
+  taxCents: Cents
+  discountCents: Cents
+  totalCents: Cents | null
+  lines: PrintedLine[]
+}
+
+/** A price at the end of a row, with the letters some stores print after it. */
+const PRICE = /(-)?\s?\$?\s?(-)?(\d{1,3},\d{3}|\d{1,5})\s?[.,]\s?(\d{2})\s?(-)?\s?([A-Z]{1,2})?$/
+const PRODUCT_NUMBER = /^\W*(?:\((\d+)\)\s?)?\d[\d-]{3,}\s+/
+/** The letters before a price. H is taxed. The others say which points or returns apply. */
+const CODE = /\s+\d?(H?MRJ|H?RQ)$/
+const DEPARTMENT = /^\d{2}\s?-\s?[A-Z]/
+const NOT_AN_ITEM = /^\W*(saving|saved|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|a?mount|stamp earn|items?\(s\)|items? sold/i
+const PAYMENT = /\b(mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(er(ed)?)?|card|auth)\b/i
+const DISCOUNT = /multiple ?buy|set ?price|\bbogo\b|discount|coupon|rebate/i
+const TAX = /^[HGPT]?(HST|GST|PST|QST|TAX|SALESTAX|GSTHST|HSTGST)(ON|BC)?$/
+const TAX_TOTAL = /^(TAXTOTAL|TOTALTAX(ES)?)$/
+const DETAIL = /@|\bkg\b|^\W*\$\s?\d|^qty/i
+const BY_COUNT = /(\d+)\s?(?:ea)?\s?@\s?\$?\s?(\d+)[.,](\d{2})/i
+const BY_WEIGHT = /(\d+[.,]\d+)\s?kg\s?(?:net)?\s?@\s?\$?\s?(\d+)[.,](\d{2})\s?\/\s?kg/i
+/** What one tax or two together come to in a Canadian province, in percent. */
+const TAX_RATES = [5, 11, 12, 13, 14, 14.975, 15]
+
+const isLabel = { subtotal: (tight: string) => /^\W*SUB-?TOTAL/.test(tight), total: (tight: string) => /^\W*TOTAL(AMOUNT|CAD|\W|\d|$)/.test(tight) && !/DISCOUNT|NUMBER|SAVING|ITEM|TENDER/.test(tight) }
+
+interface Item extends PrintedLine {
+  isMarked: boolean
+}
+
+/**
+ * Turns the reader's text into a receipt. Some stores print prices with the discount already off, so
+ * the text is read both ways and the one that adds up is right. Null when nothing has a price.
+ */
+export function readPrinted(text: string, seenOn: Day): PrintedReceipt | null {
+  const rows = text.split('\n').map((r) => r.trim().replace(/(?<=[\d.])[oO](?=[\d.]|$)/g, '0')).filter(Boolean)
+  const readings = [true, false].map((isOffTaken) => readRows(rows, isOffTaken))
+  const best = readings.find(isAddingUp) ?? readings[0]!
+  if (best.lines.length === 0 && best.totalCents === null) return null
+  return { ...best, boughtOn: readDate(text, seenOn) }
+}
+
+const sumOf = (lines: readonly { cents: Cents }[]) => lines.reduce((sum, l) => sum + l.cents, 0)
+
+const isAddingUp = (r: Omit<PrintedReceipt, 'boughtOn'>) => r.lines.length > 0 && sumOf(r.lines) - r.discountCents + r.taxCents === r.totalCents
+
+/** The items fit the total, but not the printed subtotal. A tax row read as an item looks like this. */
+export function isSubtotalOff(lines: readonly LineMoney[], { subtotalCents, discountCents }: { subtotalCents: Cents | null; discountCents: Cents }): boolean {
+  const sum = sumOf(lines)
+  return subtotalCents !== null && sum !== subtotalCents && sum - discountCents !== subtotalCents
+}
+
+function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedReceipt, 'boughtOn'> {
+  const items: Item[] = []
+  /** Rows with no price yet. The price can be one or more rows below. */
+  let waiting: { name: string; at: number }[] = []
+  let headings: string[] | null = null
+  let subtotalCents: Cents | null = null
+  let totalCents: Cents | null = null
+  let discountCents = 0
+  let taxes = 0
+  let taxTotal: Cents | null = null
+  let isPastItems = false
+  let awaited: 'subtotal' | 'total' | null = null
+
+  const add = (named: typeof waiting, cents: Cents, after: string): Item[] => {
+    headings ??= rows.slice(0, named[0]!.at)
+    waiting = []
+    const added = splitEqually(cents, named.length).map((share, i) => itemOf(named[i]!.name, share, after))
+    items.push(...added)
+    return added
+  }
+
+  for (const [at, row] of rows.entries()) {
+    const price = PRICE.exec(row)
+    const isNegative = price !== null && Boolean(price[1] || price[2] || price[5])
+    const cents = price && (Number(price[3]!.replace(',', '')) * 100 + Number(price[4])) * (isNegative ? -1 : 1)
+    const label = (price ? row.slice(0, price.index) : row).trim()
+    // "T O T A L" and "T0TAL" are still the total.
+    const tight = row.replace(/\s/g, '').toUpperCase().replace(/[0Q]/g, 'O')
+    const letters = label.toUpperCase().replace(/[^A-Z]/g, '')
+
+    if (awaited && cents !== null && letters.length < 2) {
+      if (awaited === 'subtotal') subtotalCents ??= cents
+      else totalCents = cents
+    }
+    if (totalCents !== null) break
+    awaited = null
+
+    if (TAX_TOTAL.test(letters)) {
+      if (cents !== null) taxTotal = cents
+      continue
+    }
+    if (cents !== null && TAX.test(letters)) {
+      taxes += cents
+      continue
+    }
+    if (isLabel.subtotal(tight)) {
+      isPastItems = true
+      if (cents === null) awaited = 'subtotal'
+      else subtotalCents ??= cents
+      continue
+    }
+    if (isLabel.total(tight)) {
+      isPastItems = true
+      if (cents === null) awaited = 'total'
+      else {
+        totalCents = cents
+        break
+      }
+      continue
+    }
+    if (isPastItems) {
+      if (cents !== null && DISCOUNT.test(label)) discountCents += Math.abs(cents)
+      continue
+    }
+
+    if (DEPARTMENT.test(row)) {
+      waiting = []
+      continue
+    }
+    if (NOT_AN_ITEM.test(row) || (cents !== null && PAYMENT.test(label)) || (cents === 0 && /deposit/i.test(label))) continue
+
+    const last = items.at(-1)
+    if (cents !== null && last && (isNegative || DISCOUNT.test(tight) || DISCOUNT.test(label))) {
+      if (isOffTaken) last.cents -= Math.abs(cents)
+      continue
+    }
+    if (DETAIL.test(label)) {
+      const each = BY_COUNT.exec(row)
+      const weight = BY_WEIGHT.exec(row)
+      const isPricing = cents !== null && waiting.length > 0
+      const count = weight || !each ? 1 : Number(each[1])
+      // "2 @ $2.50" under two products is one of each. Under one product it is two of it.
+      const together = waiting.slice(-count)
+      const isShared = count > 1 && together.length === count && together.every((w) => PRODUCT_NUMBER.test(w.name))
+      const priced = isPricing ? add(isShared ? together : waiting.slice(-1), cents, '') : waiting.length === 0 ? items.slice(-1).filter((i) => cents === null || cents === i.cents) : []
+      for (const item of priced) {
+        if (weight) Object.assign(item, { weightGrams: Math.round(Number(weight[1]!.replace(',', '.')) * 1000), unitPriceCents: centsOf(weight[2]!, weight[3]!) })
+        else if (each) Object.assign(item, { count: isShared ? 1 : count, unitPriceCents: centsOf(each[2]!, each[3]!) })
+      }
+      continue
+    }
+    if (letters.length < 2) {
+      if (cents !== null && waiting.length > 0) add(waiting.slice(-1), cents, price![6] ?? '')
+      continue
+    }
+    if (cents === null) {
+      // A product number on its own row is not a name.
+      if (/[A-Z]{3}/i.test(row)) waiting.push({ name: row, at })
+    } else add([{ name: label, at }], cents, price![6] ?? '')
+  }
+
+  const marked = sumOf(items.filter((i) => i.isMarked))
+  const taxCents = taxTotal ?? taxes
+  const isExplained = taxCents > 0 && TAX_RATES.some((rate) => Math.abs(Math.round((marked * rate) / 100) - taxCents) <= 2)
+  return {
+    headings: headings ?? [...rows],
+    subtotalCents,
+    taxCents,
+    discountCents,
+    // The app holds no receipts that give money back.
+    totalCents: totalCents !== null && totalCents >= 0 ? totalCents : null,
+    lines: items.map(({ isMarked, ...line }) => ({ ...line, isTaxed: isExplained && isMarked })),
+  }
+}
+
+const centsOf = (dollars: string, cents: string): Cents => Number(dollars) * 100 + Number(cents)
+
+function itemOf(name: string, cents: Cents, after: string): Item {
+  const code = CODE.exec(name)?.[1] ?? ''
+  const rawText = name.replace(CODE, '').replace(PRODUCT_NUMBER, '').replace(/\s*\$$/, '').trim()
+  return { rawText, count: 1, amount: null, unit: '', weightGrams: null, unitPriceCents: null, cents, isTaxed: false, isMarked: /^[HGT]/.test(after) || code.startsWith('H') }
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const NUMBERS = /(?<!\d-?)(\d{4}|\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{1,2})(?!-?\d)/g
+const MONTH_FIRST = new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?\\s?(\\d{1,2}),?\\s?(\\d{4}|\\d{2})\\b`, 'gi')
+const DAY_FIRST = new RegExp(`\\b(\\d{1,2})[ -]?(${MONTHS.join('|')})[a-z]*\\.?[ ,-]{0,2}(\\d{4}|\\d{2})\\b`, 'gi')
+/** Anything older is a number that only looks like a date, or the year the store opened. */
+const OLDEST_DAYS = 400
+
+/** Every real date the numbers can mean is tried. The right one is the closest to when the photo was taken, and never after it. */
+export function readDate(text: string, seenOn: Day): Day | null {
+  const day = (year: string, month: string | number, date: string) => {
+    const full = `${year.length === 2 ? `20${year}` : year}-${String(month).padStart(2, '0')}-${date.padStart(2, '0')}`
+    return isDay(full) ? [full] : []
+  }
+  const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1
+  const found = [
+    ...[...text.matchAll(NUMBERS)].flatMap(([, a, , b, c]) => [...day(a!, b!, c!), ...day(c!, a!, b!), ...day(c!, b!, a!)]),
+    ...[...text.matchAll(MONTH_FIRST)].flatMap(([, m, d, y]) => day(y!, monthOf(m!), d!)),
+    ...[...text.matchAll(DAY_FIRST)].flatMap(([, d, m, y]) => day(y!, monthOf(m!), d!)),
+  ]
+  return found.filter((d) => d <= seenOn && daysBetween(d, seenOn) <= OLDEST_DAYS).sort().at(-1) ?? null
+}

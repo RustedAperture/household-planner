@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { isSubtotalOff, readDate, readPrinted, type PrintedLine, type PrintedReceipt } from './index'
+
+const rows = (text: string) => text.split(' / ').join('\n')
+type Expected = Partial<Omit<PrintedReceipt, 'lines'>> & { lines: (Partial<PrintedLine> & { cents: number })[] }
+
+describe('readPrinted', () => {
+  it.each<[string, string, Expected]>([
+    ['a price on the next row', 'MAPLE FOODS / 21-GROCERY / 06000000001 TOM SOUP MRJ 1.49 / 06000000002 RND CRACKERS MRJ / $1.50 Int 2, $2.25 ea / 1 @ $1.50 ea 1.50 / SUBTOTAL 2.99 / TOTAL 2.99', { subtotalCents: 299, totalCents: 299, lines: [{ rawText: 'TOM SOUP', cents: 149 }, { rawText: 'RND CRACKERS', cents: 150, count: 1 }] }],
+    ['something sold by weight', '4012 PEARS MRJ / 0.500 kg @ $3.00/kg 1.50 / TOTAL 1.50', { lines: [{ rawText: 'PEARS', cents: 150, weightGrams: 500, unitPriceCents: 300, count: 1 }] }],
+    ['a weight printed under the price', 'WALNUT PIECES $6.00 HD / 0.250 kg @ $24.00 /kg / TOTAL 6.00', { lines: [{ rawText: 'WALNUT PIECES', cents: 600, weightGrams: 250, unitPriceCents: 2400 }] }],
+    ['a weight with its tare', '4636 PLUMS MRJ / 1.010 kg Gross / -0.010 kg Tare 5.00 / 1.000 kg Net @ $5.00/kg 5.00 / TOTAL 5.00', { lines: [{ rawText: 'PLUMS', cents: 500, weightGrams: 1000, unitPriceCents: 500 }] }],
+    ['several of one item', '(3)06000000003 OAT SHAKE 2RQ / 3 @ $1.20 3.60 / TOTAL 3.60', { lines: [{ rawText: 'OAT SHAKE', cents: 360, count: 3, unitPriceCents: 120 }] }],
+    ['one price for two items', '(1)06000000004 BEAN BITES MRJ / (1)06000000005 PEPPER BITES MRJ / 2 @ $1.75 ea 3.50 / TOTAL 3.50', { lines: [{ rawText: 'BEAN BITES', cents: 175, count: 1 }, { rawText: 'PEPPER BITES', cents: 175, count: 1 }] }],
+    ['a discount with a minus', 'GREEN TEA 6.00 / MULTIPLE BUY -1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
+    ['a discount without a minus', 'GREEN TEA 6.00 / COUPON 1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
+    ['a price with the discount already off', 'GREEN TEA 5.00 / MULTIPLE BUY -1.00 / TOTAL 5.00', { lines: [{ rawText: 'GREEN TEA', cents: 500 }] }],
+    ['a discount on the whole receipt', 'LAMP 50.00 / SUBTOTAL 50.00 / DISCOUNT -5.00 / TOTAL 45.00', { subtotalCents: 5000, discountCents: 500, totalCents: 4500, lines: [{ rawText: 'LAMP', cents: 5000 }] }],
+    ['rows that are not items', 'GROCERY / JAM 4.00 / Saving 0.40 / POINTS 60 Points / Return Amount $3.20 / 24000 STAMP EARN Q 0.00 / (5)24001 STAMP EARN Q / 5 @ $0.00 0.00 / BOTTLE DEPOSIT 0.00 / Rounding $: 0.00 / TOTAL 4.00', { lines: [{ rawText: 'JAM', cents: 400, count: 1 }] }],
+    ['several taxes and their total', 'MUG 10.00 / SUBTOTAL 10.00 / GST 0.50 / PST 0.70 / TAX TOTAL 1.20 / TOTAL 11.20', { taxCents: 120, totalCents: 1120, lines: [{ cents: 1000 }] }],
+    ['tax with no subtotal', 'MUG 10.00 / HST 13% 1.30 / TOTAL 11.30', { subtotalCents: null, taxCents: 130, lines: [{ cents: 1000 }] }],
+    ['taxed marks', 'NN SODA HMRJ 2.00 / BREAD MRJ 3.00 / SUBTOTAL 5.00 / H=HST 13% 2.00 @ 13.000% 0.26 / TOTAL 5.26', { taxCents: 26, lines: [{ rawText: 'NN SODA', cents: 200, isTaxed: true }, { rawText: 'BREAD', cents: 300, isTaxed: false }] }],
+    ['marks that do not explain the tax', 'NN SODA HMRJ 2.00 / BREAD MRJ 3.00 / SUBTOTAL 5.00 / H=HST 13% 5.00 @ 13.000% 0.65 / TOTAL 5.65', { taxCents: 65, lines: [{ cents: 200, isTaxed: false }, { cents: 300, isTaxed: false }] }],
+    ['a total with gaps, misread', 'MUG 10.00 / T Q T A L $ 10.00', { totalCents: 1000, lines: [{ rawText: 'MUG', cents: 1000 }] }],
+    ['a total on the row below its label', 'MUG 10.00 / TOTAL / $10.00', { totalCents: 1000, lines: [{ cents: 1000 }] }],
+    ['payment rows, with no total to stop at', 'MUG 10.00 / VISA 10.00 / CHANGE 0.00', { totalCents: null, lines: [{ rawText: 'MUG', cents: 1000 }] }],
+    ['a total and no items', 'TOTAL 12.00', { totalCents: 1200, lines: [] }],
+    ['a refund, whose total this app cannot hold', 'MUG -10.00 / TOTAL -10.00', { totalCents: null, lines: [{ cents: -1000 }] }],
+  ])('reads %s', (_, text, expected) => {
+    const read = readPrinted(rows(text), '2026-12-14')!
+    expect(read).toMatchObject(expected)
+    expect(read.lines).toHaveLength(expected.lines.length)
+  })
+
+  it('keeps nothing from the payment rows', () => {
+    const read = readPrinted(rows('MUG 10.00 / TOTAL 10.00 / VISA 10.00 / Card Number: *****0421'), '2026-12-14')
+    expect(read!.lines).toHaveLength(1)
+    expect(JSON.stringify(read)).not.toContain('0421')
+  })
+
+  it('gives the rows above the first item, which name the store', () => {
+    expect(readPrinted(rows('MAPLE FOODS / 1 King St / JAM MRJ / 1 @ $4.00 4.00 / TOTAL 4.00'), '2026-12-14')!.headings).toEqual(['MAPLE FOODS', '1 King St'])
+  })
+
+  it('answers nothing when there is no price and no total', () => {
+    expect(readPrinted(rows('120km / 8%'), '2026-12-14')).toBeNull()
+  })
+})
+
+describe('readDate', () => {
+  it.each([
+    ['23/10/26 09:15 a.m.', '2026-11-02', '2026-10-23'],
+    ['26/10/23 17:40:00', '2026-11-02', '2026-10-23'],
+    ['11/09/2026', '2026-11-12', '2026-11-09'],
+    ['11/09/2026', '2026-09-20', '2026-09-11'],
+    ['Nov 9,2026 16:20', '2026-11-12', '2026-11-09'],
+    ['23/10/2026 / RETURN BY 21/01/2027', '2026-11-02', '2026-10-23'],
+    ['BUS.DATE-10/23/2026', '2026-11-02', '2026-10-23'],
+    ['31/02/2026', '2026-12-01', null],
+    ['OPEN SINCE 01/05/1988', '2026-12-01', null],
+    ['(555) 555-0100 / 065-1725-3', '2026-12-01', null],
+  ])('reads %s, seen on %s, as %s', (text, seenOn, expected) => {
+    expect(readDate(rows(text), seenOn)).toBe(expected)
+  })
+})
+
+describe('isSubtotalOff', () => {
+  it.each([
+    ['the tax was read as an item', [1000, 130], 1000, 0, true],
+    ['the items make the subtotal', [1000], 1000, 0, false],
+    ['the subtotal is after the discount', [1000], 900, 100, false],
+    ['no subtotal was printed', [1000], null, 0, false],
+  ])('when %s', (_, cents, subtotalCents, discountCents, expected) => {
+    expect(isSubtotalOff(cents.map((c) => ({ cents: c, isTaxed: false })), { subtotalCents, discountCents })).toBe(expected)
+  })
+})
