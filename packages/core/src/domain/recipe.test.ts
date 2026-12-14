@@ -73,6 +73,19 @@ describe('linking typed steps', () => {
     expect(linkStep(typed, pasta.ingredients)).toBe(linked)
     expect(stepText(linked, pasta.ingredients)).toBe(typed)
   })
+
+  const ingredient = (food: string, amount: number, unit: string) => ({ id: food, food, amount, unit })
+  const unchanged = [ingredient('Olive oil', 2, 'tbsp'), ingredient('Garlic', 2, 'tbsp'), ingredient('Chicken broth', 1, 'cup'), ingredient('Rice vinegar', 1, 'tbsp')]
+  test.each([
+    ['Heat 1 tbsp olive oil.', [ingredient('Chili oil', 1, 'tbsp')], 'Heat 1 tbsp olive oil.'],
+    ['Fry 1 tbsp garlic with ginger.', [ingredient('Ginger', 1, 'tbsp')], 'Fry 1 tbsp garlic with ginger.'],
+    ['Add 1 tsp chili oil.', [ingredient('Chili oil', 1, 'tsp'), ingredient('Chili flakes', 1, 'tsp')], 'Add {i:Chili oil} chili oil.'],
+    ['Brown 500 g chicken breast.', [ingredient('Chicken breast', 500, 'g')], 'Brown {i:Chicken breast} chicken breast.'],
+    ['Add 150 g rice.', [ingredient('Rice', 150, 'g')], 'Add {i:Rice} rice.'],
+    ['Add 1 cup chicken.', [ingredient('Chicken breast', 1, 'cup')], 'Add 1 cup chicken.'],
+  ])('in a step nobody touched, %s', (text, changed, linked) => {
+    expect(linkStep(text, changed, [...unchanged, ...changed])).toBe(linked)
+  })
 })
 
 describe('changing one day', () => {

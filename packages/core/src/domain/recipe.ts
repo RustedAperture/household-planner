@@ -47,8 +47,10 @@ export function stepText(text: string, ingredients: readonly Ingredient[]): stri
 /**
  * Links each amount in a typed step to its ingredient. An amount is linked only when exactly one
  * ingredient has that amount and is named soon after it, so times and pan sizes are never linked.
+ * With `all`, it also has to be the one of those that the words fit best: "1 tbsp olive oil" is not the
+ * chili oil, whatever the amounts are.
  */
-export function linkStep(text: string, ingredients: readonly Ingredient[]): string {
+export function linkStep(text: string, ingredients: readonly Ingredient[], all?: readonly Ingredient[]): string {
   const pattern = new RegExp(`(?<![\\w{:.])${NUMBER_PATTERN}(?:\\s*[A-Za-z]+)?`, 'g')
   const linked = [...text.matchAll(TOKEN)].map((t) => [t.index, t.index + t[0].length] as const)
   return text.replace(pattern, (match, offset: number) => {
@@ -64,22 +66,30 @@ export function linkStep(text: string, ingredients: readonly Ingredient[]): stri
     const named = (i: Ingredient, words: string[]) => foodWords(i.food).some((w) => words.includes(w))
 
     const withUnit = ingredients.filter((i) => isSame(i, parseAmount(match)))
-    const nearest = byDistance(withUnit, after)
-    if (nearest) return `{i:${nearest.id}}`
+    const isMeant = (i: Ingredient, words: string[]) => !all || bestNamed(all, words) === i
+    const nearest = bestNamed(withUnit, after)
+    if (nearest && isMeant(nearest, after)) return `{i:${nearest.id}}`
 
     // "2 eggs" has no unit, so the word after the number is the food itself.
     const words = foodWords(match.slice(bare.length)).concat(after)
     const unitless = ingredients.filter((i) => isSame(i, { amount: parseNumber(bare), unit: '' }) && named(i, words.slice(0, 2)))
-    return unitless.length === 1 ? `{i:${unitless[0]!.id}}${match.slice(bare.length)}` : match
+    return unitless.length === 1 && isMeant(unitless[0]!, words) ? `{i:${unitless[0]!.id}}${match.slice(bare.length)}` : match
   })
 }
 
-function byDistance(candidates: Ingredient[], after: string[]): Ingredient | null {
-  const ranked = candidates
-    .map((i) => ({ i, at: Math.min(...foodWords(i.food).map((w) => after.indexOf(w)).filter((n) => n >= 0)) }))
-    .filter(({ at }) => Number.isFinite(at))
-    .sort((a, b) => a.at - b.at)
-  return ranked.length > 1 && ranked[0]!.at === ranked[1]!.at ? null : (ranked[0]?.i ?? null)
+/** The one named first. Of "chili oil" and "chili flakes", the one with more of its name there. None when two fit equally well. */
+function bestNamed(ingredients: readonly Ingredient[], after: string[]): Ingredient | null {
+  const ranked = ingredients.flatMap((i) => {
+    const words = foodWords(i.food)
+    const at = after.findIndex((w) => words.includes(w))
+    if (at < 0) return []
+    const name = words.slice(words.indexOf(after[at]!))
+    const other = name.findIndex((w, n) => w !== after[at + n])
+    return [{ i, at, named: other < 0 ? name.length : other, length: words.length }]
+  })
+  const compare = (a: (typeof ranked)[number], b: (typeof ranked)[number]) => a.at - b.at || b.named - a.named || a.length - b.length
+  const [first, second] = ranked.sort(compare)
+  return first && !(second && compare(first, second) === 0) ? first.i : null
 }
 
 const isEqual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
