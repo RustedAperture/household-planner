@@ -383,24 +383,25 @@ describe('confirming a receipt', () => {
   })
 })
 
-describe('a pay period moved by a trip', () => {
-  it('stays with the first trip, also when that one is on the usual day', () => {
+describe('a shop just before a pay period starts', () => {
+  it('asks which period each receipt is for', () => {
     const home = testHousehold()
-    home.addTrip('2026-12-14')
-    home.addTrip('2026-12-15')
-    expect(home.db.select().from(schema.payPeriodStart).all()).toEqual([])
+    const [groceries, game] = [{ name: 'Rice', cents: 900 }, { name: 'Game', cents: 4000 }].map((line) => home.addReceipt({ boughtOn: '2026-11-28', lines: [line] })) as [string, string]
+    const asked = (receiptId: string) => read(home.db, home.alex, 'receipt', { receiptId }, home.now).periodsToAsk?.map((p) => p.key)
+    expect(asked(groceries)).toEqual(['2026-11-2', '2026-12-1'])
+    home.run(home.alex, 'updateReceipt', { receiptId: groceries, period: '2026-12-1' })
+    home.run(home.alex, 'updateReceipt', { receiptId: game, period: '2026-11-2' })
+    expect([asked(groceries), asked(game)]).toEqual([undefined, undefined])
+    home.confirm(groceries)
+    home.confirm(game)
+    expect(['2026-11-2', '2026-12-1'].map((period) => budgetOf(home, period)[0]!.spentCents)).toEqual([4000, 900])
   })
 
-  it.each([
-    ['moves', (home: Home, tripId: string) => home.run(home.alex, 'updateTrip', { tripId, shopOn: '2026-12-23', firstDinner: '2026-12-24', lastDinner: '2026-12-30' })],
-    ['is deleted', (home: Home, tripId: string) => home.run(home.alex, 'removeTrip', { tripId })],
-  ])('goes back to its usual start when the trip %s', (_, act) => {
+  it('has the budget of the period it is for', () => {
     const home = testHousehold()
-    const starts = () => home.db.select().from(schema.payPeriodStart).all().map((p) => p.startsOn)
-    const tripId = home.addTrip('2026-12-12')
-    expect(starts()).toEqual(['2026-12-12'])
-    act(home, tripId)
-    expect(starts()).toEqual([])
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    const tripId = home.addTrip('2026-11-28')
+    expect(read(home.db, home.alex, 'shopping', { tripId }, home.now).trip.budgetCents).toBe(300_00)
   })
 })
 

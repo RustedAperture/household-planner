@@ -31,6 +31,7 @@ export function createHousehold(db: Database, input: { name: string; timeZone: s
         id: householdId,
         name: input.name,
         timeZone: input.timeZone,
+        secondPeriodDay: 15,
         dinnersPerWeek: { Protein: 2, 'Vegetarian protein': 1, Vegetarian: 2, Carb: 2 },
         gymDays: [],
         favouriteSources: [],

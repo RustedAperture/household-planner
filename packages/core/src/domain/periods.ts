@@ -1,4 +1,4 @@
-import { addDays, dayRange, daysBetween, monthName, type Day } from './dates'
+import { addDays, dayRange, monthName, type Day } from './dates'
 
 /** Year, month and half: 2026-12-1 is December's first half. Keys sort in time order. */
 export type PeriodKey = string
@@ -11,7 +11,6 @@ export interface PeriodSettings {
 export interface PeriodStart {
   key: PeriodKey
   startsOn: Day
-  source: 'manual' | 'trip'
 }
 
 export interface Period {
@@ -22,8 +21,8 @@ export interface Period {
   range: string
 }
 
-/** A shopping trip this close to a usual start date moves the start to the trip. */
-const NEARBY_DAYS = 4
+/** Groceries bought this many days before a period starts can already be for that period. */
+const EARLY_DAYS = 4
 
 export const isPeriodKey = (text: string): boolean => /^\d{4}-(0[1-9]|1[0-2])-[12]$/.test(text)
 
@@ -66,23 +65,16 @@ export class Periods {
     return key
   }
 
+  /** The period a shopping trip is for: the next one when it is about to start. */
+  ofTrip(tripDay: Day): PeriodKey {
+    return this.containing(addDays(tripDay, EARLY_DAYS))
+  }
+
   /** A start has to stay between its neighbours, or periods would overlap. */
   canStartOn(key: PeriodKey, day: Day): boolean {
     return this.startOf(shiftPeriod(key, -1)) < day && day < this.startOf(shiftPeriod(key, 1))
   }
 
-  /** The period a new trip would move to its own date, if any. The first trip near a date wins. */
-  movedByTrip(tripDay: Day): PeriodKey | null {
-    const near = shiftPeriod(`${tripDay.slice(0, 7)}-1`, -1)
-    const options = [0, 1, 2, 3]
-      .map((i) => shiftPeriod(near, i))
-      .map((key) => ({ key, distance: Math.abs(daysBetween(usualStart(key, this.settings), tripDay)) }))
-      .filter(({ distance }) => distance <= NEARBY_DAYS)
-      .sort((a, b) => a.distance - b.distance)
-    const key = options[0]?.key
-    if (!key || this.changed.has(key) || this.startOf(key) === tripDay) return null
-    return this.canStartOn(key, tripDay) ? key : null
-  }
 }
 
 export function periodLabel(key: PeriodKey): string {

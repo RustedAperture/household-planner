@@ -388,7 +388,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
       firstDinner: row.firstDinner,
       lastDinner: row.lastDinner,
       doneAt: row.doneAt,
-      budgetCents: food ? tripBudget(db, householdId, food.id, loadPeriods(db, householdId).containing(row.shopOn)) : null,
+      budgetCents: food ? tripBudget(db, householdId, food.id, loadPeriods(db, householdId).ofTrip(row.shopOn)) : null,
     },
     items,
     checks: row.doneAt === null ? serverChecks(db, householdId, row, now) : [],

@@ -2,56 +2,24 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf, usualStart } from '../../domain'
+import { addAmounts, foodKey, guessDepartment, normalUnit, statusOf } from '../../domain'
 import { RuleError, type Change, type Reader } from '../change'
 import { amount, cents, day, department, id, name, unit } from '../inputs'
 import { checkDepartment } from '../departments'
 import { foodsOf, tripItems } from '../items'
 import { changeMarks, keepTrip, liveMarks } from '../marks'
-import { loadPeriods, today } from '../periods'
+import { today } from '../periods'
 import { mutation } from '../runner'
 import { notOnReceiptKey, pantryItemFor, refreshItemStock, setMovement } from '../stock'
 import { bump, relabelLines } from './receipts'
 import { askKey, compareList, knownDepartment, knownDetails, needsOf, nextTrip, planTrip, remakeList, setNeeds } from '../trips'
 
-const { trip, tripItem, receipt, receiptLine, tripItemNeed, payPeriodStart } = schema
+const { trip, tripItem, receipt, receiptLine, tripItemNeed } = schema
 
 const tripDates = { shopOn: day, firstDinner: day, lastDinner: day }
 
 function checkDates(input: { firstDinner: string; lastDinner: string }) {
   if (input.lastDinner < input.firstDinner) throw new RuleError('bad-dates', 'The last dinner is before the first one.')
-}
-
-/** Whether changing a start from one day to the other would put a receipt in another pay period. */
-function wouldMoveReceipt({ db, householdId }: Change, a: string, b: string) {
-  const [from, to] = a < b ? [a, b] : [b, a]
-  return db.select({ boughtOn: receipt.boughtOn }).from(receipt).where(and(eq(receipt.householdId, householdId), isNull(receipt.removedAt), eq(receipt.isPeriodChosen, false))).all().some((r) => from <= r.boughtOn && r.boughtOn < to)
-}
-
-/** A trip close to a usual start date becomes the start of that pay period, unless that would move a receipt. */
-function movePeriodToTrip(change: Change, shopOn: string) {
-  const { db, householdId } = change
-  if (!change.need('household', householdId).isPeriodMovedByTrip) return
-  const periods = loadPeriods(db, householdId)
-  const key = periods.movedByTrip(shopOn)
-  if (!key) return
-  const start = periods.startOf(key)
-  // The first trip near a date wins, also when it was already on that date and so moved nothing.
-  const isTaken = db.select({ id: trip.id }).from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, start), isNull(trip.removedAt))).get()
-  if (!isTaken && !wouldMoveReceipt(change, start, shopOn)) change.insert('payPeriodStart', { id: key, startsOn: shopOn, source: 'trip' })
-}
-
-/** A pay period that started on this trip's day goes back to its usual start when the trip moves or is deleted. */
-function releasePeriod(change: Change, shopOn: string) {
-  const { db, householdId } = change
-  const start = db.select().from(payPeriodStart).where(and(eq(payPeriodStart.householdId, householdId), eq(payPeriodStart.startsOn, shopOn), eq(payPeriodStart.source, 'trip'))).get()
-  const isDayShared = db.select({ id: trip.id }).from(trip).where(and(eq(trip.householdId, householdId), eq(trip.shopOn, shopOn), isNull(trip.removedAt))).get()
-  if (!start || isDayShared) return
-  const home = change.need('household', householdId)
-  const usual = usualStart(start.id, { firstDay: home.firstPeriodDay, secondDay: home.secondPeriodDay })
-  if (loadPeriods(db, householdId).canStartOn(start.id, usual) && !wouldMoveReceipt(change, usual, shopOn)) {
-    db.delete(payPeriodStart).where(and(eq(payPeriodStart.householdId, householdId), eq(payPeriodStart.id, start.id))).run()
-  }
 }
 
 function refuseSameDay({ db, householdId }: Change, shopOn: string, tripId?: string) {
@@ -105,7 +73,6 @@ export const shoppingMutations = {
       checkDates(input)
       refuseSameDay(change, input.shopOn)
       change.insert('trip', { id: input.tripId, shopOn: input.shopOn, firstDinner: input.firstDinner, lastDinner: input.lastDinner, createdAt: change.now })
-      movePeriodToTrip(change, input.shopOn)
       remakeList(change, change.need('trip', input.tripId))
       putOnList(change, input.tripId, input.foods)
       return { tripId: input.tripId }
@@ -119,10 +86,7 @@ export const shoppingMutations = {
       checkDates(dates)
       const before = openTrip(change, tripId)
       change.update('trip', tripId, dates)
-      if (before.shopOn === dates.shopOn) return
-      refuseSameDay(change, dates.shopOn, tripId)
-      releasePeriod(change, before.shopOn)
-      movePeriodToTrip(change, dates.shopOn)
+      if (before.shopOn !== dates.shopOn) refuseSameDay(change, dates.shopOn, tripId)
     },
   }),
 
@@ -148,14 +112,13 @@ export const shoppingMutations = {
     area: 'shopping',
     input: z.object({ tripId: id }),
     run(change, { tripId }) {
-      const { shopOn } = openTrip(change, tripId)
+      openTrip(change, tripId)
       const { db, householdId } = change
       const isUsed =
         liveMarks(db, householdId, tripId).size > 0 ||
         db.select({ id: receipt.id }).from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.tripId, tripId), isNull(receipt.removedAt))).get()
       if (isUsed) throw new RuleError('trip-used', 'This trip already has purchases or receipts, so it stays in your history.')
       change.update('trip', tripId, { removedAt: change.now })
-      releasePeriod(change, shopOn)
     },
   }),
 

@@ -15,7 +15,7 @@ export function loadPeriods(db: Reader, householdId: string): Periods {
   const starts = db.select().from(payPeriodStart).where(eq(payPeriodStart.householdId, householdId)).all()
   return new Periods(
     { firstDay: home.firstPeriodDay, secondDay: home.secondPeriodDay },
-    starts.map((s) => ({ key: s.id, startsOn: s.startsOn, source: s.source === 'usual' ? 'manual' : s.source })),
+    starts.map((s) => ({ key: s.id, startsOn: s.startsOn })),
   )
 }
 

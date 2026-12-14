@@ -123,6 +123,14 @@ function Review({ data }: { data: ReceiptData }) {
             )}
             {data.duplicates.map((d) => <Duplicate key={d.id} receiptId={data.id} copy={d} />)}
 
+            {data.periodsToAsk && (
+              <Section title="Which pay period is it for?">
+                <div className="flex flex-col gap-2.5">
+                  {data.periodsToAsk.map((p) => <Button key={p.key} look="outline" disabled={update.isBusy} onClick={() => set({ period: p.key })}>{p.label}</Button>)}
+                </div>
+              </Section>
+            )}
+
             {data.lines.some((l) => l.isNameUnsure) && (
               <Section title="Is this correct?">{data.lines.filter((l) => l.isNameUnsure).map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>
             )}

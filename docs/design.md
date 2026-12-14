@@ -111,9 +111,10 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - Money is integer cents. Tax is shared across taxable lines by largest remainder, so lines always add up to the total.
 - A receipt is a draft until a person confirms it. It cannot be confirmed while the sum is wrong, a possible duplicate is unanswered, or the draft has changed since the person opened it. Agents can only create and edit drafts.
 - Each line is planned, a substitution, a stock-up, or not on the plan. Extra quantity is worked out across all the trip's receipts, and the user picks which ones were extra. The trip summary is a pure function: planned total plus each group always equals what was spent.
-- Pay periods are an endless sequence named by year, month and half. A start date is the default day, moved by a nearby trip or set by hand. A start is stored when its date is changed or it gets its first receipt, so changing the usual days never moves the past.
+- Pay periods are an endless sequence named by year, month and half. A start date is the default day unless it is set by hand. A shopping trip never moves it. A start is stored when its date is changed or it gets its first receipt, so changing the usual days never moves the past.
 - What a budget's first half of the month leaves, or goes over by, moves to the second half. Nothing moves to the next month. It is worked out from the receipts each time, never stored.
-- Each receipt stores its period and whether a person chose it. A date change that would move receipts returns the list and needs a second, explicit confirm of exactly those receipts. A new trip never moves a receipt by itself.
+- Each receipt stores its period and whether a person chose it. A date change that would move receipts returns the list and needs a second, explicit confirm of exactly those receipts.
+- A shop up to 4 days before a pay period starts can already be for that period. The trip shows that period's budget, and each receipt from those days asks which of the two it is for.
 - A split stores only the number of periods. Shares are computed from the line's current cost.
 
 ## Tables

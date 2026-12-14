@@ -1,10 +1,10 @@
 import { describe, expect, it, test } from 'vitest'
 import { Periods, shiftPeriod } from './periods'
 
-const usual = { firstDay: 1, secondDay: 14 }
+const usual = { firstDay: 1, secondDay: 15 }
 const december = new Periods(usual, [
-  { key: '2026-12-1', startsOn: '2026-11-28', source: 'trip' },
-  { key: '2026-12-2', startsOn: '2026-12-12', source: 'trip' },
+  { key: '2026-12-1', startsOn: '2026-11-28' },
+  { key: '2026-12-2', startsOn: '2026-12-12' },
 ])
 
 test.each([
@@ -17,7 +17,7 @@ test.each([
 
 describe('pay periods', () => {
   it('ends each period the day before the next one starts', () => {
-    expect(december.get('2026-11-2')).toMatchObject({ startsOn: '2026-11-14', endsOn: '2026-11-27' })
+    expect(december.get('2026-11-2')).toMatchObject({ startsOn: '2026-11-15', endsOn: '2026-11-27' })
     expect(december.get('2026-12-1')).toMatchObject({ startsOn: '2026-11-28', endsOn: '2026-12-11', label: 'December, first half' })
     expect(december.get('2026-12-2')).toMatchObject({ endsOn: '2026-12-31', range: 'December 12 to 31' })
   })
@@ -33,19 +33,14 @@ describe('pay periods', () => {
   })
 
   test.each([
-    ['2026-11-28', '2026-12-1'],
-    ['2026-12-12', '2026-12-2'],
-    ['2026-12-18', '2026-12-2'],
-    ['2026-12-19', null],
-    ['2026-12-26', null],
+    ['2026-11-26', '2026-11-2'],
+    ['2026-11-27', '2026-12-1'],
+    ['2026-12-03', '2026-12-1'],
+    ['2026-12-10', '2026-12-1'],
+    ['2026-12-11', '2026-12-2'],
     ['2026-12-28', '2027-01-1'],
-    ['2026-12-14', null],
-  ])('a trip on %s moves %s', (day, key) => {
-    expect(new Periods(usual, []).movedByTrip(day)).toBe(key)
-  })
-
-  it('lets only the first trip near a date move it', () => {
-    expect(december.movedByTrip('2026-12-15')).toBeNull()
+  ])('a trip on %s is for %s', (day, key) => {
+    expect(new Periods(usual, []).ofTrip(day)).toBe(key)
   })
 
   it('refuses a start outside its neighbours', () => {

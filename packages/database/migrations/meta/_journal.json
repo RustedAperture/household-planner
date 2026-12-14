@@ -71,6 +71,13 @@
       "when": 1797224682924,
       "tag": "0009_cropped_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797227910780,
+      "tag": "0010_fixed_periods",
+      "breakpoints": true
     }
   ]
 }

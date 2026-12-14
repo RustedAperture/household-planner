@@ -41,6 +41,18 @@ test('a typed receipt only counts after a person confirms it', async ({ app, bro
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Groceries\t12.50')
 })
 
+test('a shop just before the month starts can count in the new month', async ({ app, browser }) => {
+  const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }], { boughtOn: '2026-11-28' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/receipt?id=${receiptId}`)
+  await expect(page.getByRole('heading', { name: 'Which pay period is it for?' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/period-question.png` })
+  await button(page, 'December, first half').click()
+  await expect(page.getByRole('heading', { name: 'Which pay period is it for?' })).toBeHidden()
+  await button(page, 'Confirm').click()
+  await expect.poll(() => groceries(app, '2026-12-1')?.spentCents).toBe(850)
+})
+
 test('a receipt that does not add up has to be fixed first', async ({ app, browser }) => {
   const receiptId = draft(app, [{ name: 'Cheddar', cents: 850 }], { totalCents: 900 })
   const { page } = await app.phone(browser, 'alex')

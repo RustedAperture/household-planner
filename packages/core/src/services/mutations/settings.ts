@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { foodKey, formatMoney, longDate, Periods, WEEK, type PeriodStart } from '../../domain'
+import { foodKey, formatMoney, longDate, Periods, WEEK } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
 import { cents, day, department, id, name, note, periodKey } from '../inputs'
 import { departmentsOf, hiddenDepartments } from '../departments'
@@ -90,10 +90,10 @@ export const settingsMutations = {
   /** When periods usually start. Periods that already have receipts or their own date keep it. */
   setUsualPeriods: mutation({
     area: 'settings',
-    input: z.object({ firstDay: z.int().min(1).max(14), secondDay: z.int().min(2).max(28), isMovedByTrip: z.boolean(), moving: z.array(id).default([]) }),
+    input: z.object({ firstDay: z.int().min(1).max(14), secondDay: z.int().min(2).max(28), moving: z.array(id).default([]) }),
     run(change, input) {
       if (input.secondDay <= input.firstDay) throw new RuleError('bad-dates', 'The second start has to be later in the month than the first.')
-      change.update('household', change.householdId, { firstPeriodDay: input.firstDay, secondPeriodDay: input.secondDay, isPeriodMovedByTrip: input.isMovedByTrip })
+      change.update('household', change.householdId, { firstPeriodDay: input.firstDay, secondPeriodDay: input.secondDay })
       const next = loadPeriods(change.db, change.householdId)
       for (const start of storedStarts(change)) {
         if (!next.canStartOn(start.id, start.startsOn)) throw new RuleError('bad-dates', `${next.get(start.id).label} starts on ${longDate(start.startsOn)}, which does not fit those days. Change that date first.`)
@@ -111,9 +111,8 @@ export const settingsMutations = {
       for (const { period, startsOn } of starts) {
         if (before.startOf(period) === startsOn) continue
         const row = storedStarts(change).find((s) => s.id === period)
-        const value: Omit<PeriodStart, 'key'> = { startsOn, source: 'manual' }
-        if (row) change.update('payPeriodStart', period, value)
-        else change.insert('payPeriodStart', { id: period, ...value })
+        if (row) change.update('payPeriodStart', period, { startsOn })
+        else change.insert('payPeriodStart', { id: period, startsOn })
       }
       const after = loadPeriods(db, householdId)
       for (const { period, startsOn } of starts) {

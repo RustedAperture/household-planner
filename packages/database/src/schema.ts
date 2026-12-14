@@ -25,7 +25,6 @@ export const household = sqliteTable('household', {
   rev: integer('rev').notNull().default(0),
   firstPeriodDay: integer('first_period_day').notNull().default(1),
   secondPeriodDay: integer('second_period_day').notNull().default(14),
-  isPeriodMovedByTrip: bool('is_period_moved_by_trip').notNull().default(true),
   dinnersPerWeek: json<Record<'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb', number>>('dinners_per_week').notNull(),
   gymDays: json<string[]>('gym_days').notNull(),
   favouriteSources: json<string[]>('favourite_sources').notNull(),
@@ -186,8 +185,6 @@ export const payPeriodStart = sqliteTable(
     /** The period's key, such as 2026-12-1. */
     id: text('id').notNull(),
     startsOn: text('starts_on').notNull(),
-    /** "usual" is a normal date that was kept because a receipt already uses the period. */
-    source: text('source', { enum: ['manual', 'trip', 'usual'] }).notNull(),
   },
   (t) => [key(t)],
 )

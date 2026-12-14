@@ -67,7 +67,6 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [firstDay, setFirstDay] = useState(String(data.periodDays.first))
   const [secondDay, setSecondDay] = useState(String(data.periodDays.second))
-  const [isMovedByTrip, setIsMovedByTrip] = useState(data.periodDays.isMovedByTrip)
   const [isAdding, setIsAdding] = useState(false)
   const [removing, setRemoving] = useState<SettingsData['budgets'][number]>()
   const setBudgets = useChange('setBudgets')
@@ -79,8 +78,8 @@ function BudgetsForm({ data }: { data: SettingsData }) {
 
   const save = async (ids: string[] = []) => {
     const amounts = data.budgets.map((b) => ({ categoryId: b.id, cents: shown(b).trim() === '' ? null : parseMoney(shown(b)), before: b.amounts[from] ?? null })).filter((a) => a.cents !== a.before)
-    const isPeriodChanged = Number(firstDay) !== data.periodDays.first || Number(secondDay) !== data.periodDays.second || isMovedByTrip !== data.periodDays.isMovedByTrip
-    if (isPeriodChanged && !(await setPeriods.run({ firstDay: Number(firstDay), secondDay: Number(secondDay), isMovedByTrip, moving: ids }, { onRefused: moving.ask((agreed) => void save(agreed)) }))) return
+    const isPeriodChanged = Number(firstDay) !== data.periodDays.first || Number(secondDay) !== data.periodDays.second
+    if (isPeriodChanged && !(await setPeriods.run({ firstDay: Number(firstDay), secondDay: Number(secondDay), moving: ids }, { onRefused: moving.ask((agreed) => void save(agreed)) }))) return
     if (amounts.length > 0 && !(await setBudgets.run({ fromPeriod: from, amounts: amounts.map(({ categoryId, cents }) => ({ categoryId, cents })) }))) return
     back('/settings')
   }
@@ -109,7 +108,6 @@ function BudgetsForm({ data }: { data: SettingsData }) {
               <Rows>
                 <ChooseRow label="First half" value={firstDay} options={dayOptions(1, 14)} onChange={setFirstDay} />
                 <ChooseRow label="Second half" value={secondDay} options={dayOptions(2, 28)} onChange={setSecondDay} />
-                <SwitchRow label="Start on a nearby shopping day" isOn={isMovedByTrip} onChange={setIsMovedByTrip} />
               </Rows>
             </Section>
           </Column>

@@ -347,7 +347,7 @@ export const queries = {
       const all = tripsOf(db, householdId)
       const card = (t: Row<'trip'>) => {
         const items = listItems(db, householdId, t.id)
-        return { id: t.id, shopOn: t.shopOn, firstDinner: t.firstDinner, lastDinner: t.lastDinner, itemCount: items.length, ...tripTotals(items), budgetCents: food ? tripBudget(db, householdId, food.id, periods.containing(t.shopOn)) : null }
+        return { id: t.id, shopOn: t.shopOn, firstDinner: t.firstDinner, lastDinner: t.lastDinner, itemCount: items.length, ...tripTotals(items), budgetCents: food ? tripBudget(db, householdId, food.id, periods.ofTrip(t.shopOn)) : null }
       }
       const last = all[0]
       return {
@@ -413,6 +413,7 @@ export const queries = {
       const periods = loadPeriods(db, householdId)
       const lines = costedLines(db, r)
       const usedCategories = new Set([r.categoryId, ...lines.map((l) => l.categoryId)])
+      const [byDate, byTrip] = [periods.containing(r.boughtOn), periods.ofTrip(r.boughtOn)]
       return {
         id: r.id,
         version: r.version,
@@ -426,6 +427,8 @@ export const queries = {
         differenceCents: differenceOf(db, r),
         categoryId: r.categoryId,
         period: periods.get(r.period),
+        /** The two pay periods a draft can be for when it was bought just before the second one starts. Null when there is nothing to ask. */
+        periodsToAsk: r.status === 'draft' && !r.isPeriodChosen && byDate !== byTrip ? [periods.get(byDate), periods.get(byTrip)] : null,
         periodChoices: [-2, -1, 0, 1, 2].map((n) => periods.get(shiftPeriod(r.period, n))),
         cardId: r.cardId,
         photoId: r.photoId,
@@ -473,7 +476,7 @@ export const queries = {
       const category = foodCategory(db, householdId)
       return {
         trip: { id: row.id, shopOn: row.shopOn },
-        budgetCents: category ? tripBudget(db, householdId, category.id, periods.containing(row.shopOn)) : null,
+        budgetCents: category ? tripBudget(db, householdId, category.id, periods.ofTrip(row.shopOn)) : null,
         waiting: receiptsWhere(db, householdId, 'draft').filter((r) => r.tripId === tripId).length,
         plannedCount: planned.length,
         ...summary,
@@ -549,7 +552,7 @@ export const queries = {
         nonFoodDepartments: ['Household', ...home.nonFoodDepartments],
         agentNote: home.agentNote,
         agentAccess: home.agentAccess,
-        periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay, isMovedByTrip: home.isPeriodMovedByTrip },
+        periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay },
         currentPeriod: current,
         periods: offered.map((key) => periods.get(key)),
         budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),

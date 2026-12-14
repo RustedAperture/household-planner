@@ -46,7 +46,7 @@ export const bump = (change: Change, row: ReceiptRow) => change.update('receipt'
 function keepPeriod(change: Change, period: string) {
   const { db, householdId } = change
   const isStored = db.select().from(payPeriodStart).where(and(eq(payPeriodStart.householdId, householdId), eq(payPeriodStart.id, period))).get()
-  if (!isStored) change.insert('payPeriodStart', { id: period, startsOn: loadPeriods(db, householdId).startOf(period), source: 'usual' })
+  if (!isStored) change.insert('payPeriodStart', { id: period, startsOn: loadPeriods(db, householdId).startOf(period) })
 }
 
 /** Works out what a line is and which list item it bought, unless a person already chose. */

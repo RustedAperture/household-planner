@@ -200,10 +200,8 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     storeIds.set(name, storeId)
     run(null, 'saveStore', { storeId, name })
   }
-  const periodDays = new Set<Day>()
   for (const item of groceries) {
     const shopOn = dayOf(item, 'Shopping date')
-    if (shopOn) periodDays.add(shopOn)
     const tripId = shopOn && tripIds.get(shopOn)
     if (!tripId) {
       tell('Groceries that were left out', `${item.title}: no shopping date that can be read`)
@@ -228,22 +226,11 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     imported.Groceries++
   }
 
-  // Pay periods move to the shopping days, as they did in real life.
-
-  for (const receipt of receipts) {
-    const day = dayOf(receipt, 'Shopping date')
-    if (day) periodDays.add(day)
-  }
-  const loadPeriods = () => new Periods({ firstDay: firstPeriodDay, secondDay: secondPeriodDay }, db.select().from(schema.payPeriodStart).all().map((s) => ({ key: s.id, startsOn: s.startsOn, source: 'manual' })))
-  for (const day of [...periodDays].sort()) {
-    const key = loadPeriods().movedByTrip(day)
-    if (key) run(null, 'setPeriodStarts', { starts: [{ period: key, startsOn: day }] })
-  }
-
   // Receipts
 
   const onReceipt = new Set<string>()
   const receiptTotals = { found: 0, confirmed: 0, toReview: 0 }
+  const periods = new Periods({ firstDay: firstPeriodDay, secondDay: secondPeriodDay }, [])
   for (const page of receipts) {
     const boughtOn = dayOf(page, 'Purchase date') ?? dayOf(page, 'Shopping date')
     const totalCents = centsOf(page, 'Total CAD')
@@ -300,8 +287,8 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     // It is money, not food, so it must not show up in the pantry.
     const rest = restCents > 0 ? saved.lines.at(-1) : undefined
     if (rest) run(page, 'updateReceiptLine', { lineId: rest.id, covers: 0 }, timeOn(boughtOn, 20))
-    const period = shopOn && loadPeriods().containing(shopOn)
-    if (period && period !== loadPeriods().containing(boughtOn)) run(page, 'updateReceipt', { receiptId: page.id, period }, timeOn(boughtOn, 20))
+    const period = shopOn && periods.ofTrip(shopOn)
+    if (period && period !== saved.period.key) run(page, 'updateReceipt', { receiptId: page.id, period }, timeOn(boughtOn, 20))
 
     const { version } = read(db, actor, 'receipt', { receiptId: page.id }, now)
     const isPartlyOther = /\bexcluded\b/i.test(noted)
