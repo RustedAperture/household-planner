@@ -82,7 +82,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
         <div className="contents wide:sticky wide:top-4 wide:flex wide:flex-col wide:gap-4">
           <Money view={view} />
           {at && (
-            <div role="group" aria-label="Department" data-slides className="no-bar order-3 -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-col wide:px-0" onPointerDown={onTouch}>
+            <div role="group" aria-label="Department" className="no-bar order-3 -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-col wide:px-0" onPointerDown={onTouch}>
               {departments.map(({ department, items: all }) => {
                 const left = all.filter((i) => statusOf(i.marks) === 'todo').length
                 const isPicked = department === at.department

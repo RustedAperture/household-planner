@@ -15,11 +15,8 @@ import { UsualList } from './usuals'
 
 type DinnerCard = QueryResult<'dinners'>[number]
 
-const FILTERS = ['All', 'Easy', 'Favourites', 'Protein', 'Vegetarian', 'Carb', 'Our own'] as const
-type Filter = (typeof FILTERS)[number]
-
-const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
-  All: () => true,
+/** The ones that come with the app. The household's own tags follow them in the same row. */
+const FILTERS: Record<string, (d: DinnerCard) => boolean> = {
   Easy: (d) => d.type === 'Easy',
   Favourites: (d) => d.isFavourite,
   Protein: (d) => d.type === 'Protein' || d.type === 'Vegetarian protein',
@@ -28,21 +25,27 @@ const isIn: Record<Filter, (d: DinnerCard) => boolean> = {
   'Our own': (d) => d.isOwn && d.type !== 'Easy',
 }
 
+/** Choosing one of these replaces another. Everything else narrows the list further. */
+const TYPES = ['Easy', 'Protein', 'Vegetarian', 'Carb']
+const isIn = (d: DinnerCard, filter: string) => FILTERS[filter]?.(d) || d.tags.includes(filter)
+
 export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean; beside?: ReactNode }) {
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<Filter>('All')
   const [picked, setPicked] = useState<string[]>([])
-  const tags = tagsOf(dinners)
+  const pick = (filter: string) => {
+    if (filter === 'All') return setPicked([])
+    if (picked.includes(filter)) return setPicked(picked.filter((p) => p !== filter))
+    setPicked([...picked.filter((p) => !(TYPES.includes(p) && TYPES.includes(filter))), filter])
+  }
   const words = foodKey(search).split(' ').filter(Boolean)
-  const shown = dinners.filter((d) => isIn[filter](d) && picked.every((t) => d.tags.includes(t)) && words.every((w) => foodKey(`${d.name} ${d.source} ${d.tags.join(' ')}`).includes(w)))
+  const shown = dinners.filter((d) => picked.every((p) => isIn(d, p)) && words.every((w) => foodKey(`${d.name} ${d.source} ${d.tags.join(' ')}`).includes(w)))
   return (
     <>
       <div className="flex gap-2.5">
         <div className="min-w-0 flex-1"><SearchField label="Search dinners" value={search} onChange={setSearch} /></div>
         {beside}
       </div>
-      <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
-      {tags.length > 0 && <Chips label="Tags" options={tags} value={picked} onChange={(tag) => setPicked(picked.includes(tag) ? picked.filter((t) => t !== tag) : [...picked, tag])} />}
+      <Chips label="Show" options={[...new Set(['All', ...Object.keys(FILTERS), ...tagsOf(dinners)])]} value={picked.length > 0 ? picked : 'All'} onChange={pick} icons={{ Easy: DINNER_TYPES.Easy.icon, Protein: DINNER_TYPES.Protein.icon, Vegetarian: DINNER_TYPES.Vegetarian.icon, Carb: DINNER_TYPES.Carb.icon }} />
       {shown.length > 0 && <ul className={cn('rounded-[14px] border bg-card px-3.5 *:border-b *:last:border-b-0', !isOneColumn && 'two-up')}>
         {shown.map((d) => (
           <li key={d.id} className="grid">

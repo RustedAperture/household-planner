@@ -8,22 +8,6 @@ const bottomOf = async (page: Page, name: string) => {
   return box.y + box.height
 }
 
-test('a swipe moves between Plan, Food and Pantry, but never leaves a shopping list', async ({ demo, browser }) => {
-  const { page } = await demo.phone(browser, 'alex')
-  const heading = page.locator('h1')
-  await swipe(page, page.getByRole('region', { name: 'Tonight' }), -160)
-  await expect(heading).toHaveText('Food')
-  await swipe(page, page.getByRole('link', { name: /Frozen pizza/ }), -160)
-  await expect(heading).toHaveText('Pantry')
-  await swipe(page, page.getByRole('region', { name: 'Fridge' }).getByText('Eggplant'), 160)
-  await expect(heading).toHaveText('Food')
-
-  await page.goto(`/trip?id=${demo.read('trips').open[0]!.id}`)
-  await swipe(page, page.getByRole('region', { name: 'Check' }).getByText('Check'), -160)
-  await page.waitForTimeout(300)
-  await expect(page).toHaveURL(/\/trip\?/)
-})
-
 test('Back opens a long page where it was left', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   await page.goto('/dinners')

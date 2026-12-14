@@ -37,7 +37,6 @@ export function SwipeRow({ right, left, children }: { right: Action; left: Actio
         </div>
       )}
       <div
-        data-slides
         className={cn('relative touch-pan-y bg-card px-4', offset === 0 && 'transition-transform duration-150')}
         style={offset === 0 ? undefined : { transform: `translateX(${offset}px)` }}
         onPointerDown={(e) => {

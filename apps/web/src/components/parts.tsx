@@ -2,11 +2,10 @@
 
 import { THEMES } from '@/client/themes'
 import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NoSignalError, sendPhoto } from '@/client/api'
 import { back, go, Link, pagePlace, useRoute } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
-import { usePageSwipe } from '@/client/swipe'
 import { shortDate } from '@planner/core/domain'
 import { Button, cn, IconButton } from './ui'
 
@@ -145,12 +144,6 @@ export function TabLinks({ tabs, at, onPick }: { tabs: readonly (readonly [strin
 
 export function Head({ group, at }: { group: keyof typeof TABS; at: string }) {
   useEffect(() => void (document.title = at), [at])
-  const swipe = useCallback((by: 1 | -1) => {
-    const tabs = TABS[group]
-    const next = tabs[tabs.findIndex(([name]) => name === at) + by]
-    if (next) go(next[1])
-  }, [group, at])
-  usePageSwipe(swipe)
   return (
     <header className={cn(PAGE, 'flex items-center gap-3 px-5 pt-3.5 pb-4')}>
       <h1 className="sr-only">{at}</h1>

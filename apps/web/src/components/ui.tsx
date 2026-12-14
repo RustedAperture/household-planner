@@ -224,7 +224,7 @@ export function Segments<T extends string>({ label, options, value, onChange, is
 
 export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T | readonly T[]; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
   return (
-    <div role="group" aria-label={label} data-slides className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-wrap wide:px-0">
+    <div role="group" aria-label={label} className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-wrap wide:px-0">
       {options.map((option) => {
         const Icon: LucideIcon | undefined = icons?.[option]
         const isOn = Array.isArray(value) ? value.includes(option) : value === option
@@ -244,7 +244,7 @@ export function Sheet({ title, sub, isOpen, onClose, children }: { title: string
   return (
     <Dialog.Root open={isOpen} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay data-slides className="fade-in fixed inset-0 z-30 bg-black/50" />
+        <Dialog.Overlay className="fade-in fixed inset-0 z-30 bg-black/50" />
         <Dialog.Content aria-describedby={undefined} className="sheet-in clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
           <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
           <div className="flex items-start gap-3">
