@@ -37,5 +37,10 @@ export default withSerwist({
         ...(isDevelopment ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }]),
       ],
     },
+    {
+      // Next.js lets it be kept for a year, and Cloudflare does. Then phones never hear of a new version.
+      source: '/serwist/:path*',
+      headers: [{ key: 'Cache-Control', value: 'no-store' }],
+    },
   ],
 } satisfies NextConfig)

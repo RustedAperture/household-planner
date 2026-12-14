@@ -75,6 +75,8 @@ test('changes made with no signal survive closing the page, then sync', async ({
 test('the app opens on its first screen with no signal and offers the saved list', async ({ app, browser }) => {
   const tripId = app.addTrip(['Milk'])
   const { page, context } = await app.phone(browser, 'alex')
+  // Cloudflare kept this file, and then a phone never hears of a new version.
+  expect((await page.request.get(`${app.url}/serwist/sw.js`)).headers()['cache-control']).toBe('no-store')
   await waitUntilSaved(page)
   // Nobody opened the list on this phone. The app saves the next one by itself.
   await expect.poll(() => page.evaluate(async () => {
