@@ -75,14 +75,17 @@ describe('linking typed steps', () => {
   })
 
   const ingredient = (food: string, amount: number, unit: string) => ({ id: food, food, amount, unit })
-  const unchanged = [ingredient('Olive oil', 2, 'tbsp'), ingredient('Garlic', 2, 'tbsp'), ingredient('Chicken broth', 1, 'cup'), ingredient('Rice vinegar', 1, 'tbsp')]
+  const unchanged = [ingredient('Olive oil', 2, 'tbsp'), ingredient('Garlic', 2, 'tbsp'), ingredient('Chicken broth', 1, 'cup'), ingredient('Rice vinegar', 1, 'tbsp'), ingredient('Red onion', 2, ''), ingredient('Cream', 2, 'cup')]
   test.each([
     ['Heat 1 tbsp olive oil.', [ingredient('Chili oil', 1, 'tbsp')], 'Heat 1 tbsp olive oil.'],
     ['Fry 1 tbsp garlic with ginger.', [ingredient('Ginger', 1, 'tbsp')], 'Fry 1 tbsp garlic with ginger.'],
     ['Add 1 tsp chili oil.', [ingredient('Chili oil', 1, 'tsp'), ingredient('Chili flakes', 1, 'tsp')], 'Add {i:Chili oil} chili oil.'],
     ['Brown 500 g chicken breast.', [ingredient('Chicken breast', 500, 'g')], 'Brown {i:Chicken breast} chicken breast.'],
     ['Add 150 g rice.', [ingredient('Rice', 150, 'g')], 'Add {i:Rice} rice.'],
-    ['Add 1 cup chicken.', [ingredient('Chicken breast', 1, 'cup')], 'Add 1 cup chicken.'],
+    ['Whisk 2 eggs.', [ingredient('Eggs', 2, '')], 'Whisk {i:Eggs} eggs.'],
+    ['Add 1 tbsp rice vinegar.', [ingredient('Rice', 1, 'tbsp')], 'Add 1 tbsp rice vinegar.'],
+    ['Add 1 tbsp chopped red onion.', [ingredient('Chopped green onion', 1, 'tbsp')], 'Add 1 tbsp chopped red onion.'],
+    ['Stir in 1 cup cream, cheese and herbs.', [ingredient('Cream cheese', 1, 'cup')], 'Stir in 1 cup cream, cheese and herbs.'],
   ])('in a step nobody touched, %s', (text, changed, linked) => {
     expect(linkStep(text, changed, [...unchanged, ...changed])).toBe(linked)
   })
