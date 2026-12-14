@@ -41,8 +41,8 @@ const recipeInput = z.object({
 const details = { source: z.string().trim().max(120), sourceUrl: webAddress, note, photoId: id.nullable() }
 
 /**
- * A step that is as it was opened is linked only to ingredients that were just changed. Another one can
- * have the amount of the step by chance, because of this day's servings.
+ * A step that is as it was opened is linked only to ingredients that are new or just got their amount.
+ * Another one can have the amount of the step by chance, or the step uses only part of it.
  */
 function toRecipe(input: z.output<typeof recipeInput>, opened?: Recipe): Recipe {
   const isAsOpened = (step: { id?: string; text: string }) => opened?.steps.some((o) => o.id === step.id && o.text === step.text)
@@ -55,8 +55,8 @@ function toRecipe(input: z.output<typeof recipeInput>, opened?: Recipe): Recipe 
     unit: normalUnit(i.unit),
     ...(i.isOptional && { isOptional: true }),
   }))
-  const changed = ingredients.filter((i) => !opened?.ingredients.some((o) => o.id === i.id && o.food === i.food && o.amount === i.amount && o.unit === i.unit))
-  return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: isAsOpened(s) ? linkStep(s.text, changed, ingredients) : linkStep(s.text, ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
+  const filledIn = ingredients.filter((i) => !opened?.ingredients.some((o) => o.id === i.id && o.food === i.food && o.amount !== null))
+  return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: isAsOpened(s) ? linkStep(s.text, filledIn, ingredients) : linkStep(s.text, ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
 }
 
 /** "asian" and "Asian" are one tag, spelled the way the household first wrote it. */

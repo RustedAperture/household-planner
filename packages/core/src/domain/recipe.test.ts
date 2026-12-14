@@ -68,6 +68,7 @@ describe('linking typed steps', () => {
     ['Bake at 300 degrees in a 30 cm pan.', 'Bake at 300 degrees in a 30 cm pan.'],
     ['Simmer 30 minutes with 150 g butter.', 'Simmer 30 minutes with 150 g butter.'],
     ...['Cook 2 minutes. Eggs should be set.', 'Cook 2 minutes, eggs last.', 'After a 2-minute rest, add the eggs.', 'Fry 2–3 minutes, add eggs.', 'Fry 1 to 2 min with eggs.', 'Cut 2-inch pieces, add eggs.', 'Braise 2 hrs, eggs last.', 'Heat to 2° with eggs.', 'Cook 2:00, eggs last.', 'Boil 2‑minute eggs.', 'Cut into 2" pieces, add eggs.', 'Cook for 2 (or 3) minutes with eggs.', 'Cook for 1 (or 2) minutes, eggs last.', 'Boil (2 to 3) minutes with eggs.', 'Boil 2m, eggs last.', 'Microwave 2s, eggs last.'].map((text) => [text, text]),
+    ...['Add 1-2 cloves garlic.', 'Add 1 to 2 cloves garlic.', 'Whisk 1 or 2 eggs.', 'Heat ¼–½ tbsp olive oil.'].map((text) => [text, text]),
     ['Heat ½ tbsp. olive oil, then 2 eggs.', 'Heat {i:oil}. olive oil, then {i:egg} eggs.'],
   ])('%s', (typed, linked) => {
     expect(linkStep(typed, pasta.ingredients)).toBe(linked)
@@ -75,7 +76,7 @@ describe('linking typed steps', () => {
   })
 
   const ingredient = (food: string, amount: number, unit: string) => ({ id: food, food, amount, unit })
-  const unchanged = [ingredient('Olive oil', 2, 'tbsp'), ingredient('Garlic', 2, 'tbsp'), ingredient('Chicken broth', 1, 'cup'), ingredient('Rice vinegar', 1, 'tbsp'), ingredient('Red onion', 2, ''), ingredient('Cream', 2, 'cup')]
+  const unchanged = [ingredient('Olive oil', 2, 'tbsp'), ingredient('Garlic', 2, 'tbsp'), ingredient('Chicken broth', 1, 'cup'), ingredient('Rice vinegar', 1, 'tbsp'), ingredient('Red onion', 2, ''), ingredient('Cream', 2, 'cup'), ingredient('Red pepper flakes', 2, 'tsp')]
   test.each([
     ['Heat 1 tbsp olive oil.', [ingredient('Chili oil', 1, 'tbsp')], 'Heat 1 tbsp olive oil.'],
     ['Fry 1 tbsp garlic with ginger.', [ingredient('Ginger', 1, 'tbsp')], 'Fry 1 tbsp garlic with ginger.'],
@@ -84,6 +85,8 @@ describe('linking typed steps', () => {
     ['Add 150 g rice.', [ingredient('Rice', 150, 'g')], 'Add {i:Rice} rice.'],
     ['Whisk 2 eggs.', [ingredient('Eggs', 2, '')], 'Whisk {i:Eggs} eggs.'],
     ['Add 1 tbsp rice vinegar.', [ingredient('Rice', 1, 'tbsp')], 'Add 1 tbsp rice vinegar.'],
+    ['Beat in 1 cup rice cheese.', [ingredient('Rice', 1, 'cup'), ingredient('Rice cheese (soft)', 2, 'cup')], 'Beat in 1 cup rice cheese.'],
+    ['Add 1 tsp pepper flakes.', [ingredient('Pepper', 1, 'tsp')], 'Add 1 tsp pepper flakes.'],
     ['Add 1 tbsp chopped red onion.', [ingredient('Chopped green onion', 1, 'tbsp')], 'Add 1 tbsp chopped red onion.'],
     ['Stir in 1 cup cream, cheese and herbs.', [ingredient('Cream cheese', 1, 'cup')], 'Stir in 1 cup cream, cheese and herbs.'],
   ])('in a step nobody touched, %s', (text, changed, linked) => {

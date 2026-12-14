@@ -30,6 +30,9 @@ export interface DayChange {
 /** What follows the number in "2 minutes", "2-minute", "2 to 3 hrs", "2:30", "300°" or "2-inch". None of them scale. */
 const FIXED_SIZE = new RegExp(`^(?:\\s*\\(?(?:[-‐‑–—]|to|or)\\s*${NUMBER_PATTERN})?[\\s)‐‑-]*(?:(?:more|extra|full)\\s+)?(?:["”″°]|:\\d|(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|degrees?|cm|mm|inch|inches)\\b)`, 'i')
 
+/** What comes before the second number of "2–3 cloves". Scaling only that one would give "2–6 cloves". */
+const RANGE_START = new RegExp(`${NUMBER_PATTERN}\\s*(?:[-‐‑–—]|to|or)\\s*$`, 'i')
+
 const TOKEN = /\{i:([^}]+)\}/g
 
 export function scaleIngredients(ingredients: readonly Ingredient[], from: number, to: number): Ingredient[] {
@@ -56,7 +59,7 @@ export function linkStep(text: string, ingredients: readonly Ingredient[], all?:
   return text.replace(pattern, (match, offset: number) => {
     if (linked.some(([start, end]) => start <= offset && offset < end)) return match
     const [bare] = new RegExp(`^${NUMBER_PATTERN}`).exec(match)!
-    if (FIXED_SIZE.test(text.slice(offset + bare.length))) return match
+    if (FIXED_SIZE.test(text.slice(offset + bare.length)) || RANGE_START.test(text.slice(0, offset))) return match
     const rest = text.slice(offset + match.length)
     // "2 tbsp. olive oil" goes on after its full stop. "Cook 2 minutes. Eggs" does not.
     const sentence = (isUnit(match.slice(bare.length).trim()) ? rest.replace(/^\./, '') : rest).split(/[.;!?]/)[0]!
@@ -85,13 +88,15 @@ function byDistance(candidates: Ingredient[], after: string[]): Ingredient | nul
   return ranked.length > 1 && ranked[0]!.at === ranked[1]!.at ? null : (ranked[0]?.i ?? null)
 }
 
-/** "Rice vinegar, then" starts with the full name of rice and of rice vinegar, and the longer one is meant. */
+/** The only one whose full name the phrase starts with, unless it goes on with a word of another one: "rice vinegar" is not rice. */
 function namedInFull(ingredients: readonly Ingredient[], phrase: string): Ingredient | null {
   const words = foodWords(phrase.split(',')[0]!)
-  const size = (i: Ingredient) => foodWords(i.food).length
-  const named = ingredients.filter((i) => size(i) > 0 && foodWords(i.food).every((w, n) => w === words[n]))
-  const longest = named.filter((i) => size(i) === Math.max(...named.map(size)))
-  return longest.length === 1 ? longest[0]! : null
+  const named = ingredients.filter((i) => {
+    const name = foodWords(i.food)
+    const next = words[name.length]
+    return name.length > 0 && name.every((w, n) => w === words[n]) && !ingredients.some((other) => other !== i && next && foodWords(other.food).includes(next))
+  })
+  return named.length === 1 ? named[0]! : null
 }
 
 const isEqual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
