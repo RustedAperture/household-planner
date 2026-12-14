@@ -316,6 +316,22 @@ test('names that were typed are saved by Confirm too, and an unnamed item can ch
   expect(receipt.lines.map((l) => [l.name, receipt.categories.find((c) => c.id === l.categoryId)?.name])).toEqual([['Plum jam', undefined], ['QQ WIBB', 'Pets']])
 })
 
+test('no name can be typed while Confirm is saving', async ({ readingApp: app, reader, browser }) => {
+  addStore(app)
+  const { page } = await app.phone(browser, 'alex')
+  await readOne(page, reader, printed('MAPLE FOODS', 'ZZ BLORP 4.00', 'QQ WIBB 3.00', 'TOTAL 7.00'))
+  await page.getByRole('link', { name: /Maple Foods/ }).click()
+  const group = page.getByRole('region', { name: 'Name these' })
+  await group.getByLabel('Name for ZZ BLORP').fill('Plum jam')
+  let send = () => {}
+  const isHeld = new Promise<void>((resolve) => { send = resolve })
+  await page.route('**/api/change', async (route) => { await isHeld; await route.continue() })
+  await button(page, 'Confirm').click()
+  await expect(group.getByLabel('Name for QQ WIBB')).toBeDisabled()
+  send()
+  await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
+})
+
 test('a tax that looks like an item has to be looked at', async ({ readingApp: app, reader, browser }) => {
   addStore(app)
   const { page } = await app.phone(browser, 'alex')

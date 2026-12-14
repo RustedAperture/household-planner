@@ -31,16 +31,20 @@ const PRICE = /(-)?\s?\$?\s?(-)?(\d{1,3},\d{3}|\d{1,5})\s?[.,]\s?(\d{2})\s?(-)?\
 const PRODUCT_NUMBER = /^\W*(?:\((\d+)\)\s?)?\d[\d-]{3,}\s+/
 /** The letters before a price. H is taxed. The others say which points or returns apply. */
 const CODE = /\s+\d?(H?MRJ|H?RQ)$/
-const DEPARTMENT = /^\d{2}\s?-\s?[A-Z]/
+const DEPARTMENT = /^\d{2}\s?-\s?(?!PA?C?K\b)[A-Z]/
 const NOT_AN_ITEM = /^\W*(saving|saved|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|\ba?mount\b|stamp earn|items?\(s\)|items? sold/i
 /** Only at the start, because "BIRTHDAY CARD" is something to buy. */
-const PAYMENT = /^\W*(?:(?:total|paid|your)\s)?(mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(?:er(?:ed)?)?(?=\W*$)|card|auth)\b/i
-/** A card number, whole or with stars. Product numbers have at most 14 digits. */
-const CARD_NUMBER = /(?:[\d*][ -]?){15,19}|\*{2,}[ -]?\d+/g
+const PAYMENT = /^\W*(?:(?:total|paid|your|tender)\s)?(payment|mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(?:er(?:ed)?)?(?=\W*$)|card|auth)\b/i
+/** A card number, whole or partly covered. Product numbers have at most 14 digits, and the digits of a price after one don't count. */
+const CARD_NUMBER = /(?:[\d*][ -]?){14,18}[\d*](?!\d*[.,]\d{2})|(?:\*{2,}|[Xx]{4,})[ -]?\d{4}(?!\d*[.,]\d)/g
+/** The number a store pays its taxes under. Its row starts like a tax row. */
+const TAX_NUMBER = /(?:\d[ -]?){9}/
 const DISCOUNT = /multiple ?buy|set ?price|\bbogo\b|discount|coupon|rebate/i
 const TAX = /^[HGPT]?(HST|GST|PST|QST|TAX|SALESTAX|GSTHST|HSTGST)(ON|BC)?$/
 const TAX_TOTAL = /^(TAXTOTAL|TOTALTAX(ES)?)$/
-const DETAIL = /@|^\W*\d+[.,]\d+\s?kg\b|^\W*\$\s?\d|^qty/i
+const DETAIL = /@|^\W*\d+[.,]\d+\s?kg\b|^\W*\d+\s?kg\W*$|^\W*(?:net|wt|weight)\W*\d|^\W*\$\s?\d|^qty/i
+/** Words on a coupon that don't say which item it is for. */
+const ANY_COUPON = /^(member|store|club|loyalty|instant|\d+)$/
 const BY_COUNT = /(\d+)\s?(?:ea)?\s?@\s?\$?\s?(\d+)[.,](\d{2})/i
 const BY_WEIGHT = /(\d+[.,]\d+)\s?kg\s?(?:net)?\s?@\s?\$?\s?(\d+)[.,](\d{2})\s?\/\s?kg/i
 /** What one tax or two together come to in a Canadian province, in percent. */
@@ -119,12 +123,13 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
     awaited = null
 
     if (TAX_TOTAL.test(letters)) {
-      if (cents !== null) taxTotal = cents
+      if (cents === null) isPriceMissing = true
+      else taxTotal = cents
       continue
     }
     if (TAX.test(letters)) {
-      if (cents === null) isPriceMissing = true
-      else taxes += cents
+      if (cents !== null) taxes += cents
+      else if (!TAX_NUMBER.test(row)) isPriceMissing = true
       continue
     }
     if (isLabel.subtotal(tight)) {
@@ -157,8 +162,9 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
     const last = items.at(-1)
     if (cents !== null && last && (isNegative || DISCOUNT.test(tight) || DISCOUNT.test(label))) {
       // Some stores print every coupon below the last item, with the name of what it is for.
-      const meant = foodWords(label.replace(DISCOUNT, '')).filter((w) => w.length >= 3)
-      const item = items.findLast((i) => foodWords(i.rawText).some((w) => meant.includes(w))) ?? last
+      const meant = foodWords(label.replace(DISCOUNT, '')).filter((w) => !ANY_COUPON.test(w))
+      const isFor = (i: Item) => meant.length > 0 && meant.every((w) => foodWords(i.rawText).includes(w))
+      const item = items.findLast(isFor) ?? last
       if (isOffTaken) item.cents -= Math.abs(cents)
       continue
     }

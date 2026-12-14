@@ -111,6 +111,7 @@ function Review({ data }: { data: ReceiptData }) {
   const setLineNames = useChange('nameLines')
   const [names, setNames] = useState<Record<string, string>>({})
   const confirm = useChange('confirmReceipt')
+  const [isConfirming, setIsConfirming] = useState(false)
   const remove = useChange('removeReceipt')
   const acceptTax = useChange('acceptTax')
   const isConfirmed = data.status === 'confirmed'
@@ -195,7 +196,8 @@ function Review({ data }: { data: ReceiptData }) {
             )}
 
             {unsure.length > 0 && <Section title="Is this correct?">{unsure.map((l) => <NameCheck key={l.id} line={l} items={data.items} />)}</Section>}
-            {unnamed.length > 0 && <NameLines lines={unnamed} foods={data.foods} names={names} isBusy={setLineNames.isBusy} canSave={given.length > 0} onChange={setNames} onSave={() => void saveNames()} onOpen={setOpenLine} />}
+            {/* A name typed after Confirm was tapped would be lost. */}
+            {unnamed.length > 0 && <fieldset disabled={isConfirming} className="contents"><NameLines lines={unnamed} foods={data.foods} names={names} isBusy={setLineNames.isBusy} canSave={given.length > 0} onChange={setNames} onSave={() => void saveNames()} onOpen={setOpenLine} /></fieldset>}
           </Column>
           <Column>
             {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
@@ -220,10 +222,11 @@ function Review({ data }: { data: ReceiptData }) {
       <Footer>
         <div className="flex gap-2.5">
           <Button look="outline" href={`/receipt/edit?id=${data.id}`} className={isConfirmed ? 'flex-1' : ''}>Edit</Button>
-          {!isConfirmed && <Button className="flex-1" disabled={confirm.isBusy || setLineNames.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
-            if (!(await saveNotes())) return
-            const version = await saveNames()
+          {!isConfirmed && <Button className="flex-1" disabled={isConfirming || setLineNames.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
+            setIsConfirming(true)
+            const version = (await saveNotes()) ? await saveNames() : null
             if (version !== null && (await confirm.run({ receiptId: data.id, version }))) back('/receipts')
+            setIsConfirming(false)
           }}>Confirm</Button>}
         </div>
       </Footer>

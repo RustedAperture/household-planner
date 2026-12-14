@@ -135,6 +135,17 @@ describe('from a photo to a draft', () => {
     expect(receiptsOf(home)).toMatchObject({ drafts: [], readings: [{ missing: ['store'] }] })
   })
 
+  it('knows a removed store again once a person picks it, without preferring it', () => {
+    const home = testHousehold()
+    const storeId = addStore(home, 'Maple Foods')
+    home.run(home.alex, 'removeStore', { storeId })
+    const typed = { store: 'Maple Foods', boughtOn: '2026-12-11', totalCents: 400, lines: [{ rawText: 'JAM', name: 'Jam', cents: 400 }] }
+    home.run(home.alex, 'saveReceipt', { receiptId: home.readPhoto(JAM), version: 0, ...typed })
+    const next = home.readPhoto(JAM.replaceAll('4.00', '5.00'))
+    expect(receiptsOf(home).drafts).toContainEqual(expect.objectContaining({ id: next, store: 'Maple Foods' }))
+    expect(home.db.select().from(schema.store).all()).toMatchObject([{ id: storeId, isPreferred: false }])
+  })
+
   it('reads the oldest photo first, also after the person who sent it left', () => {
     const home = testHousehold()
     const [first, second] = [home.addPhoto(), home.addPhoto()]

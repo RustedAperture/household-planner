@@ -145,11 +145,11 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   const printed = reading?.printed
   const isRead = before ? before.isRead : Boolean(printed)
 
-  let storeId = storeNamed(db, householdId, input.store)?.id
-  if (!storeId) {
-    storeId = randomUUID()
-    change.insert('store', { id: storeId, name: input.store, position: nextPosition(db, householdId, 'store'), isPreferred: false })
-  }
+  const sameStore = storeNamed(db, householdId, input.store)
+  const storeId = sameStore?.id ?? randomUUID()
+  if (!sameStore) change.insert('store', { id: storeId, name: input.store, position: nextPosition(db, householdId, 'store'), isPreferred: false })
+  // A removed store is never matched to a photo, so it would be asked for on every receipt.
+  else if (sameStore.removedAt !== null && before?.storeId !== storeId) change.update('store', storeId, { removedAt: null, isPreferred: false })
   const nearby = db
     .select()
     .from(trip)

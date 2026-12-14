@@ -75,10 +75,10 @@ export interface KnownStore {
 const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Rows that are on receipts of many stores. One of them must never be remembered as the name of one store. */
 const ON_ANY_RECEIPT = /^\W*(welcome|thank|member|customer|cashier|receipt|invoice|sale|copy|approved|visa|master ?card|debit|credit|card)\b/i
-/** A long number is a member's or a phone number, not part of a store's name. */
-const isNameLike = (heading: string) => /^\W*[A-Za-z]/.test(heading) && heading.replace(/[^A-Za-z]/g, '').length >= 3 && !/\d{4}/.test(heading) && !ON_ANY_RECEIPT.test(heading)
+/** A store's name can have its branch number. More digits are a member's or a phone number. */
+const isNameLike = (heading: string) => /^\W*[A-Za-z]/.test(heading) && heading.replace(/[^A-Za-z]/g, '').length >= 3 && heading.replace(/\D/g, '').length <= 5 && !ON_ANY_RECEIPT.test(heading)
 
-/** `printed` is the heading the store was found by, or the best guess at its name. */
+/** `printed` is the heading the store was found by, or the best guess at its name. Empty when that row has more than a name. */
 export function findStore(headings: readonly string[], stores: readonly KnownStore[]): { storeId: string | null; printed: string } {
   const places = [...headings, ...headings.slice(1).map((h, i) => `${headings[i]} ${h}`)]
   const byLength = stores.toSorted((a, b) => b.name.length - a.name.length)
@@ -89,12 +89,12 @@ export function findStore(headings: readonly string[], stores: readonly KnownSto
     }
     return null
   }
-  return (
-    search((h, s) => squash(h) === squash(s.name)) ??
-    search((h, s) => s.printed.some((p) => squash(p) === squash(h))) ??
-    search((h, s) => {
-      const [words, wanted] = [foodWords(h), foodWords(s.name)]
-      return wanted.length > 0 && wanted.every((w) => words.includes(w))
-    }) ?? { storeId: null, printed: headings.find(isNameLike) ?? '' }
-  )
+  const named = search((h, s) => squash(h) === squash(s.name)) ?? search((h, s) => s.printed.some((p) => squash(p) === squash(h)))
+  if (named) return named
+  const within = search((h, s) => {
+    const [words, wanted] = [foodWords(h), foodWords(s.name)]
+    return wanted.length > 0 && wanted.every((w) => words.includes(w))
+  })
+  if (within) return { ...within, printed: isNameLike(within.printed) ? within.printed : '' }
+  return { storeId: null, printed: headings.find(isNameLike) ?? '' }
 }
