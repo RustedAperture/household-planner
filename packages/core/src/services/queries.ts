@@ -44,6 +44,12 @@ const query = <S extends z.ZodType, R>(definition: Query<S, R>): Query<S, R> => 
 
 const tripsOf = (db: Reader, householdId: string) => db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt))).orderBy(desc(trip.shopOn)).all()
 
+/** The list to add to. One from a past day that was shopped is not it, even if nobody said shopping is done. */
+function nextTrip(db: Reader, householdId: string, today: string) {
+  const open = tripsOf(db, householdId).filter((t) => t.doneAt === null).reverse()
+  return open.find((t) => t.shopOn >= today) ?? open.findLast((t) => liveMarks(db, householdId, t.id).size === 0) ?? null
+}
+
 const receiptsWhere = (db: Reader, householdId: string, status: 'draft' | 'confirmed') =>
   db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.status, status), isNull(receipt.removedAt))).orderBy(desc(receipt.boughtOn), desc(receipt.createdAt)).all()
 
@@ -157,9 +163,11 @@ export const queries = {
       const shopDays = new Set(trips.map((t) => t.shopOn))
       const yesterday = plannedBetween(db, householdId, addDays(today, -1), addDays(today, -1))[0]
       const period = loadPeriods(db, householdId).containing(today)
+      const next = nextTrip(db, householdId, today)
       return {
         today,
         page,
+        trip: next && { id: next.id, shopOn: next.shopOn },
         range: dayRange(first, end),
         gymDays: home.gymDays,
         days: daysFrom(first, PLAN_DAYS).map((d) => {
@@ -195,9 +203,7 @@ export const queries = {
     input: z.object({}),
     run(db, { householdId }, _, now) {
       const today = dayIn(householdOf(db, householdId).timeZone, now)
-      const open = tripsOf(db, householdId).filter((t) => t.doneAt === null).reverse()
-      // A list from a past day that was shopped is not the next one, even if nobody said shopping is done.
-      const next = open.find((t) => t.shopOn >= today) ?? open.findLast((t) => liveMarks(db, householdId, t.id).size === 0)
+      const next = nextTrip(db, householdId, today)
       const onList = new Set(next ? tripItems(db, householdId, next.id).filter((i) => i.removedAt === null).map((i) => i.foodKey) : [])
       const pantry = pantryItems(db, householdId)
       const food = (name: string) => {

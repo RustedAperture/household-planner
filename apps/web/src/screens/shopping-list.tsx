@@ -1,13 +1,14 @@
 'use client'
 
 import { byDepartment, byStore, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
-import { Ban, Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, Plus, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { Ban, Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { fetchRead, useChange } from '@/client/api'
-import { followTrip } from '@/client/live'
+import { useList } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
 import { shoppingStore, type ShoppingState, type ShoppingStore } from '@/client/shopping-store'
 import { toast } from '@/client/toast'
+import { AddItem } from '@/components/add-item'
 import { Avatar, Empty, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { SwipeRow } from '@/components/swipe-row'
 import { Bar, Button, CheckBox, cn, IconButton } from '@/components/ui'
@@ -22,11 +23,7 @@ export function ShoppingList() {
 
 function TripList({ tripId, openItemId }: { tripId: string; openItemId?: string }) {
   const store = shoppingStore(tripId)
-  const state = useSyncExternalStore(store.subscribe, store.getState)
-  useEffect(() => {
-    followTrip(tripId)
-    return () => followTrip(null)
-  }, [tripId])
+  const state = useList(store)
   useReplacedNotices(state.view)
 
   if (!state.isLoaded) return null
@@ -428,27 +425,9 @@ function CheckRow({ check, tripId }: { check: Check; tripId: string }) {
   )
 }
 
-function AddBar({ store }: { store: ShoppingStore }) {
-  const [name, setName] = useState('')
-  return (
-    <form
-      className="bottom-bar pt-3 pb-[max(14px,calc(env(safe-area-inset-bottom)-10px))]"
-      onSubmit={async (event) => {
-        event.preventDefault()
-        const typed = name.trim()
-        if (!typed) return
-        setName('')
-        const itemId = await store.add({ name: typed, storeId: null })
-        // It may belong to a department that is not open now.
-        const department = store.getState().view?.items.find((i) => i.id === itemId)?.department
-        if (department) toast(`${typed} added to ${department}`)
-      }}
-    >
-      <div className={cn(PAGE, 'flex gap-2 px-5')}>
-      <input aria-label="Add an item" placeholder="Add an item" value={name} onChange={(e) => setName(e.target.value)} enterKeyHint="done" autoComplete="off" maxLength={120} className="h-12 min-w-0 flex-1 rounded-[10px] border border-input bg-card px-3.5 text-base" />
-      <Button type="submit" size="icon" icon={Plus} aria-label="Add item" />
-      </div>
-    </form>
-  )
-}
+const AddBar = ({ store }: { store: ShoppingStore }) => (
+  <div className="bottom-bar pt-3 pb-[max(14px,calc(env(safe-area-inset-bottom)-10px))]">
+    <AddItem store={store} className={cn(PAGE, 'px-5')} />
+  </div>
+)
 

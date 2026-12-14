@@ -400,6 +400,18 @@ test('a swipe to the right buys, a swipe to the left skips, and both can be take
   await expect.poll(marks).toEqual({ Milk: [], Butter: [] })
 })
 
+test('an item added from Home goes on the next list, and shows on the other phone’s Home', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk'])
+  const alex = await app.phone(browser, 'alex')
+  const sam = await app.phone(browser, 'sam')
+  const card = (page: Page) => page.getByRole('region', { name: 'Shopping list' })
+  await expect(card(sam.page)).toContainText('1 to buy')
+  await card(alex.page).getByLabel('Add an item').fill('Eggs')
+  await card(alex.page).getByRole('button', { name: 'Add item' }).click()
+  for (const { page } of [alex, sam]) await expect(card(page).getByRole('listitem')).toHaveText(['Eggs', 'Milk'])
+  expect(app.list(tripId).map((i) => i.name)).toEqual(['Milk', 'Eggs'])
+})
+
 test('departments go in the order they were dragged into, on both phones', async ({ app, browser }) => {
   const tripId = app.addTrip([])
   for (const name of ['Lemons', 'Bread', 'Butter']) app.run('addItem', { tripId, itemId: randomUUID(), name })

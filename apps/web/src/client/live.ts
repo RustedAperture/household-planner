@@ -3,14 +3,20 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { queryClient } from './api'
 import { savedMember } from './saved'
-import { shoppingStore } from './shopping-store'
+import { shoppingStore, type ShoppingState, type ShoppingStore } from './shopping-store'
 
 let rev = 0
 let openTripId: string | null = null
 const listeners = new Set<() => void>()
 
 /** The list on screen follows live changes through its own store. */
-export const followTrip = (tripId: string | null) => void (openTripId = tripId)
+export function useList(store: ShoppingStore): ShoppingState {
+  useEffect(() => {
+    openTripId = store.tripId
+    return () => void (openTripId = null)
+  }, [store])
+  return useSyncExternalStore(store.subscribe, store.getState)
+}
 
 export const useRev = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => rev)
 

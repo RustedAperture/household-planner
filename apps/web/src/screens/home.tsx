@@ -1,11 +1,14 @@
 'use client'
 
-import { dayOfMonth, formatMoney, longDate, weekday } from '@planner/core/domain'
+import { dayOfMonth, formatAmount, formatMoney, longDate, shortDate, statusOf, weekday } from '@planner/core/domain'
 import type { QueryResult } from '@planner/core'
 import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Undo2, Utensils } from 'lucide-react'
 import { useChange, useRead } from '@/client/api'
+import { useList } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
+import { shoppingStore } from '@/client/shopping-store'
 import { toast } from '@/client/toast'
+import { AddItem } from '@/components/add-item'
 import { DINNER_TYPES, DinnerTag, Head, Nav, PAGE, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Forward, IconButton } from '@/components/ui'
 
@@ -59,8 +62,14 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
       <div className="flex flex-1 flex-col wide:col-start-1">
         <DayCard day={picked} today={data.today} />
       </div>
-      <div className="flex flex-col wide:col-start-2 wide:row-span-3 wide:row-start-1">
+      <div className="flex flex-col gap-3.5 wide:col-start-2 wide:row-span-3 wide:row-start-1">
         <BudgetCard data={data} />
+        {data.trip ? <ListCard key={data.trip.id} trip={data.trip} /> : (
+          <Card className="gap-3.5 p-4">
+            <p className="font-semibold">No shopping trip is planned</p>
+            <Button look="outline" icon={Plus} href="/trips/new">Start a new trip</Button>
+          </Card>
+        )}
       </div>
     </main>
   )
@@ -130,7 +139,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
     if (await cooked.run({ plannedId: planned.id })) toast(`${dinner.name} is cooked`)
   }
   return (
-    <section aria-label={label} className="relative flex min-h-40 flex-1 flex-col justify-end overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
+    <section aria-label={label} className="relative flex min-h-[max(14rem,33dvh)] flex-1 flex-col justify-end wide:min-h-40 overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
       {dinner.photoId && <img src={`/api/photos/${dinner.photoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
       <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0" />
       {/* Dark behind the whole text block and fading out above it, so white text is readable over any photo. */}
@@ -160,6 +169,36 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
         </div>
       </div>
       <div className="pointer-events-none absolute top-3.5 right-3.5"><DinnerTag type={dinner.type} /></div>
+    </section>
+  )
+}
+
+const NEWEST = 4
+
+/** Adds to the next list without opening it, with what was added last so a new item is seen to arrive. */
+function ListCard({ trip }: { trip: NonNullable<HomeData['trip']> }) {
+  const store = shoppingStore(trip.id)
+  const { view } = useList(store)
+  const left = (view?.items ?? []).filter((i) => statusOf(i.marks) === 'todo').sort((a, b) => b.position - a.position)
+  const href = `/trip?id=${trip.id}`
+  return (
+    <section aria-label="Shopping list" className="flex flex-col rounded-[14px] border bg-card px-4 pt-3 pb-1">
+      <Link href={href} className="mb-3 flex items-center gap-2 text-inherit no-underline">
+        <span className="flex-1 font-semibold">Shopping on {shortDate(trip.shopOn)}</span>
+        {view && <span className="text-sm text-muted-foreground">{left.length} to buy</span>}
+        <Forward />
+      </Link>
+      <AddItem store={store} className="mb-2" />
+      <ul className="divide-y">
+        {left.slice(0, NEWEST).map((i) => (
+          <li key={i.id}>
+            <Link href={`${href}&item=${i.id}`} className="flex min-h-11 items-center gap-3 text-inherit no-underline">
+              <span className="min-w-0 flex-1 truncate font-medium">{i.name}</span>
+              <span className="text-[15px] text-muted-foreground">{formatAmount(i)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
