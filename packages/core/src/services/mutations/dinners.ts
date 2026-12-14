@@ -40,7 +40,9 @@ const recipeInput = z.object({
 
 const details = { source: z.string().trim().max(120), sourceUrl: webAddress, note, photoId: id.nullable() }
 
-function toRecipe(input: z.output<typeof recipeInput>): Recipe {
+/** A step that is as it was opened is not read again. Its amount can match an ingredient on this day by chance. */
+function toRecipe(input: z.output<typeof recipeInput>, opened?: Recipe): Recipe {
+  const isAsOpened = (step: { id?: string; text: string }) => opened?.steps.some((o) => o.id === step.id && o.text === step.text)
   const ids = [...input.ingredients, ...input.steps].flatMap((p) => p.id ?? [])
   if (new Set(ids).size !== ids.length) throw new RuleError('bad-input', 'Two parts of the dinner have the same id.')
   const ingredients = input.ingredients.map((i) => ({
@@ -50,7 +52,7 @@ function toRecipe(input: z.output<typeof recipeInput>): Recipe {
     unit: normalUnit(i.unit),
     ...(i.isOptional && { isOptional: true }),
   }))
-  return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: linkStep(s.text, ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
+  return { ingredients, steps: input.steps.map((s) => ({ id: s.id ?? randomUUID(), text: isAsOpened(s) ? s.text : linkStep(s.text, ingredients), ...(s.minutes && { minutes: s.minutes }) })) }
 }
 
 /** "asian" and "Asian" are one tag, spelled the way the household first wrote it. */
@@ -325,12 +327,12 @@ export const dinnerMutations = {
         input.isOverwriting,
       )
 
-      const edited = toRecipe(input.recipe)
       const dayChange = (planned?.dayChange ?? null) as DayChange | null
       const current = planned ? recipeForDay(dinner.recipe, dayChange) : dinner.recipe
       // A cooked day shows the recipe as it was then. Saving it must not put back what was changed on the dinner since.
       const opened = planned?.cooked ?? { recipe: current, servings: dinner.servings }
       const shown = { ...opened.recipe, ingredients: scaleIngredients(opened.recipe.ingredients, opened.servings, input.servings) }
+      const edited = toRecipe(input.recipe, shown)
       const result = editRecipe(current, shown, edited, input.servings, dinner.servings)
 
       if (input.scope === 'day') {

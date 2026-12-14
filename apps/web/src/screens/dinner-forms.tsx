@@ -220,7 +220,7 @@ export function EditDinner() {
   // The form keeps what it opened with, so a change from the other phone cannot wipe out typing. That has to
   // be what the server has now: amounts typed for 3 servings are wrong on a day that was just set to 4.
   const [opened, setOpened] = useState<QueryResult<'dinner'>>()
-  if (data && isFetchedAfterMount && !opened) setOpened(data)
+  if (data && isFetchedAfterMount && !error && !opened) setOpened(data)
   if (!opened) return <Screen><Top title="Edit dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
   return <EditForm data={opened} />
 }

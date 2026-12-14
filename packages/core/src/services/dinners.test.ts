@@ -101,6 +101,17 @@ describe('editing a dinner', () => {
     expect(riceOn(home, second)).toBe(saved)
   })
 
+  it('leaves a step alone that only uses part of an ingredient, also when its amount matches for this day', () => {
+    const home = testHousehold()
+    const { dinnerId } = home.run(home.alex, 'addDinner', { dinnerId: randomUUID(), name: 'Pasta', type: 'Carb', servings: 4, recipe: { ingredients: [{ food: 'Olive oil', amount: 2, unit: 'tbsp' }, { food: 'Rice', amount: 200, unit: 'g' }], steps: [{ text: 'Heat 1 tbsp olive oil.' }] } }).value
+    const { plannedId } = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId }).value
+    home.run(home.alex, 'setDayServings', { plannedId, servings: 2 })
+    const { ingredients, steps, rev } = dinnerOn(home, plannedId)
+    const recipe = { ingredients: ingredients.map(({ id, food, unit, amount }) => ({ id, food, unit, amount: food === 'Rice' ? 150 : amount })), steps: steps.map(({ id, text }) => ({ id, text })) }
+    home.run(home.alex, 'editRecipe', { dinnerId, plannedId, scope: 'all', servings: 2, recipe, seenRev: rev })
+    expect(home.db.select().from(schema.dinner).get()!.recipe.steps[0]!.text).toBe('Heat 1 tbsp olive oil.')
+  })
+
   it('is refused when someone else changed it after it was opened', () => {
     const { home, first, dinnerId } = plannedTwice()
     const { rev } = dinnerOn(home, first)

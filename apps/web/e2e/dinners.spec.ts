@@ -48,12 +48,17 @@ test('a change for one day leaves the other days alone, and servings scale the s
   const { page } = await app.phone(browser, 'alex')
 
   await page.goto(`/dinner?planned=${one}`)
+  // With a slow signal the form must still open for the servings that were just chosen.
+  await page.route('**/api/change', async (route) => {
+    await new Promise((done) => setTimeout(done, 400))
+    await route.continue()
+  })
   await button(page, 'One more: Servings').click()
   await button(page, 'One more: Servings').click()
   await expect(page.getByText('Boil 400 g spaghetti.')).toBeVisible()
-  await expect.poll(() => app.read('dinner', { plannedId: one }).servings).toBe(4)
-
   await page.getByRole('link', { name: 'Edit dinner' }).click()
+  await expect(page.getByText('Serves 4')).toBeVisible()
+  await page.unroute('**/api/change')
   await page.getByLabel('Amount of Spaghetti').fill('500 g')
   await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Boil 500 g spaghetti.')
   const onlyThisDay = button(page, `Only for ${monthDay(addDays(today, 1))}`)
