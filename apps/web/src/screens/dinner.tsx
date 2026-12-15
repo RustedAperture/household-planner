@@ -19,10 +19,10 @@ export function Dinner() {
   const { data, error, refetch } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') })
   const home = useRead('home')
   if (!data) return <Screen><Top title="Dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
-  return <Details data={data} today={home.data?.today ?? ''} hasTrip={Boolean(home.data?.trip)} startsWithSteps={get('tab') === 'steps'} startsWithSauces={get('sauces')?.split(',')} />
+  return <Details data={data} today={home.data?.today ?? ''} nextTripId={home.data?.trip?.id ?? null} startsWithSteps={get('tab') === 'steps'} startsWithSauces={get('sauces')?.split(',')} />
 }
 
-function Details({ data, today, hasTrip, startsWithSteps, startsWithSauces }: { data: DinnerData; today: string; /** A shopping trip that baking can go on. */ hasTrip: boolean; startsWithSteps: boolean; /** Opens the choice of sauces with these ticked. */ startsWithSauces?: string[] }) {
+function Details({ data, today, nextTripId, startsWithSteps, startsWithSauces }: { data: DinnerData; today: string; /** The shopping trip that baking goes on. */ nextTripId: string | null; startsWithSteps: boolean; /** Opens the choice of sauces with these ticked. */ startsWithSauces?: string[] }) {
   const { dinner, planned } = data
   const isEasy = dinner.type === 'Easy'
   const isSauce = data.batch !== null
@@ -45,6 +45,10 @@ function Details({ data, today, hasTrip, startsWithSteps, startsWithSauces }: { 
   const makeBatch = useChange('makeBatch')
   const bakeThisTrip = useChange('bakeThisTrip')
   const markBaked = useChange('markBaked')
+  const undoBaked = useChange('undoBaked')
+  const isBakeWaiting = data.bake?.bakedAt === null
+  // An entry left unbaked on a finished trip must not keep the recipe off the next one.
+  const canBakeThisTrip = nextTripId !== null && !(isBakeWaiting && data.bake!.tripId === nextTripId)
   useEffect(() => setServings(data.servings), [data.servings])
 
   const changeServings = (next: number) => {
@@ -86,7 +90,14 @@ function Details({ data, today, hasTrip, startsWithSteps, startsWithSauces }: { 
           {dinner.tags.length > 0 && <span className="text-[15px] text-muted-foreground">{dinner.tags.join(', ')}</span>}
           {dinner.rating > 0 && <Stars count={dinner.rating} size={18} />}
           {data.batch && <span className="text-[15px] text-muted-foreground">{batchText(data.batch.makes, data.batch.dinnersLeft)}</span>}
-          {data.bake && <span className="text-[15px] text-muted-foreground">{data.bake.bakedAt === null ? `On the ${shortDate(data.bake.shopOn)} trip` : `Baked ${shortDate(dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, data.bake.bakedAt))}`}</span>}
+          {data.bake && (data.bake.bakedAt === null ? <span className="text-[15px] text-muted-foreground">{`On the ${shortDate(data.bake.shopOn)} trip`}</span> : (
+            <span className="flex items-center gap-2 text-[15px] text-muted-foreground">
+              {`Baked ${shortDate(dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, data.bake.bakedAt))}`}
+              <button type="button" className="-my-2 h-11 font-medium text-link disabled:opacity-60" disabled={undoBaked.isBusy} onClick={async () => {
+                if (await undoBaked.run({ bakeId: data.bake!.id })) toast('Baking taken back')
+              }}>Undo</button>
+            </span>
+          ))}
         </div>
         {servingsPicker('hidden wide:flex')}
       </div>
@@ -125,17 +136,19 @@ function Details({ data, today, hasTrip, startsWithSteps, startsWithSauces }: { 
           {isSauce ? <Button icon={CookingPot} disabled={makeBatch.isBusy} onClick={async () => {
             if (await makeBatch.run({ batchId, sauceId: dinner.id })) setOpen('batch')
           }}>Made a batch</Button>
-            : isBaking ? (data.bake?.bakedAt === null ? <Button icon={CookingPot} disabled={markBaked.isBusy} onClick={async () => {
-              const done = await markBaked.run({ dinnerId: dinner.id })
-              if (done) {
-                setBatchId(done.value.bakeId)
-                setOpen('batch')
-              }
-            }}>Baked it</Button>
-              : hasTrip ? <Button icon={ShoppingCart} disabled={bakeThisTrip.isBusy} onClick={async () => {
+            : isBaking ? (<>
+              {isBakeWaiting && <Button icon={CookingPot} disabled={markBaked.isBusy} onClick={async () => {
+                const done = await markBaked.run({ dinnerId: dinner.id })
+                if (done) {
+                  setBatchId(done.value.bakeId)
+                  setOpen('batch')
+                }
+              }}>Baked it</Button>}
+              {canBakeThisTrip ? <Button look={isBakeWaiting ? 'outline' : 'primary'} className="flex-1" icon={ShoppingCart} disabled={bakeThisTrip.isBusy} onClick={async () => {
                 if (await bakeThisTrip.run({ bakeId, dinnerId: dinner.id })) setBakeId(crypto.randomUUID())
               }}>Bake this trip</Button>
-              : <Button look="outline" icon={ShoppingCart} href="/trips/new">Start a trip first</Button>)
+                : !isBakeWaiting && <Button look="outline" icon={ShoppingCart} href="/trips/new">Start a trip first</Button>}
+            </>)
             : !planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
             : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
             : isCooking || !hasSteps ? (

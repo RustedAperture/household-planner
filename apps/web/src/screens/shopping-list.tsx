@@ -239,7 +239,9 @@ function Baking({ view }: { view: ShoppingSnapshot }) {
         <div key={b.id} className="flex min-h-11 items-center gap-2 border-t">
           <Link href={`/dinner?id=${b.dinnerId}`} className="flex-1 py-2 text-inherit no-underline">{b.name}</Link>
           {b.bakedAt !== null ? <span className="text-sm text-muted-foreground">Baked</span>
-            : view.trip.doneAt === null && <IconButton icon={X} label={`Take ${b.name} off this trip`} className="-mr-2.5 text-muted-foreground" disabled={takeOff.isBusy} onClick={() => void takeOff.run({ bakeId: b.id })} />}
+            : view.trip.doneAt === null && <IconButton icon={X} label={`Take ${b.name} off this trip`} className="-mr-2.5 text-muted-foreground" disabled={takeOff.isBusy} onClick={async () => {
+              if (await takeOff.run({ bakeId: b.id })) await shoppingStore(view.trip.id).sync()
+            }} />}
         </div>
       ))}
     </section>

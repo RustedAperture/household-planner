@@ -45,7 +45,7 @@ The household wants to make cookies or brownies and has nowhere to keep the reci
 ### On a trip
 
 - A recipe's screen has "Bake this trip". It adds the recipe to the next trip that is not done (the open trip the list screen shows). With no such trip, the button says to start a trip first.
-- A recipe is on a trip at most once. The trip's list screen shows what is being baked, with a way to take each one off.
+- A recipe waits on a trip at most once; once baked, it can go on the same trip again. The trip's list screen shows what is being baked, with a way to take each one off.
 - Adding or taking one off never changes the list. The list offers what would change, and "Update list" does it, as for dinners.
 - The list plans the recipe's ingredients with the trip's dinners (`planTrip` → `planList`), so pantry stock, "Still have…?" and "No, we have none" work unchanged. A baking entry counts as needed on the trip's shopping day.
 - List items show that they are for the recipe, the way they name dinners.
@@ -54,9 +54,10 @@ The household wants to make cookies or brownies and has nowhere to keep the reci
 
 - "Baked it" on a recipe that is on a trip takes one off each counted ingredient, as cooking or making a sauce batch does, then shows what is left to correct right there. Undo puts it all back. It uses the same pantry movements as a sauce batch.
 - A baked entry no longer adds anything to that trip's list.
-- "Baked it" works at any time, also after the trip is done, since people bake after they shop. It marks the most recent unbaked entry for that recipe. Undo returns it to unbaked. (My call.)
+- "Baked it" works at any time, also after the trip is done, since people bake after they shop. It marks the recipe's latest entry. Undo returns it to unbaked, from the recipe screen as well as right after baking. (My call.)
 - A baked entry cannot be taken off a trip; undo it first. (My call.)
-- Once its trip is done, an unbaked entry sets nothing aside for later lists, as it no longer counts anywhere. (My call.)
+- Once its trip is done, an unbaked entry sets nothing aside for later lists, as it no longer counts anywhere, and the recipe can still go on the next trip. (My call.)
+- A food swapped on the list and bought is what Baked it takes off the pantry, as for a dinner.
 - Agents cannot press Baked it or undo it, the same rule as sauce batches.
 
 ## Constraints

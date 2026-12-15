@@ -63,8 +63,9 @@ function whatNeeds(db: Reader, householdId: string) {
     .innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
     .where(eq(plannedDinner.householdId, householdId))
     .all()
+    .map((p) => ({ ...p, bakingId: undefined }))
   const bakes = db
-    .select({ id: tripBake.id, day: trip.shopOn, name: dinner.name, removedAt: tripBake.removedAt, recipeRemovedAt: dinner.removedAt })
+    .select({ id: tripBake.id, bakingId: dinner.id, day: trip.shopOn, name: dinner.name, removedAt: tripBake.removedAt, recipeRemovedAt: dinner.removedAt })
     .from(tripBake)
     .innerJoin(dinner, and(eq(dinner.householdId, tripBake.householdId), eq(dinner.id, tripBake.dinnerId)))
     .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
@@ -397,7 +398,7 @@ export function listItems(db: Reader, householdId: string, tripId: string): List
       .filter((n) => n.tripItemId === i.id)
       .flatMap((n) => {
         const p = planned.get(n.plannedDinnerId)
-        return p && p.removedAt === null ? [{ plannedId: p.id, day: p.day, name: p.name, amount: n.amount, unit: n.unit }] : []
+        return p && p.removedAt === null ? [{ plannedId: p.id, bakingId: p.bakingId, day: p.day, name: p.name, amount: n.amount, unit: n.unit }] : []
       })
       .sort((a, b) => a.day.localeCompare(b.day)),
   }))

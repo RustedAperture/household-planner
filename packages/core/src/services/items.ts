@@ -4,7 +4,7 @@ import { statusOf } from '../domain'
 import type { Reader, Row } from './change'
 import { liveMarks } from './marks'
 
-const { tripItem, tripItemNeed, changeLog, pantryMovement, plannedDinner } = schema
+const { tripItem, tripItemNeed, changeLog, pantryMovement, plannedDinner, tripBake } = schema
 
 export type TripItemRow = Row<'tripItem'>
 
@@ -41,17 +41,23 @@ export interface StandIn {
   pantryItemId: string
 }
 
-/** Foods that someone swapped on a list and bought before the dinner was cooked. The dinner uses those, and the two foods stay apart for every other dinner. */
+/** Foods that someone swapped on a list and bought before the dinner was cooked or the baking baked. It uses those, and the two foods stay apart for everything else. */
 export function standIns(db: Reader, householdId: string): StandIn[] {
-  return db
-    .select({ plannedId: tripItemNeed.plannedDinnerId, food: tripItemNeed.foodKey, name: tripItem.name, foodKey: tripItem.foodKey, pantryItemId: pantryMovement.pantryItemId })
-    .from(tripItemNeed)
-    .innerJoin(tripItem, and(eq(tripItem.householdId, tripItemNeed.householdId), eq(tripItem.id, tripItemNeed.tripItemId)))
+  const swapped = () =>
+    db
+      .select({ plannedId: tripItemNeed.plannedDinnerId, food: tripItemNeed.foodKey, name: tripItem.name, foodKey: tripItem.foodKey, pantryItemId: pantryMovement.pantryItemId })
+      .from(tripItemNeed)
+      .innerJoin(tripItem, and(eq(tripItem.householdId, tripItemNeed.householdId), eq(tripItem.id, tripItemNeed.tripItemId)))
+      .innerJoin(pantryMovement, and(eq(pantryMovement.householdId, tripItem.householdId), eq(pantryMovement.id, sql`'item:' || ${tripItem.id}`)))
+  const forDinners = swapped()
     .innerJoin(plannedDinner, and(eq(plannedDinner.householdId, tripItemNeed.householdId), eq(plannedDinner.id, tripItemNeed.plannedDinnerId)))
-    .innerJoin(pantryMovement, and(eq(pantryMovement.householdId, tripItem.householdId), eq(pantryMovement.id, sql`'item:' || ${tripItem.id}`)))
     .where(and(eq(tripItemNeed.householdId, householdId), isNotNull(tripItem.swappedFrom), or(isNull(plannedDinner.cookedAt), lte(pantryMovement.at, plannedDinner.cookedAt))))
     .all()
-    .filter((s) => s.foodKey !== s.food)
+  const forBaking = swapped()
+    .innerJoin(tripBake, and(eq(tripBake.householdId, tripItemNeed.householdId), eq(tripBake.id, tripItemNeed.plannedDinnerId)))
+    .where(and(eq(tripItemNeed.householdId, householdId), isNotNull(tripItem.swappedFrom), or(isNull(tripBake.bakedAt), lte(pantryMovement.at, tripBake.bakedAt))))
+    .all()
+  return [...forDinners, ...forBaking].filter((s) => s.foodKey !== s.food)
 }
 
 /** What is on the list. A ticked item stays on it even if the other person removed it, so the purchase is not lost. */

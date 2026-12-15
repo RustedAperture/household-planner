@@ -46,7 +46,7 @@ function Details({ item, view, isOnline, onClose }: Props & { item: ListItem }) 
       {item.dinners.length > 0 && (
         <Rows>
           {item.dinners.map((d) => (
-            <Row key={d.plannedId} href={`/dinner?planned=${d.plannedId}`} className="min-h-12 gap-2">
+            <Row key={d.plannedId} href={d.bakingId ? `/dinner?id=${d.bakingId}` : `/dinner?planned=${d.plannedId}`} className="min-h-12 gap-2">
               <span className="w-14 shrink-0 text-sm font-medium text-muted-foreground">{weekdayNumber(d.day)}</span>
               <span className="flex-1 font-medium">{d.name}</span>
               <span className="text-sm text-muted-foreground">{formatAmount(d)}</span>

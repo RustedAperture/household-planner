@@ -19,6 +19,7 @@ import {
 import { RuleError, type Change, type Entity } from '../change'
 import { recipeOn, type PlannedRow } from '../dinners'
 import { amount, day, id, name, note, servings, tags, unit, webAddress } from '../inputs'
+import { standIns } from '../items'
 import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, sauceIdsOn, toSauce } from '../sauces'
@@ -255,7 +256,7 @@ export const dinnerMutations = {
       needBaking(change, dinnerId)
       const next = nextTrip(change.db, change.householdId, today(change.db, change.householdId, change.now))
       if (!next) throw new RuleError('no-trip', 'Start a shopping trip first.')
-      if (bakesOn(change.db, change.householdId, next.id).some((b) => b.dinnerId === dinnerId)) throw new RuleError('already-on-trip', 'It is already on this trip.')
+      if (bakesOn(change.db, change.householdId, next.id).some((b) => b.dinnerId === dinnerId && b.bakedAt === null)) throw new RuleError('already-on-trip', 'It is already on this trip.')
       change.insert('tripBake', { id: bakeId, tripId: next.id, dinnerId, createdAt: change.now })
       return { bakeId, tripId: next.id }
     },
@@ -326,8 +327,10 @@ export const dinnerMutations = {
     run(change, { dinnerId }) {
       const baking = needBaking(change, dinnerId)
       const latest = latestBake(change.db, change.householdId, dinnerId)
-      if (!latest || latest.bakedAt !== null) throw new RuleError('not-on-trip', 'Put it on a shopping trip first.')
-      const foods = [...new Set(baking.recipe.ingredients.map((i) => foodKey(i.food)))]
+      if (!latest) throw new RuleError('not-on-trip', 'Put it on a shopping trip first.')
+      if (latest.bakedAt !== null) throw new RuleError('baked', 'It is already baked. Put it on a trip again first.')
+      const swapped = standIns(change.db, change.householdId).filter((s) => s.plannedId === latest.id)
+      const foods = [...new Set(baking.recipe.ingredients.map((i) => foodKey(i.food)).map((food) => foodKey(swapped.find((s) => s.food === food)?.name ?? food)))]
       change.update('tripBake', latest.id, { bakedAt: change.now, bakedBy: change.actor.userId, foods })
       takeBatch(change, { id: latest.id, foods, madeAt: change.now }, pantryItems(change.db, change.householdId))
       return { bakeId: latest.id }

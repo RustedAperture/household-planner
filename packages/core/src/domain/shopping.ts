@@ -11,6 +11,8 @@ export interface Mark {
 
 export interface ItemDinner {
   plannedId: string
+  /** The baking recipe, when the item is for baking rather than a dinner. */
+  bakingId?: string
   day: Day
   name: string
   amount: number | null

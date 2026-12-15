@@ -35,11 +35,12 @@ describe('baking on a trip', () => {
   it('puts what a recipe needs on the list, for that recipe, once the list is updated', () => {
     const home = testHousehold()
     const tripId = home.addTrip()
-    const bakeId = bake(home, addBaking(home, 'Cookies', COOKIES))
+    const bakingId = addBaking(home, 'Cookies', COOKIES)
+    const bakeId = bake(home, bakingId)
     expect(forWhat(home, tripId)).toEqual({})
     home.remake(tripId)
     expect(forWhat(home, tripId)).toEqual({ 'Chocolate chips': ['Cookies'], Walnuts: ['Cookies'] })
-    expect(home.shopping(tripId).items.find((i) => i.name === 'Walnuts')!.dinners).toEqual([{ plannedId: bakeId, day: '2026-12-12', name: 'Cookies', amount: 100, unit: 'g' }])
+    expect(home.shopping(tripId).items.find((i) => i.name === 'Walnuts')!.dinners).toEqual([{ plannedId: bakeId, bakingId, day: '2026-12-12', name: 'Cookies', amount: 100, unit: 'g' }])
   })
 
   it('checks the pantry as it does for a dinner with the same recipe', () => {
@@ -181,6 +182,30 @@ describe('baked it', () => {
   ])('refuses %s', (_, act, code) => {
     const { home, bakingId, bakeId } = bakedHome()
     expect(act(home, bakingId, bakeId)).toMatchObject({ ok: false, code })
+  })
+
+  it('uses a swapped food for the baking it was bought for', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const bakingId = addBaking(home, 'Cookies', COOKIES)
+    bake(home, bakingId)
+    home.remake(tripId)
+    const itemId = home.shopping(tripId).items.find((i) => i.name === 'Walnuts')!.id
+    home.run(home.alex, 'swapItem', { itemId, name: 'Pecans' })
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(home.pantry()).toEqual({ Pecans: 1 })
+    expect(offered(home, tripId).add).toEqual([])
+    home.run(home.alex, 'markBaked', { dinnerId: bakingId })
+    expect(home.pantry()).toEqual({})
+  })
+
+  it('can go on the same trip again once it is baked', () => {
+    const { home, bakingId, bakeId } = bakedHome()
+    home.run(home.alex, 'markBaked', { dinnerId: bakingId })
+    home.setNow(NOON + DAY / 24)
+    const again = bake(home, bakingId)
+    expect(again).not.toBe(bakeId)
+    expect(read(home.db, home.alex, 'dinner', { dinnerId: bakingId }, home.now).bake).toMatchObject({ id: again, bakedAt: null })
   })
 
   it('takes what a purchase that syncs after the baking was for', () => {
