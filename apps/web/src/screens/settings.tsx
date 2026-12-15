@@ -2,7 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatMoney, parseMoney } from '@planner/core/domain'
-import { Check, CreditCard, House, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
+import { Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
 import { parseHex } from '@/client/colour'
@@ -10,7 +10,7 @@ import { back } from '@/client/router'
 import { showLook, THEMES, type ModeName, type ThemeName } from '@/client/themes'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, Nav, Screen, Top, Waiting } from '@/components/parts'
-import { Badge, Bar, Button, Card, ChooseRow, cn, Confirm, Field, Forward, IconButton, Input, Row, Rows, Section, Segments, Sheet, SwitchRow } from '@/components/ui'
+import { Badge, Bar, Button, Card, ChooseRow, cn, Confirm, Field, Forward, IconButton, Input, Row, Rows, Section, Segments, Sheet, SwitchRow, Words } from '@/components/ui'
 import { useMovingReceipts } from './budget'
 
 type SettingsData = QueryResult<'settings'>
@@ -69,7 +69,10 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   const [secondDay, setSecondDay] = useState(String(data.periodDays.second))
   const [isAdding, setIsAdding] = useState(false)
   const [removing, setRemoving] = useState<SettingsData['budgets'][number]>()
+  const rolesBefore = rolesOf(data)
+  const [roles, setRoles] = useState(rolesBefore)
   const setBudgets = useChange('setBudgets')
+  const saveRoles = useChange('setBudgetRoles')
   const setPeriods = useChange('setUsualPeriods')
   const remove = useChange('removeBudget')
   const moving = useMovingReceipts()
@@ -80,6 +83,7 @@ function BudgetsForm({ data }: { data: SettingsData }) {
     const amounts = data.budgets.map((b) => ({ categoryId: b.id, cents: shown(b).trim() === '' ? null : parseMoney(shown(b)), before: b.amounts[from] ?? null })).filter((a) => a.cents !== a.before)
     const isPeriodChanged = Number(firstDay) !== data.periodDays.first || Number(secondDay) !== data.periodDays.second
     if (isPeriodChanged && !(await setPeriods.run({ firstDay: Number(firstDay), secondDay: Number(secondDay), moving: ids }, { onRefused: moving.ask((agreed) => void save(agreed)) }))) return
+    if (JSON.stringify(roles) !== JSON.stringify(rolesBefore) && !(await saveRoles.run(roles))) return
     if (amounts.length > 0 && !(await setBudgets.run({ fromPeriod: from, amounts: amounts.map(({ categoryId, cents }) => ({ categoryId, cents })) }))) return
     back('/settings')
   }
@@ -104,6 +108,13 @@ function BudgetsForm({ data }: { data: SettingsData }) {
           </Column>
           <Column>
             <Rows><ChooseRow label="Use from" value={from} options={data.periods.map((p) => ({ value: p.key, label: p.label }))} onChange={(next) => { setFrom(next); setTyped({}) }} /></Rows>
+            <Section title="In the money plan">
+              <Rows>
+                {ROLE_NAMES.map(([role, label]) => <ChooseRow key={role} label={label} value={roles[role] ?? ''} options={[{ value: '', label: 'None' }, ...data.budgets.map((b) => ({ value: b.id, label: b.name }))]} onChange={(next) => setRoles({ ...roles, [role]: next || null })} />)}
+                <ChooseRow label="Home charger" value={roles.homeChargerStoreId ?? ''} options={[{ value: '', label: 'None' }, ...data.stores.map((s) => ({ value: s.id, label: s.name }))]} onChange={(next) => setRoles({ ...roles, homeChargerStoreId: next || null })} />
+              </Rows>
+              <p className="text-sm text-muted-foreground">Groceries, leisure and pet feed the payments on the 1st and 15th. Charging at home is on the utility bill.</p>
+            </Section>
             <Section title="Pay periods usually start">
               <Rows>
                 <ChooseRow label="First half" value={firstDay} options={dayOptions(1, 14)} onChange={setFirstDay} />
@@ -113,7 +124,7 @@ function BudgetsForm({ data }: { data: SettingsData }) {
           </Column>
         </Columns>
       </Body>
-      <Footer><Button disabled={setBudgets.isBusy || setPeriods.isBusy || data.budgets.some((b) => !isReadable(shown(b)))} onClick={() => void save()}>Save</Button></Footer>
+      <Footer><Button disabled={setBudgets.isBusy || setPeriods.isBusy || saveRoles.isBusy || data.budgets.some((b) => !isReadable(shown(b)))} onClick={() => void save()}>Save</Button></Footer>
       {isAdding && <AddBudget fromPeriod={from} onClose={() => setIsAdding(false)} />}
       {removing && <Confirm title={`Remove ${removing.name}?`} text="Costs already in it stay in past pay periods." action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setRemoving(undefined)} onConfirm={async () => { await remove.run({ categoryId: removing.id }); setRemoving(undefined) }} />}
       {moving.dialog}
@@ -142,21 +153,32 @@ function AddBudget({ fromPeriod, onClose }: { fromPeriod: string; onClose: () =>
   )
 }
 
+const KINDS = { debit: 'Debit', credit: 'Credit' } as const
+const kindText = (kind: SettingsData['cards'][number]['kind']) => (kind ? KINDS[kind] : 'Debit or credit not set')
+
 export function Cards() {
   const [open, setOpen] = useState<string>()
+  const [openLender, setOpenLender] = useState<string>()
   return (
     <SettingsScreen title="Paid with">
       {(data) => {
         const card = data.cards.find((c) => c.id === open)
+        const lender = data.lenders.find((l) => l.id === openLender)
         return (
           <Body className="gap-3.5">
             {data.cards.length > 0 && (
               <Rows className="two-up">
-                {data.cards.map((c) => <Row key={c.id} onClick={() => setOpen(c.id)} className="min-h-[54px]"><CreditCard aria-hidden size={20} /><span className="flex-1 font-medium">{c.name}</span>{c.isUsual && <Badge>Usual</Badge>}<Forward /></Row>)}
+                {data.cards.map((c) => <Row key={c.id} onClick={() => setOpen(c.id)} className="min-h-[54px]"><CreditCard aria-hidden size={20} /><Words title={c.name} sub={c.kind === 'credit' ? `Credit, paid to ${data.lenders.find((l) => l.id === c.lenderId)?.name ?? 'a removed lender'}` : kindText(c.kind)} />{c.isUsual && <Badge>Usual</Badge>}<Forward /></Row>)}
               </Rows>
             )}
             <Button look="outline" icon={Plus} onClick={() => setOpen('new')}>Add a card</Button>
-            {open && <CardSheet key={open} card={card} onClose={() => setOpen(undefined)} />}
+            <Section title="Lenders">
+              {data.lenders.length > 0 && <Rows className="two-up">{data.lenders.map((l) => <Row key={l.id} onClick={() => setOpenLender(l.id)} className="min-h-[54px]"><Landmark aria-hidden size={20} /><span className="flex-1 font-medium">{l.name}</span><Forward /></Row>)}</Rows>}
+              <p className="text-sm text-muted-foreground">Cards and loans that money is paid back to.</p>
+              <Button look="outline" icon={Plus} onClick={() => setOpenLender('new')}>Add a lender</Button>
+            </Section>
+            {open && <CardSheet key={open} card={card} lenders={data.lenders} onClose={() => setOpen(undefined)} />}
+            {openLender && <LenderSheet key={openLender} lender={lender} onClose={() => setOpenLender(undefined)} />}
           </Body>
         )
       }}
@@ -164,22 +186,47 @@ export function Cards() {
   )
 }
 
-function CardSheet({ card, onClose }: { card?: SettingsData['cards'][number]; onClose: () => void }) {
+function CardSheet({ card, lenders, onClose }: { card?: SettingsData['cards'][number]; lenders: SettingsData['lenders']; onClose: () => void }) {
   const [cardId] = useState(() => card?.id ?? crypto.randomUUID())
   const [name, setName] = useState(card?.name ?? '')
   const [isUsual, setIsUsual] = useState(card?.isUsual ?? false)
+  const [kind, setKind] = useState(card?.kind ?? null)
+  const [lenderId, setLenderId] = useState(card?.lenderId ?? lenders[0]?.id ?? '')
   const save = useChange('saveCard')
   const remove = useChange('removeCard')
   return (
     <Sheet title={card?.name ?? 'Add a card'} isOpen onClose={onClose}>
       <form className="flex flex-col gap-[18px]" onSubmit={async (event) => {
         event.preventDefault()
-        if (await save.run({ cardId, name, isUsual })) onClose()
+        if (await save.run({ cardId, name, isUsual, kind, lenderId: kind === 'credit' ? lenderId || null : null })) onClose()
       }}>
         <Field label="Name" hint="A name only, never the card number."><Input required maxLength={120} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Segments label="Debit or credit" options={Object.values(KINDS)} value={kind ? KINDS[kind] : ('' as never)} onChange={(shown) => setKind(shown === 'Debit' ? 'debit' : 'credit')} />
+        {kind === 'credit' && (lenders.length > 0
+          ? <Rows><ChooseRow label="Paid back to" value={lenderId} options={lenders.map((l) => ({ value: l.id, label: l.name }))} onChange={setLenderId} /></Rows>
+          : <p className="text-sm text-muted-foreground">Add a lender below first, then choose it here.</p>)}
         {!card?.isUsual && <SwitchRow label="Usual card" isOn={isUsual} onChange={setIsUsual} />}
         <Button type="submit" disabled={save.isBusy}>Save</Button>
         {card && <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run({ cardId })) onClose() }}>Remove card</Button>}
+      </form>
+    </Sheet>
+  )
+}
+
+function LenderSheet({ lender, onClose }: { lender?: SettingsData['lenders'][number]; onClose: () => void }) {
+  const [lenderId] = useState(() => lender?.id ?? crypto.randomUUID())
+  const [name, setName] = useState(lender?.name ?? '')
+  const save = useChange('saveLender')
+  const remove = useChange('removeLender')
+  return (
+    <Sheet title={lender?.name ?? 'Add a lender'} isOpen onClose={onClose}>
+      <form className="flex flex-col gap-[18px]" onSubmit={async (event) => {
+        event.preventDefault()
+        if (await save.run({ lenderId, name })) onClose()
+      }}>
+        <Field label="Name" hint="Your own label, never an account number."><Input required maxLength={120} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Button type="submit" disabled={save.isBusy}>Save</Button>
+        {lender && <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run({ lenderId })) onClose() }}>Remove lender</Button>}
       </form>
     </Sheet>
   )
@@ -252,3 +299,10 @@ export function Appearance() {
   )
 }
 
+
+const ROLE_NAMES = [['grocery', 'Groceries'], ['leisure', 'Leisure'], ['pet', 'Pet'], ['charging', 'Car charging']] as const
+
+function rolesOf(data: SettingsData) {
+  const roleOf = (role: string) => data.budgets.find((b) => b.role === role)?.id ?? null
+  return { grocery: roleOf('grocery'), leisure: roleOf('leisure'), pet: roleOf('pet'), charging: roleOf('charging'), homeChargerStoreId: data.homeChargerStoreId }
+}
