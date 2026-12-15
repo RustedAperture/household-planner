@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { addDays, longDate, monthDay } from '@planner/core/domain'
+import { addDays, longDate, monthDay, shortDate } from '@planner/core/domain'
 import sharp from 'sharp'
 import { expect, test, type App } from './app'
 
@@ -492,4 +492,36 @@ test('saving a dinner keeps what the other person changed while it was open', as
   const { dinner, ingredients } = app.read('dinner', { dinnerId })
   expect(dinner).toMatchObject({ note: 'Extra garlic', tags: ['Italian'] })
   expect(ingredients.map((i) => i.text)).toEqual(['300 g'])
+})
+
+test('baking goes on a trip, its list buys what it needs, and it is baked', async ({ app, browser }) => {
+  const { today } = app.read('home')
+  const tripId = randomUUID()
+  app.run('createTrip', { tripId, shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, 1) })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners')
+  await button(page, 'Baking').click()
+  await page.getByRole('link', { name: 'Add a baking recipe' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Brownies')
+  await page.getByPlaceholder('Amount').fill('1 cup')
+  await page.getByPlaceholder('Ingredient').fill('Chocolate chips')
+  await button(page, 'Save recipe').click()
+  await button(page, 'Bake this trip').click()
+  await expect(button(page, 'Baked it')).toBeVisible()
+
+  await page.goto(`/trip?id=${tripId}`)
+  const ask = page.getByRole('region', { name: 'Dinners changed' })
+  await expect(ask).toContainText('Add chocolate chips')
+  await ask.getByRole('button', { name: 'Update list' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(app.list(tripId).map((i) => i.name)).toEqual(['Chocolate chips'])
+  await expect(page.getByRole('region', { name: 'Baking' })).toContainText('Brownies')
+
+  await page.goto(`/dinner?id=${app.read('baking')[0]!.id}`)
+  await button(page, 'Baked it').click()
+  const sheet = page.getByRole('dialog', { name: 'Brownies baked' })
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByText(`Baked ${shortDate(today)}`)).toBeVisible()
+  expect(app.read('baking')[0]!.bake!.bakedAt).not.toBeNull()
 })

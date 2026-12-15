@@ -81,6 +81,7 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
       <div className={cn(PAGE, 'flex flex-col gap-4 px-5 pb-6 wide:grid wide:grid-cols-[17rem_1fr] wide:items-start wide:gap-6')}>
         <div className="contents wide:sticky wide:top-4 wide:flex wide:flex-col wide:gap-4">
           <Money view={view} />
+          {(view.bakes?.length ?? 0) > 0 && <Baking view={view} />}
           {at && (
             <div role="group" aria-label="Department" className="no-bar order-3 -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-col wide:px-0" onPointerDown={onTouch}>
               {departments.map(({ department, items: all }) => {
@@ -225,6 +226,23 @@ function People({ view, isOnline }: { view: ShoppingSnapshot; isOnline: boolean 
     <span className="flex">
       {view.people.map((p, i) => <Avatar key={p.userId} name={p.name} position={p.position} className={cn(i > 0 && '-ml-1.5', !isOnline && p.userId !== view.me.userId && 'grayscale opacity-50')} />)}
     </span>
+  )
+}
+
+/** What is being baked from this trip. Something baked stays, so the trip says what it was for. */
+function Baking({ view }: { view: ShoppingSnapshot }) {
+  const takeOff = useChange('takeOffTrip')
+  return (
+    <section aria-label="Baking" className="flex flex-col rounded-[14px] border bg-card px-4 py-2">
+      <h2 className="py-1.5 font-semibold">Baking</h2>
+      {view.bakes!.map((b) => (
+        <div key={b.id} className="flex min-h-11 items-center gap-2 border-t">
+          <Link href={`/dinner?id=${b.dinnerId}`} className="flex-1 py-2 text-inherit no-underline">{b.name}</Link>
+          {b.bakedAt !== null ? <span className="text-sm text-muted-foreground">Baked</span>
+            : view.trip.doneAt === null && <IconButton icon={X} label={`Take ${b.name} off this trip`} className="-mr-2.5 text-muted-foreground" disabled={takeOff.isBusy} onClick={() => void takeOff.run({ bakeId: b.id })} />}
+        </div>
+      ))}
+    </section>
   )
 }
 

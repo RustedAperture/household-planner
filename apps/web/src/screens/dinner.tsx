@@ -1,8 +1,8 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, longDate, monthDay, scaleIngredients, shortDate, stepText } from '@planner/core/domain'
-import { ArrowLeftRight, CalendarPlus, Clock, CookingPot, ExternalLink, History, Pencil, Plus, Star } from 'lucide-react'
+import { dayIn, formatAmount, longDate, monthDay, scaleIngredients, shortDate, stepText } from '@planner/core/domain'
+import { ArrowLeftRight, CalendarPlus, Clock, CookingPot, ExternalLink, History, Pencil, Plus, ShoppingCart, Star } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
@@ -19,13 +19,15 @@ export function Dinner() {
   const { data, error, refetch } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') })
   const home = useRead('home')
   if (!data) return <Screen><Top title="Dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
-  return <Details data={data} today={home.data?.today ?? ''} startsWithSteps={get('tab') === 'steps'} startsWithSauces={get('sauces')?.split(',')} />
+  return <Details data={data} today={home.data?.today ?? ''} hasTrip={Boolean(home.data?.trip)} startsWithSteps={get('tab') === 'steps'} startsWithSauces={get('sauces')?.split(',')} />
 }
 
-function Details({ data, today, startsWithSteps, startsWithSauces }: { data: DinnerData; today: string; startsWithSteps: boolean; /** Opens the choice of sauces with these ticked. */ startsWithSauces?: string[] }) {
+function Details({ data, today, hasTrip, startsWithSteps, startsWithSauces }: { data: DinnerData; today: string; /** A shopping trip that baking can go on. */ hasTrip: boolean; startsWithSteps: boolean; /** Opens the choice of sauces with these ticked. */ startsWithSauces?: string[] }) {
   const { dinner, planned } = data
   const isEasy = dinner.type === 'Easy'
   const isSauce = data.batch !== null
+  const isBaking = dinner.type === 'Baking'
+  const kind = isSauce ? 'sauce' : isBaking ? 'recipe' : 'dinner'
   const [isCooking, setIsCooking] = useState(startsWithSteps)
   const stepsAt = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -36,10 +38,13 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
   const [open, setOpen] = useState<'history' | 'original' | 'plan' | 'remove' | 'sauces' | 'batch' | null>(startsWithSauces ? 'sauces' : null)
   // Kept until the batch is saved, so tapping again after a lost answer counts it once.
   const [batchId, setBatchId] = useState(() => crypto.randomUUID())
+  const [bakeId, setBakeId] = useState(() => crypto.randomUUID())
   const timers = useTimers()
   const setDayServings = useChange('setDayServings')
   const cooked = useChange('markCooked')
   const makeBatch = useChange('makeBatch')
+  const bakeThisTrip = useChange('bakeThisTrip')
+  const markBaked = useChange('markBaked')
   useEffect(() => setServings(data.servings), [data.servings])
 
   const changeServings = (next: number) => {
@@ -55,7 +60,7 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
   const editHref = `/dinner/edit?${planned ? `planned=${planned.id}` : `id=${dinner.id}`}`
   const hasSteps = !isEasy || sauces.some((s) => s.isFresh && s.steps.length > 0)
   const canCook = planned && !planned.isCooked && planned.day <= today
-  const servingsPicker = (className: string) => !isEasy && !isSauce && (
+  const servingsPicker = (className: string) => !isEasy && !isSauce && !isBaking && (
     <div className={cn('items-center gap-3', className)}>
       <span className="flex-1 font-semibold">Servings</span>
       {planned?.isCooked ? <span className="text-lg font-semibold">{servings}</span> : <Stepper label="Servings" value={servings} min={1} max={24} onChange={changeServings} onSaving={setIsSavingServings} />}
@@ -64,11 +69,11 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
 
   return (
     <Screen>
-      <Top title={planned ? longDate(planned.day) : isSauce ? 'Sauce' : 'Dinner'} parent={planned ? `/?day=${planned.day}` : isSauce ? '/dinners?show=sauces' : '/dinners'} right={
+      <Top title={planned ? longDate(planned.day) : isSauce ? 'Sauce' : isBaking ? 'Baking' : 'Dinner'} parent={planned ? `/?day=${planned.day}` : isSauce ? '/dinners?show=sauces' : isBaking ? '/dinners?show=baking' : '/dinners'} right={
         <span className="-mr-2.5 flex">
           {planned && !planned.isCooked && <IconButton icon={ArrowLeftRight} label="Change dinner" href={`/pick?day=${planned.day}`} />}
           {/* The form is for the servings it opens with, so typed amounts would be wrong for the ones being saved. */}
-          <IconButton icon={Pencil} label={isSauce ? 'Edit sauce' : 'Edit dinner'} href={editHref} disabled={isSavingServings} />
+          <IconButton icon={Pencil} label={`Edit ${kind}`} href={editHref} disabled={isSavingServings} />
         </span>
       } />
       <div className={cn(PAGE, 'flex items-center gap-3.5 px-5 pt-1 pb-4')}>
@@ -81,6 +86,7 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
           {dinner.tags.length > 0 && <span className="text-[15px] text-muted-foreground">{dinner.tags.join(', ')}</span>}
           {dinner.rating > 0 && <Stars count={dinner.rating} size={18} />}
           {data.batch && <span className="text-[15px] text-muted-foreground">{batchText(data.batch.makes, data.batch.dinnersLeft)}</span>}
+          {data.bake && <span className="text-[15px] text-muted-foreground">{data.bake.bakedAt === null ? `On the ${shortDate(data.bake.shopOn)} trip` : `Baked ${shortDate(dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, data.bake.bakedAt))}`}</span>}
         </div>
         {servingsPicker('hidden wide:flex')}
       </div>
@@ -95,7 +101,7 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
               {s.isFresh && s.ingredients.length > 0 && <Ingredients list={s.ingredients} isSplit={isSplit} />}
             </Section>
           ))}
-          {!isSauce && !planned?.isCooked && <Button look="outline" icon={sauces.length > 0 ? Pencil : Plus} onClick={() => setOpen('sauces')}>{sauces.length > 0 ? 'Change sauces' : 'Add sauce'}</Button>}
+          {!isSauce && !isBaking && !planned?.isCooked && <Button look="outline" icon={sauces.length > 0 ? Pencil : Plus} onClick={() => setOpen('sauces')}>{sauces.length > 0 ? 'Change sauces' : 'Add sauce'}</Button>}
         </div>
         {hasSteps && (
           <div ref={stepsAt} className="flex scroll-mt-4 flex-col gap-[22px]">
@@ -111,7 +117,7 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
           </div>
         )}
         {dinner.note && <Section title="Note" className="wide:col-span-2"><Card className="py-3"><p className="whitespace-pre-line">{dinner.note}</p></Card></Section>}
-        {!planned && <Button look="danger" className="wide:col-span-2" onClick={() => setOpen('remove')}>{isSauce ? 'Remove sauce' : 'Remove dinner'}</Button>}
+        {!planned && <Button look="danger" className="wide:col-span-2" onClick={() => setOpen('remove')}>{`Remove ${kind}`}</Button>}
       </Body>
 
       <Footer>
@@ -119,6 +125,17 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
           {isSauce ? <Button icon={CookingPot} disabled={makeBatch.isBusy} onClick={async () => {
             if (await makeBatch.run({ batchId, sauceId: dinner.id })) setOpen('batch')
           }}>Made a batch</Button>
+            : isBaking ? (data.bake?.bakedAt === null ? <Button icon={CookingPot} disabled={markBaked.isBusy} onClick={async () => {
+              const done = await markBaked.run({ dinnerId: dinner.id })
+              if (done) {
+                setBatchId(done.value.bakeId)
+                setOpen('batch')
+              }
+            }}>Baked it</Button>
+              : hasTrip ? <Button icon={ShoppingCart} disabled={bakeThisTrip.isBusy} onClick={async () => {
+                if (await bakeThisTrip.run({ bakeId, dinnerId: dinner.id })) setBakeId(crypto.randomUUID())
+              }}>Bake this trip</Button>
+              : <Button look="outline" icon={ShoppingCart} href="/trips/new">Start a trip first</Button>)
             : !planned ? <Button icon={CalendarPlus} onClick={() => setOpen('plan')}>Plan this dinner</Button>
             : planned.isCooked ? <Button icon={Star} href={`/rate?planned=${planned.id}`}>Rate dinner</Button>
             : isCooking || !hasSteps ? (
@@ -150,7 +167,7 @@ function Details({ data, today, startsWithSteps, startsWithSauces }: { data: Din
         </Sheet>
       )}
       {open === 'plan' && <PlanSheet dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
-      {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} isSauce={isSauce} onClose={() => setOpen(null)} />}
+      {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} list={isSauce ? '/dinners?show=sauces' : isBaking ? '/dinners?show=baking' : '/dinners'} onClose={() => setOpen(null)} />}
       {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={startsWithSauces ?? sauces.map((s) => s.id)} onClose={() => {
         setOpen(null)
         if (startsWithSauces) go(`/dinner?${planned ? `planned=${planned.id}` : `id=${dinner.id}`}`, { isReplacing: true })
@@ -191,9 +208,9 @@ function Ingredients({ list, isSplit }: { list: DinnerData['ingredients']; isSpl
   )
 }
 
-function RemoveDinner({ dinnerId, name, isSauce, onClose }: { dinnerId: string; name: string; isSauce: boolean; onClose: () => void }) {
+function RemoveDinner({ dinnerId, name, list, onClose }: { dinnerId: string; name: string; /** Where to go once it is gone. */ list: string; onClose: () => void }) {
   const remove = useChange('removeDinner')
-  return <Confirm title={`Remove ${name}?`} text="Days when you cooked it stay in your history." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { if (await remove.run({ dinnerId })) go(isSauce ? '/dinners?show=sauces' : '/dinners', { isReplacing: true }); else onClose() }} />
+  return <Confirm title={`Remove ${name}?`} text="Days when you cooked it stay in your history." action="Remove" isOpen isBusy={remove.isBusy} onClose={onClose} onConfirm={async () => { if (await remove.run({ dinnerId })) go(list, { isReplacing: true }); else onClose() }} />
 }
 
 const KEEP_KEY = 'planner-keep-screen-on'

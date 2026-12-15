@@ -1,5 +1,5 @@
 import { schema } from '@planner/database'
-import { and, asc, desc, eq, gt, inArray, isNull, like, ne, notInArray } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne, notInArray } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
@@ -40,7 +40,7 @@ import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './s
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
-const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+const { trip, receipt, dinner, plannedDinner, sauceBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
 const PLAN_DAYS = 14
 
@@ -271,12 +271,15 @@ export const queries = {
     input: z.object({ batchId: id }),
     run(db, { householdId }, { batchId }) {
       const batch = db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), eq(sauceBatch.id, batchId), isNull(sauceBatch.removedAt))).get()
-      const sauce = batch && db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, batch.sauceId))).get()
+      // Baking is counted like a batch, under its trip bake's id.
+      const baked = batch ? undefined : db.select().from(tripBake).where(and(eq(tripBake.householdId, householdId), eq(tripBake.id, batchId), isNull(tripBake.removedAt), isNotNull(tripBake.bakedAt))).get()
+      const recipeId = batch?.sauceId ?? baked?.dinnerId
+      const sauce = recipeId && db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, recipeId))).get()
       if (!sauce) throw new RuleError('not-found', 'That batch is no longer here.')
       const moved = new Set(db.select({ itemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${batchMovement(batchId, '')}%`))).all().map((m) => m.itemId))
       const isSauce = (i: { foodKeys: string[] }) => i.foodKeys.includes(foodKey(sauce.name))
       const left = pantryItems(db, householdId).filter((i) => moved.has(i.id) && i.trackBy === 'dinners').sort((a, b) => Number(isSauce(b)) - Number(isSauce(a)))
-      return { batchId, name: sauce.name, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })) }
+      return { batchId, name: sauce.name, isBaking: baked !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })) }
     },
   }),
 

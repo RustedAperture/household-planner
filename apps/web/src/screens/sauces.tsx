@@ -93,7 +93,7 @@ export function SauceSheet({ dinnerId, planned, chosen, onClose }: { dinnerId: s
 export function BatchSheet({ batchId, onClose }: { batchId: string; onClose: () => void }) {
   const { data, error, refetch } = useRead('batch', { batchId })
   return (
-    <Sheet title={data ? `${data.name} made` : 'Batch'} sub="What is left in the pantry" isOpen onClose={onClose}>
+    <Sheet title={data ? `${data.name} ${data.isBaking ? 'baked' : 'made'}` : 'Batch'} sub="What is left in the pantry" isOpen onClose={onClose}>
       {data ? <BatchForm data={data} onClose={onClose} /> : <Waiting error={error} onRetry={refetch} />}
     </Sheet>
   )
@@ -104,7 +104,8 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
   const [left, setLeft] = useState(new Map<string, number>())
   const setStock = useChange('setPantryStock')
   const undoBatch = useChange('undoBatch')
-  const isBusy = setStock.isBusy || undoBatch.isBusy
+  const undoBaked = useChange('undoBaked')
+  const isBusy = setStock.isBusy || undoBatch.isBusy || undoBaked.isBusy
   return (
     <>
       <Rows>
@@ -117,9 +118,9 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
         onClose()
       }}>Done</Button>
       <Button look="outline" disabled={isBusy} onClick={async () => {
-        if (!(await undoBatch.run({ batchId: data.batchId }))) return
+        if (!(await (data.isBaking ? undoBaked.run({ bakeId: data.batchId }) : undoBatch.run({ batchId: data.batchId })))) return
         onClose()
-        toast('Batch taken back')
+        toast(data.isBaking ? 'Baking taken back' : 'Batch taken back')
       }}>Undo</Button>
     </>
   )
