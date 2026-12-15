@@ -49,6 +49,15 @@ describe('full budget access for a chat', () => {
 })
 
 describe('what a chat without full budget access sees', () => {
+  it('keeps the Home money summary from a chat without full budget access', () => {
+    const home = testHousehold()
+    const chat = connect(home)
+    home.run(home.alex, 'startMonth', { month: read(home.db, home.alex, 'budgetPlan', {}, home.now).month })
+    expect(read(home.db, chat, 'home', {}, home.now).money).toBeNull()
+    home.run(home.alex, 'setAgentBudgetAccess', { userId: home.alex.userId, clientId: chat.agentId, isGranted: true })
+    expect(read(home.db, chat, 'home', {}, home.now).money).not.toBeNull()
+  })
+
   it('gets a receipt as it was before the money plan, and no plan at all', () => {
     const home = testHousehold()
     const chat = connect(home)

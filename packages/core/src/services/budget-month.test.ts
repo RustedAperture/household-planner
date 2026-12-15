@@ -492,3 +492,37 @@ describe('where advances and extra payments go', () => {
     expect(home.tryRun(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), debtSplit: [{ lenderId: other, weight: 10000 }] })).toMatchObject({ ok: false, code: 'bad-split' })
   })
 })
+
+describe('Home', () => {
+  it('gives Home the month’s savings, extra to cards and what needs checking, as Budget does', () => {
+    const home = testHousehold()
+    const { month } = read(home.db, home.alex, 'budgetPlan', {}, home.now)
+    home.run(home.alex, 'startMonth', { month })
+    addRow(home, month, { kind: 'income', name: 'Pay', cents: 3000_00 })
+    addRow(home, month, { kind: 'bill', name: 'Phone', cents: 60_00, isToReview: true })
+    home.run(home.alex, 'saveMonthPlan', { month, version: versionOf(home, month), goalCents: 500_00 })
+    const plan = planOf(home, month)
+    expect(read(home.db, home.alex, 'home', {}, home.now).money).toEqual({
+      month,
+      label: plan.label,
+      plan: {
+        netCents: plan.forecast!.savings.netCents,
+        goalCents: 500_00,
+        tone: plan.forecast!.savings.tone,
+        extraCents: plan.forecast!.lenders.reduce((sum, l) => sum + l.totalCents, 0),
+        lenders: expect.any(Array),
+        gapCents: plan.forecast!.gapCents,
+        rowsToReview: 1,
+        incomplete: [],
+        setupIssues: plan.setupIssues,
+        isFinal: plan.isFinal,
+      },
+    })
+  })
+
+  it('tells Home a month is not started yet', () => {
+    const home = testHousehold()
+    const { month, label } = read(home.db, home.alex, 'budgetPlan', {}, home.now)
+    expect(read(home.db, home.alex, 'home', {}, home.now).money).toEqual({ month, label, plan: null })
+  })
+})

@@ -56,6 +56,29 @@ function toReview(db: Reader, householdId: string) {
   return { count: drafts.length + readings.length, totalCents: [...drafts, ...readings.map((r) => r.printed)].reduce((sum, r) => sum + (r?.totalCents ?? 0), 0) }
 }
 
+/** The current month's savings, card payments and what needs a person, worked out the same way as Budget. */
+function moneyOf(db: Reader, householdId: string, now: number) {
+  const month = currentMonth(db, householdId, now)
+  const found = forecastFor(db, householdId, month)
+  const names = new Map(db.select().from(lender).where(eq(lender.householdId, householdId)).all().map((l) => [l.id, l.name]))
+  return {
+    month,
+    label: monthName(`${month}-01`),
+    plan: found && {
+      netCents: found.forecast.savings.netCents,
+      goalCents: found.plan.goalCents,
+      tone: found.forecast.savings.tone,
+      extraCents: found.forecast.lenders.reduce((sum, l) => sum + l.totalCents, 0),
+      lenders: found.forecast.lenders.filter((l) => l.totalCents > 0).map((l) => ({ lenderId: l.lenderId, name: names.get(l.lenderId) ?? 'A removed lender', totalCents: l.totalCents })),
+      gapCents: found.forecast.gapCents,
+      rowsToReview: found.rows.filter((r) => r.isToReview).length,
+      incomplete: found.incomplete,
+      setupIssues: found.setupIssues,
+      isFinal: found.isFinal,
+    },
+  }
+}
+
 const sumOf = (shares: ReturnType<typeof spending>) => shares.reduce((sum, s) => sum + s.cents, 0)
 
 /** One row for each store, and for each thing a note says was bought there. */
@@ -141,7 +164,8 @@ export const queries = {
   home: query({
     /** Which 14 days to show: 0 holds today, -1 and 1 are the ones before and after. A day shows the ones that hold it. */
     input: z.object({ page: z.coerce.number().int().min(-60).max(60).default(0), day: day.optional() }),
-    run(db, { householdId }, input, now) {
+    run(db, actor, input, now) {
+      const { householdId } = actor
       const home = householdOf(db, householdId)
       const today = dayIn(home.timeZone, now)
       const trips = tripsOf(db, householdId)
@@ -172,6 +196,7 @@ export const queries = {
         askCooked: yesterday?.dinner && !yesterday.planned.cookedAt && !yesterday.planned.isCookedAnswered ? { plannedId: yesterday.planned.id, name: yesterday.dinner.name } : null,
         left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents, monthLimitCents: c.monthLimitCents, monthLeftCents: c.monthLeftCents })),
         toReview: toReview(db, householdId),
+        money: actor.agentId && !hasBudgetGrant(db, actor) ? null : moneyOf(db, householdId, now),
       }
     },
   }),
