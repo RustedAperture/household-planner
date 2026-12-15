@@ -86,7 +86,7 @@ export function Food() {
   return (
     <Screen>
       <Head group="Home" at="Food" />
-      <div className={cn(PAGE, 'flex px-5 pb-3.5')}><TabLinks tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
+      <div className={cn(PAGE, 'flex px-5 pb-3.5')}><TabLinks isScrolling tabs={AREAS.map((a) => [a, ''])} at={at} onPick={(name) => go(name === 'Dinners' ? '/dinners' : `/dinners?show=${name.toLowerCase()}`, { isReplacing: true })} /></div>
       {at === 'Sauces' ? <Body className="gap-3.5"><SauceList /></Body> : at === 'Baking' ? <Body className="gap-3.5"><BakingList /></Body> : at !== 'Dinners' ? <Body className="gap-3.5"><UsualList key={at} area={at} /></Body> : data ? (
         <Body className="gap-3.5">
           <Finder dinners={data} beside={<Button look="outline" icon={Plus} href="/dinners/new" aria-label="New dinner">New</Button>} />

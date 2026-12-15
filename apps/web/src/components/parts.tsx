@@ -128,17 +128,34 @@ const TABS = {
   Trip: [['Shopping', '/trips'], ['Receipts', '/receipts']],
 } as const
 
-export function TabLinks({ tabs, at, onPick }: { tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void }) {
+export function TabLinks({ tabs, at, onPick, isScrolling }: { tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean }) {
+  const row = useRef<HTMLDivElement>(null)
+  const [ends, setEnds] = useState({ isStart: true, isEnd: true })
+  const measure = () => {
+    const r = row.current
+    if (r) setEnds({ isStart: r.scrollLeft <= 1, isEnd: r.scrollLeft + r.clientWidth >= r.scrollWidth - 1 })
+  }
+  useEffect(() => {
+    if (!isScrolling) return
+    row.current?.querySelector('[aria-pressed="true"], [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [isScrolling, at])
+  const items = tabs.map(([name, href]) => {
+    const classes = cn('flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')
+    return onPick ? (
+      <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{name}</button>
+    ) : (
+      <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={classes}>{name}</Link>
+    )
+  })
+  if (!isScrolling) return <div className="flex flex-1 gap-0.5 rounded-xl bg-track p-1">{items}</div>
+  // The fade says there are more tabs that way.
+  const fade = `linear-gradient(to right, ${ends.isStart ? '#000' : 'transparent'}, #000 3.5rem, #000 calc(100% - 3.5rem), ${ends.isEnd ? '#000' : 'transparent'})`
   return (
-    <div className="flex flex-1 gap-0.5 rounded-xl bg-track p-1">
-      {tabs.map(([name, href]) => {
-        const classes = cn('flex h-11 flex-1 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', name === at ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')
-        return onPick ? (
-          <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{name}</button>
-        ) : (
-          <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={classes}>{name}</Link>
-        )
-      })}
+    <div className="flex min-w-0 flex-1 rounded-xl bg-track p-1">
+      <div ref={row} onScroll={measure} className="no-bar flex flex-1 gap-0.5 overflow-x-auto rounded-[9px]" style={{ maskImage: fade }}>{items}</div>
     </div>
   )
 }
