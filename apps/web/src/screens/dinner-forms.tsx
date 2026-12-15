@@ -74,22 +74,26 @@ function IngredientFields({ rows, onChange }: { rows: IngredientRow[]; onChange:
 
 function StepFields({ steps, ingredients, onChange }: { steps: StepRow[]; ingredients: Ingredient[]; onChange: (steps: StepRow[]) => void }) {
   const edit = (key: string, patch: Partial<StepRow>) => onChange(steps.map((s) => (s.key === key ? { ...s, ...patch } : s)))
+  const { list, row, grip } = useReorder<HTMLDivElement>(steps.length, (from, to) => onChange(moved(steps, from, to)))
   return (
     <>
-      {steps.map((s, i) => (
-        <div key={s.key} className="flex items-start gap-2.5">
-          <span aria-hidden className="w-4 pt-3 font-semibold text-muted-foreground">{i + 1}</span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <TextArea aria-label={`Step ${i + 1}`} value={shownText(s, ingredients)} onChange={(e) => edit(s.key, { typed: e.target.value })} />
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Clock aria-hidden size={16} />
-              <Input type="number" inputMode="decimal" min={0} step="any" aria-label={`Timer for step ${i + 1}, in minutes`} placeholder="–" value={s.minutes} onChange={(e) => edit(s.key, { minutes: e.target.value })} className="h-11 w-20" />
-              minute timer
-            </label>
+      <div ref={list} className="-ml-3.5 flex flex-col gap-2.5 empty:hidden">
+        {steps.map((s, i) => (
+          <div key={s.key} style={row(i).style} className={cn('flex items-start gap-1', row(i).className)}>
+            <Grip label={`Move step ${i + 1} of ${steps.length}`} className="h-11 w-8 shrink-0" {...grip(i)} />
+            <span aria-hidden className="w-4 shrink-0 pt-3 font-semibold text-muted-foreground">{i + 1}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <TextArea aria-label={`Step ${i + 1}`} value={shownText(s, ingredients)} onChange={(e) => edit(s.key, { typed: e.target.value })} />
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Clock aria-hidden size={16} />
+                <Input type="number" inputMode="decimal" min={0} step="any" aria-label={`Timer for step ${i + 1}, in minutes`} placeholder="–" value={s.minutes} onChange={(e) => edit(s.key, { minutes: e.target.value })} className="h-11 w-20" />
+                minute timer
+              </label>
+            </div>
+            <IconButton icon={X} label={`Remove step ${i + 1}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => onChange(steps.filter((o) => o.key !== s.key))} />
           </div>
-          <IconButton icon={X} label={`Remove step ${i + 1}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => onChange(steps.filter((o) => o.key !== s.key))} />
-        </div>
-      ))}
+        ))}
+      </div>
       <Button look="outline" size="small" icon={Plus} onClick={() => onChange([...steps, { key: newKey(), minutes: '' }])}>Add step</Button>
     </>
   )

@@ -131,7 +131,36 @@ test('ingredients go in the order they were dragged into, past the edge of the s
   await expect.poll(() => app.read('dinner', { dinnerId }).ingredients.slice(0, 4).map((i) => i.food)).toEqual(['Food 2', 'Food 3', 'Food 1', 'Food 4'])
 })
 
-test('two people editing one recipe are told before anything is replaced', async ({ app, browser }) => {
+test('steps go in the order they were dragged into, with their timers, for one day or all of them', async ({ app, browser }) => {
+  const dinnerId = randomUUID()
+  const steps = [{ text: 'Chop.' }, { text: 'Fry.' }, { text: 'Simmer.', minutes: 20 }]
+  app.run('addDinner', { dinnerId, name: 'Quick curry', type: 'Vegetarian', recipe: { ingredients: [], steps } })
+  const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
+  const { page } = await app.phone(browser, 'alex')
+  const handle = (n: number) => page.getByRole('button', { name: `Move step ${n} of 3` })
+  const saved = (query: { plannedId: string } | { dinnerId: string }) => app.read('dinner', query).steps.map((s) => [s.text, s.minutes ?? null])
+
+  await page.goto(`/dinner/edit?planned=${plannedId}`)
+  if (process.env.SHOTS) await page.getByRole('region', { name: 'Steps' }).screenshot({ path: `${process.env.SHOTS}/step-order.png` })
+  const from = (await handle(3).boundingBox())!
+  const to = (await handle(1).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y - 4, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Simmer.')
+  await button(page, /^Only for/).click()
+  await expect(page.getByRole('heading', { name: 'Quick curry' })).toBeVisible()
+  expect(saved({ plannedId })).toEqual([['Simmer.', 20], ['Chop.', null], ['Fry.', null]])
+  expect(saved({ dinnerId })).toEqual([['Chop.', null], ['Fry.', null], ['Simmer.', 20]])
+
+  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await handle(1).press('ArrowDown')
+  await button(page, 'Save').click()
+  await expect.poll(() => saved({ dinnerId })).toEqual([['Fry.', null], ['Chop.', null], ['Simmer.', 20]])
+})
+
+test('two people editing one recipe are told before anything is replaced',async ({ app, browser }) => {
   const dinnerId = addPasta(app)
   const { page } = await app.phone(browser, 'alex')
   await page.goto(`/dinner/edit?id=${dinnerId}`)

@@ -121,13 +121,16 @@ describe('changing one day', () => {
     expect(day.ingredients.find((i) => i.id === 'mush')!.amount).toBe(400)
   })
 
-  it('keeps a new order for one day, with what the dinner gains later at the end', () => {
-    const turned: Recipe = { ...pasta, ingredients: pasta.ingredients.toReversed() }
-    const foods = (recipe: Recipe) => recipe.ingredients.map((i) => i.id)
+  it.each([
+    ['ingredients', { id: 'chili', food: 'Chili', amount: 1, unit: '' }],
+    ['steps', { id: 'chili', text: 'Add chili.' }],
+  ] as const)('keeps a new order of %s for one day, with what the dinner gains later at the end', (part, gained) => {
+    const turned: Recipe = { ...pasta, [part]: pasta[part].toReversed() }
+    const ids = (recipe: Recipe) => recipe[part].map((i) => i.id)
     const order = JSON.parse(JSON.stringify(changeForDay(pasta, turned)))
-    expect(foods(recipeForDay(pasta, order))).toEqual(foods(turned))
-    const later: Recipe = { ...pasta, ingredients: [{ id: 'chili', food: 'Chili', amount: 1, unit: '' }, ...pasta.ingredients.slice(1)] }
-    expect(foods(recipeForDay(later, order))).toEqual([...foods(turned).slice(0, -1), 'chili'])
+    expect(ids(recipeForDay(pasta, order))).toEqual(ids(turned))
+    const later: Recipe = { ...pasta, [part]: [gained, ...pasta[part].slice(1)] }
+    expect(ids(recipeForDay(later, order))).toEqual([...ids(turned).slice(0, -1), 'chili'])
   })
 
   it('saves a new order together with a new ingredient', () => {

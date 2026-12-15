@@ -27,6 +27,8 @@ export interface DayChange {
   ingredientOrder?: string[]
   steps?: Record<string, Partial<Omit<Step, 'id'>> | null>
   addedSteps?: Step[]
+  /** Ids, when someone moved them. One that is not here comes after the rest. */
+  stepOrder?: string[]
 }
 
 /** What follows the number in "2 minutes", "2-minute", "2 to 3 hrs", "2:30", "300°" or "2-inch". None of them scale. */
@@ -120,17 +122,24 @@ function compare<T extends { id: string }>(before: readonly T[], after: readonly
   return { changes, added: after.filter((a) => !before.some((b) => b.id === a.id)) }
 }
 
+/** The ids in their new order, or undefined when the changes alone already give that order. */
+function movedOrder<T extends { id: string }>(before: T[], after: T[], { changes, added }: { changes: Record<string, Partial<T> | null>; added: T[] }): string[] | undefined {
+  const order = after.map((i) => i.id)
+  return isEqual(order, applyChanges(before, changes, added).map((i) => i.id)) ? undefined : order
+}
+
 export function changeForDay(dinner: Recipe, edited: Recipe): DayChange {
   const ingredients = compare(dinner.ingredients, edited.ingredients, ['food', 'amount', 'unit', 'isOptional'])
   const steps = compare(dinner.steps, edited.steps, ['text', 'minutes'])
-  const order = edited.ingredients.map((i) => i.id)
-  const isMoved = !isEqual(order, applyChanges(dinner.ingredients, ingredients.changes, ingredients.added).map((i) => i.id))
+  const ingredientOrder = movedOrder(dinner.ingredients, edited.ingredients, ingredients)
+  const stepOrder = movedOrder(dinner.steps, edited.steps, steps)
   return {
     ...(Object.keys(ingredients.changes).length > 0 && { ingredients: ingredients.changes }),
     ...(ingredients.added.length > 0 && { addedIngredients: ingredients.added }),
-    ...(isMoved && { ingredientOrder: order }),
+    ...(ingredientOrder && { ingredientOrder }),
     ...(Object.keys(steps.changes).length > 0 && { steps: steps.changes }),
     ...(steps.added.length > 0 && { addedSteps: steps.added }),
+    ...(stepOrder && { stepOrder }),
   }
 }
 
@@ -139,17 +148,17 @@ function applyChanges<T extends { id: string }>(items: T[], changes: Record<stri
   return [...items.filter((i) => changes[i.id] !== null && !added.some((a) => a.id === i.id)).map((i) => ({ ...i, ...changes[i.id] })), ...added]
 }
 
-function inOrder(ingredients: Ingredient[], order: string[] | undefined): Ingredient[] {
-  if (!order) return ingredients
-  const place = (i: Ingredient) => (order.includes(i.id) ? order.indexOf(i.id) : order.length)
-  return ingredients.toSorted((a, b) => place(a) - place(b))
+function inOrder<T extends { id: string }>(items: T[], order: string[] | undefined): T[] {
+  if (!order) return items
+  const place = (i: T) => (order.includes(i.id) ? order.indexOf(i.id) : order.length)
+  return items.toSorted((a, b) => place(a) - place(b))
 }
 
 export function recipeForDay(dinner: Recipe, change: DayChange | null | undefined): Recipe {
   if (!change) return dinner
   return {
     ingredients: inOrder(applyChanges(dinner.ingredients, change.ingredients, change.addedIngredients), change.ingredientOrder),
-    steps: applyChanges(dinner.steps, change.steps, change.addedSteps),
+    steps: inOrder(applyChanges(dinner.steps, change.steps, change.addedSteps), change.stepOrder),
   }
 }
 
