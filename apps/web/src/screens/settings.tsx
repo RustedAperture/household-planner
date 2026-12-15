@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatMoney, parseMoney } from '@planner/core/domain'
+import { formatMoney, monthName, parseMoney } from '@planner/core/domain'
 import { Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
@@ -77,6 +77,7 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   const remove = useChange('removeBudget')
   const moving = useMovingReceipts()
   const shown = (b: SettingsData['budgets'][number]) => typed[b.id] ?? asText(b.amounts[from])
+  const stopsAt = data.startedMonths.find((m) => `${m}-1` > from)
   const isReadable = (text: string) => text.trim() === '' || (parseMoney(text) ?? -1) >= 0
 
   const save = async (ids: string[] = []) => {
@@ -108,6 +109,7 @@ function BudgetsForm({ data }: { data: SettingsData }) {
           </Column>
           <Column>
             <Rows><ChooseRow label="Use from" value={from} options={data.periods.map((p) => ({ value: p.key, label: p.label }))} onChange={(next) => { setFrom(next); setTyped({}) }} /></Rows>
+            {stopsAt && <p className="text-sm text-muted-foreground">Until {monthName(`${stopsAt}-01`)}, which has its own amounts. Choose it to change them there too.</p>}
             <Section title="In the money plan">
               <Rows>
                 {ROLE_NAMES.map(([role, label]) => <ChooseRow key={role} label={label} value={roles[role] ?? ''} options={[{ value: '', label: 'None' }, ...data.budgets.map((b) => ({ value: b.id, label: b.name }))]} onChange={(next) => setRoles({ ...roles, [role]: next || null })} />)}

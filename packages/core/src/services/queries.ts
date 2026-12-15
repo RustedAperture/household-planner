@@ -624,6 +624,8 @@ export const queries = {
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay },
         currentPeriod: current,
         periods: offered.map((key) => periods.get(key)),
+        /** Started months keep their own amounts, so an edit from an earlier period stops at the first of them. */
+        startedMonths: db.select({ id: schema.budgetMonth.id }).from(schema.budgetMonth).where(eq(schema.budgetMonth.householdId, householdId)).all().map((m) => m.id).sort(),
         budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, role: c.role, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),
         cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual, kind: c.kind, lenderId: c.lenderId })),
         lenders: live(db.select().from(lender).where(eq(lender.householdId, householdId)).orderBy(lender.position).all()).map((l) => ({ id: l.id, name: l.name })),

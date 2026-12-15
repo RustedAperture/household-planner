@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { migrateDatabase, openDatabase, schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
-import { changeForImport, read } from '../index'
+import { changeForImport, read, type MutationInputs } from '../index'
 import { NOON, testHousehold } from './household.testing'
 
 const MIGRATIONS = fileURLToPath(new URL('../../../database/migrations', import.meta.url))
@@ -239,5 +239,117 @@ describe('starting a month', () => {
   it('is refused to an agent', () => {
     const home = testHousehold()
     expect(home.tryRun({ ...home.alex, agentId: 'chat' }, 'startMonth', { month: '2027-01' })).toMatchObject({ ok: false, code: 'not-allowed' })
+  })
+})
+
+const versionOf = (home: Home, month: string) => planOf(home, month).plan!.version
+
+function saveRow(home: Home, month: string, row: Partial<MutationInputs['saveBudgetRow']> = {}, actor = home.alex) {
+  const rowId = row.rowId ?? randomUUID()
+  home.run(actor, 'saveBudgetRow', { month, version: versionOf(home, month), rowId, half: 1, kind: 'bill', name: 'Phone', day: 3, cents: 60_00, ...row })
+  return rowId
+}
+
+describe('editing a month', () => {
+  it('refuses a split that does not add up to 100%', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    const save = (split: { savings: number; travel: number; debt: number }, debtSplit: { lenderId: string; weight: number }[] = []) => home.tryRun(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), split, debtSplit })
+    expect(save({ savings: 5000, travel: 1000, debt: 3000 })).toMatchObject({ ok: false, code: 'bad-split' })
+    expect(save({ savings: 5000, travel: 1000, debt: 4000 }, [{ lenderId: home.lenderId, weight: 9000 }])).toMatchObject({ ok: false, code: 'bad-split' })
+    expect(save({ savings: 5000, travel: 1000, debt: 4000 }, [{ lenderId: home.lenderId, weight: 10000 }])).toMatchObject({ ok: true })
+  })
+
+  it('refuses a save made from an older look at the month', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    const seen = versionOf(home, '2027-01')
+    saveRow(home, '2027-01', {}, home.sam)
+    expect(home.tryRun(home.alex, 'saveMonthPlan', { month: '2027-01', version: seen, overageReductionCents: 17_00 })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+
+  it('counts a copied bill until it is edited or confirmed, then stops asking', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    const phone = saveRow(home, '2027-01', { isReviewedMonthly: true })
+    const internet = saveRow(home, '2027-01', { name: 'Internet', cents: 80_00, isReviewedMonthly: true })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    const copied = planOf(home, '2027-02').plan!.rows
+    expect(planOf(home, '2027-02')).toMatchObject({ plan: { rowsToReview: 2 }, forecast: { cashCents: -140_00 } })
+    const [phoneCopy, internetCopy] = [phone, internet].map((_, i) => copied[i]!.id)
+    saveRow(home, '2027-02', { rowId: phoneCopy, cents: 65_00, isReviewedMonthly: true })
+    home.run(home.alex, 'confirmBudgetRow', { month: '2027-02', version: versionOf(home, '2027-02'), rowId: internetCopy! })
+    expect(planOf(home, '2027-02')).toMatchObject({ plan: { rowsToReview: 0 }, forecast: { cashCents: -145_00 } })
+  })
+
+  it('counts a return from savings only once it is confirmed', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), openings: { general: 500_00, investment: 0, travel: 0 } })
+    saveRow(home, '2027-01', { cents: 120_00 })
+    expect(planOf(home, '2027-01').forecast).toMatchObject({ gapCents: 120_00, savings: { closes: { general: 500_00 } } })
+    home.run(home.alex, 'returnFromSavings', { month: '2027-01', version: versionOf(home, '2027-01'), rowId: randomUUID(), half: 1, day: 10, cents: 120_00 })
+    expect(planOf(home, '2027-01').forecast).toMatchObject({ gapCents: 0, cashCents: 0, savings: { closes: { general: 380_00 } } })
+  })
+
+  it('keeps a bank correction whatever happens to receipts', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    saveRow(home, '2027-01', { kind: 'correction', name: 'Bank fee', cents: -4_50, half: 2, day: 20 })
+    const receiptId = home.addReceipt({ boughtOn: '2027-01-21', lines: [{ name: 'Milk', cents: 500 }] })
+    home.confirm(receiptId)
+    home.run(home.alex, 'removeReceipt', { receiptId })
+    expect(planOf(home, '2027-01').forecast!.halves[1]!.entries).toMatchObject([{ kind: 'correction', cents: -4_50 }])
+  })
+
+  it('takes back a row edit with undo', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    const rowId = saveRow(home, '2027-01')
+    const edit = home.run(home.alex, 'saveBudgetRow', { month: '2027-01', version: versionOf(home, '2027-01'), rowId, half: 1, kind: 'bill', name: 'Phone', day: 3, cents: 75_00 })
+    const before = versionOf(home, '2027-01')
+    home.run(home.alex, 'undo', { mutationId: edit.id })
+    expect(rowsIn(home, '2027-01')).toMatchObject([{ cents: 60_00 }])
+    expect(versionOf(home, '2027-01')).toBeGreaterThan(before)
+  })
+})
+
+describe('car charging', () => {
+  function charging(home: Home) {
+    const charge = randomUUID()
+    const chargingCard = randomUUID()
+    home.run(home.alex, 'addBudget', { categoryId: charge, name: 'Car charging', cents: 60_00, fromPeriod: '2027-01-1' })
+    home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: null, pet: null, charging: charge, homeChargerStoreId: null })
+    home.run(home.alex, 'saveCard', { cardId: chargingCard, name: 'Charge card', kind: 'credit', lenderId: home.lenderId })
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), chargingCardId: chargingCard })
+    return { charge, chargingCard }
+  }
+
+  it('starts a new charging receipt on the month’s charging card', () => {
+    const home = testHousehold()
+    const { charge, chargingCard } = charging(home)
+    const receiptId = home.addReceipt({ store: 'Fast Charge', boughtOn: '2027-01-08', categoryId: charge, lines: [{ name: 'Charging', cents: 12_00 }] })
+    expect(read(home.db, home.alex, 'receipt', { receiptId }, home.now).cardId).toBe(chargingCard)
+  })
+
+  it('asks once when away charging was paid with another card', () => {
+    const home = testHousehold()
+    const { charge } = charging(home)
+    const receiptId = home.addReceipt({ store: 'Fast Charge', boughtOn: '2027-01-08', categoryId: charge, cardId: home.cardId, lines: [{ name: 'Charging', cents: 12_00 }] })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version: read(home.db, home.alex, 'receipt', { receiptId }, home.now).version })).toMatchObject({ ok: false, code: 'check-method', details: { cardId: home.cardId } })
+    home.run(home.alex, 'checkReceiptMethod', { receiptId })
+    home.confirm(receiptId)
+    expect(planOf(home, '2027-01').forecast!.chargingPayments).toEqual([{ half: 1, cardId: home.cardId, cents: 12_00 }])
+  })
+
+  it('needs no check for charging at home', () => {
+    const home = testHousehold()
+    const { charge } = charging(home)
+    const homeCharger = randomUUID()
+    home.run(home.alex, 'saveStore', { storeId: homeCharger, name: 'Home charger' })
+    home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: null, pet: null, charging: charge, homeChargerStoreId: homeCharger })
+    home.confirm(home.addReceipt({ store: 'Home charger', boughtOn: '2027-01-08', categoryId: charge, cardId: home.cardId, lines: [{ name: 'Charging', cents: 9_00 }] }))
+    expect(planOf(home, '2027-01').forecast!.chargingPayments).toEqual([])
   })
 })

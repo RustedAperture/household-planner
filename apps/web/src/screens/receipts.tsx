@@ -116,6 +116,8 @@ function Review({ data }: { data: ReceiptData }) {
   const confirm = useChange('confirmReceipt')
   const [isConfirming, setIsConfirming] = useState(false)
   const [classifying, setClassifying] = useState<{ cardId: string | null }>()
+  const [checking, setChecking] = useState<string>()
+  const checkMethod = useChange('checkReceiptMethod')
   const remove = useChange('removeReceipt')
   const acceptTax = useChange('acceptTax')
   const isConfirmed = data.status === 'confirmed'
@@ -230,12 +232,13 @@ function Review({ data }: { data: ReceiptData }) {
           {!isConfirmed && <Button className="flex-1" disabled={isConfirming || setLineNames.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
             setIsConfirming(true)
             const version = (await saveNotes()) ? await saveNames() : null
-            if (version !== null && (await confirm.run({ receiptId: data.id, version }, { onRefused: (r) => r.code === 'classify-method' && (setClassifying(r.details as { cardId: string | null }), true) }))) back('/receipts')
+            if (version !== null && (await confirm.run({ receiptId: data.id, version }, { onRefused: (r) => (r.code === 'classify-method' && (setClassifying(r.details as { cardId: string | null }), true)) || (r.code === 'check-method' && (setChecking(r.message), true)) }))) back('/receipts')
             setIsConfirming(false)
           }}>Confirm</Button>}
         </div>
       </Footer>
       {open && <LineSheet key={open.id} line={open} receipt={data} onClose={() => setOpenLine(undefined)} />}
+      {checking && <Confirm title={checking} text="If not, change Paid with first." action="Yes, it was" isOpen isBusy={checkMethod.isBusy} onClose={() => setChecking(undefined)} onConfirm={async () => { if (await checkMethod.run({ receiptId: data.id })) { toast('Tap Confirm again.'); setChecking(undefined) } }} />}
       {classifying && <ClassifyMethod receipt={data} cardId={classifying.cardId} onClose={() => setClassifying(undefined)} />}
       {isPhotoOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsPhotoOpen(false)}><img src={`/api/photos/${data.photoId}`} alt={`Receipt from ${data.store}`} className="w-full rounded-[10px]" /></Sheet>}
       {isRemoving && <Confirm title="Remove this receipt?" text={isConfirmed ? 'Its costs leave your budget.' : undefined} action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setIsRemoving(false)} onConfirm={async () => { if (await remove.run({ receiptId: data.id })) back('/receipts') }} />}

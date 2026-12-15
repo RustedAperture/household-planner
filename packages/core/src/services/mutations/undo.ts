@@ -7,6 +7,7 @@ import { liveMarks, undoMarks } from '../marks'
 import { peopleOf } from '../trips'
 import { mutation } from '../runner'
 import { relabelLines } from './receipts'
+import { bumpMonth } from './budget'
 import { refreshItemStock, refreshReceiptStock, undoStock } from '../stock'
 
 const { changeLog, mutationLog } = schema
@@ -16,6 +17,7 @@ const CAN_UNDO = new Set([
   'tickItem', 'clearItem', 'skipItem', 'addItem', 'updateItem', 'swapItem', 'removeItem', 'answerCheck', 'addFoods',
   'planDinner', 'planEatingOut', 'clearDay', 'setDayServings', 'removeDinner', 'removeUsual',
   'setReceiptCategory', 'updateReceiptLine', 'removeReceipt', 'removeReading', 'removePreferredItem', 'removeStore', 'removeCard', 'removeBudget', 'setPantryStock',
+  'saveBudgetRow', 'removeBudgetRow', 'confirmBudgetRow',
 ])
 
 const nameOf = (change: Change, userId: string) => peopleOf(change.db, change.householdId).find((p) => p.userId === userId)?.name ?? 'Someone'
@@ -26,6 +28,7 @@ function refresh(change: Change, touched: Set<string>) {
     if (entity === 'tripItem') refreshItemStock(change, entityId)
     if (entity === 'receiptLine') refreshReceiptStock(change, (change.need('receiptLine', entityId) as Row<'receiptLine'>).receiptId)
     if (entity === 'receipt') refreshReceiptStock(change, entityId)
+    if (entity === 'budgetRow') bumpMonth(change, (change.need('budgetRow', entityId) as Row<'budgetRow'>).month)
   }
 }
 
