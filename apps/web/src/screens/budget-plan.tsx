@@ -130,7 +130,9 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
   const [kind, setKind] = useState<EditableKind>((row?.kind as EditableKind) ?? 'bill')
   const [name, setName] = useState(row?.name ?? '')
   const [day, setDay] = useState(String(row?.day ?? (half === 1 ? 1 : 15)))
-  const [amount, setAmount] = useState(row ? formatMoney(row.cents).replace('$', '') : '')
+  const [amount, setAmount] = useState(row ? formatMoney(Math.abs(row.cents)).replace('$', '') : '')
+  // Phone number pads have no minus key, so a correction's direction is chosen instead of typed.
+  const [isMoneyOut, setIsMoneyOut] = useState(row ? row.cents < 0 : true)
   const [increase, setIncrease] = useState(row?.increaseCents ? formatMoney(row.increaseCents).replace('$', '') : '')
   const [isReviewedMonthly, setIsReviewedMonthly] = useState(row?.isReviewedMonthly ?? false)
   const save = useChange('saveBudgetRow')
@@ -138,9 +140,10 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
   const confirm = useChange('confirmBudgetRow')
   // The month is loaded again behind the sheet, so opening the line again shows what is saved now.
   const closeIfStale = { onRefused: (refusal: Refusal) => void ((refusal.code === 'changed-since' || refusal.code === 'not-found') && onClose()) }
-  const cents = parseMoney(amount)
+  const typedCents = parseMoney(amount)
+  const cents = typedCents !== null && kind === 'correction' && isMoneyOut ? -typedCents : typedCents
   const increaseCents = increase.trim() ? parseMoney(increase) : 0
-  const isValid = name.trim() !== '' && cents !== null && (kind === 'correction' || cents >= 0) && increaseCents !== null && increaseCents >= 0 && Number(day) >= 1 && Number(day) <= 31
+  const isValid = name.trim() !== '' && typedCents !== null && typedCents >= 0 && increaseCents !== null && increaseCents >= 0 && Number(day) >= 1 && Number(day) <= 31
   // Money back from savings is a record of a real transfer, so it is never edited, only removed when it was entered by mistake.
   if (row?.kind === 'return') return (
     <Sheet title={row.name} isOpen onClose={onClose}>
@@ -156,11 +159,13 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
         event.preventDefault()
         if (isValid && (await save.run({ ...base, half: row ? (row.half as 1 | 2) : half, kind, name, day: Number(day), cents: cents!, increaseCents: kind === 'income' ? increaseCents! : 0, isReviewedMonthly }, closeIfStale))) onClose()
       }}>
-        <Rows><ChooseRow label="What it is" value={kind} options={EDITABLE.map((k) => ({ value: k, label: KIND_NAMES[k] }))} onChange={setKind} /></Rows>
+        <Rows><ChooseRow label="What it is" value={kind} options={EDITABLE.map((k) => ({ value: k, label: KIND_NAMES[k] }))} onChange={setKind} />
+          {kind === 'correction' && <ChooseRow label="Money" value={isMoneyOut ? 'out' : 'in'} options={[{ value: 'out', label: 'Out of chequing' }, { value: 'in', label: 'Into chequing' }]} onChange={(value) => setIsMoneyOut(value === 'out')} />}
+        </Rows>
         <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div className="grid grid-cols-[1fr_2fr] gap-2.5">
           <Field label="Day"><Input inputMode="numeric" value={day} isMissing={!(Number(day) >= 1 && Number(day) <= 31)} onChange={(e) => setDay(e.target.value)} /></Field>
-          <Field label={kind === 'income' ? 'Usual take-home' : kind === 'correction' ? 'Amount, minus for money out' : 'Amount'}><Input inputMode="decimal" className="money" value={amount} isMissing={amount !== '' && cents === null} onChange={(e) => setAmount(e.target.value)} /></Field>
+          <Field label={kind === 'income' ? 'Usual take-home' : 'Amount'}><Input inputMode="decimal" className="money" value={amount} isMissing={amount !== '' && (typedCents === null || typedCents < 0)} onChange={(e) => setAmount(e.target.value)} /></Field>
         </div>
         {kind === 'income' && <Field label="Temporary increase" hint="Kept apart from usual pay. January starts without it."><Input inputMode="decimal" className="money" placeholder="None" value={increase} onChange={(e) => setIncrease(e.target.value)} /></Field>}
         {kind === 'bill' && <SwitchRow label="Check it each month" isOn={isReviewedMonthly} onChange={setIsReviewedMonthly} />}
