@@ -94,9 +94,12 @@ test('each person keeps their own colours', async ({ app, browser }) => {
 
 test('each person picks the day Home starts on', async ({ app, browser }) => {
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/settings/appearance')
-  await page.getByRole('radiogroup', { name: 'Week starts on' }).getByRole('radio', { name: 'Monday' }).click()
-  await expect.poll(() => app.read('session').weekStart).toBe('Monday')
-  await page.goto('/')
-  await expect(page.getByRole('button', { name: /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+: / }).first()).toHaveAccessibleName(/^Monday, /)
+  // Both, because Home may already start on one of them.
+  for (const weekStart of ['Monday', 'Sunday']) {
+    await page.goto('/settings/appearance')
+    await page.getByRole('radiogroup', { name: 'Week starts on' }).getByRole('radio', { name: weekStart }).click()
+    await expect.poll(() => app.read('session').weekStart).toBe(weekStart)
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+: / }).first()).toHaveAccessibleName(new RegExp(`^${weekStart}, `))
+  }
 })

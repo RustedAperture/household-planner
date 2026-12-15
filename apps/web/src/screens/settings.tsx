@@ -272,7 +272,11 @@ export function Appearance() {
   }
   const pickWeekStart = async (weekStart: (typeof WEEK_STARTS)[number]) => {
     queryClient.setQueryData(['session', {}], { ...me, weekStart })
-    if (!(await saveWeekStart.run({ weekStart }))) queryClient.setQueryData(['session', {}], me)
+    if (!(await saveWeekStart.run({ weekStart }))) {
+      queryClient.setQueryData(['session', {}], me)
+      // Two quick picks that both fail would leave the first one showing, so ask the server what was saved.
+      void queryClient.invalidateQueries({ queryKey: ['session'] })
+    }
   }
   return (
     <Screen>

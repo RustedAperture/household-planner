@@ -187,12 +187,15 @@ describe('the 14-day plan', () => {
     expect(read(home.db, home.alex, 'home', {}, home.now).days[0]!.day).toBe(first)
   })
 
-  it('opens the weeks that hold a day when the person picks their own start', () => {
+  it.each([
+    ['2026-12-28', 1, '2026-12-28'],
+    ['2026-12-13', -1, '2026-11-30'],
+  ])('opens the weeks that hold %s when the person picks their own start', (day, page, first) => {
     const home = testHousehold()
     home.setNow(NOON + 14 * DAY)
     home.run(home.alex, 'setWeekStart', { weekStart: 'Monday' })
-    const plan = read(home.db, home.alex, 'home', { day: '2026-12-28' }, home.now)
-    expect([plan.page, plan.days[0]!.day]).toEqual([1, '2026-12-28'])
+    const plan = read(home.db, home.alex, 'home', { day }, home.now)
+    expect([plan.page, plan.days[0]!.day]).toEqual([page, first])
   })
 
   it('puts a new dinner straight on the day it was made for', () => {

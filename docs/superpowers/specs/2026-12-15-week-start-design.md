@@ -20,6 +20,7 @@ Home's 14 days start on the shopping day, so each page is one trip. One person r
 - Home with `Sunday` or `Monday`: page 0 starts on the most recent such day on or before today. Pages step 14 days; `day` opens the page that holds it, as now.
 - Home with `Shopping day`: unchanged.
 - The session returns `weekStart`.
+- The chat's overview reads Home as the person who connected it, so it follows their choice too. It can still ask for any dates.
 
 ## Left to the builder
 
