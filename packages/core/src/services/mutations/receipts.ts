@@ -454,11 +454,13 @@ function chargingCardFor(change: Change, period: string): string | null {
   return cardId && payableCard(change.db, change.householdId, cardId) ? cardId : null
 }
 
-/** Away charging goes on the month's charging card, whichever provider it was, unless someone already said how it was paid. */
+/** Away charging goes on the month's charging card, whichever provider it was, unless someone already said how it was paid. A draft that stops being charging goes back to the usual card. */
 function putOnChargingCard(change: Change, receiptId: string) {
   const row = change.need('receipt', receiptId)
-  if (row.status !== 'draft' || row.isCardChosen || !isAwayCharging(change, row)) return
-  const cardId = chargingCardFor(change, row.period)
+  if (row.status !== 'draft' || row.isCardChosen) return
+  const chargingCardId = chargingCardFor(change, row.period)
+  const usualCardId = change.db.select().from(paymentCard).where(and(eq(paymentCard.householdId, change.householdId), eq(paymentCard.isUsual, true), isNull(paymentCard.removedAt))).get()?.id
+  const cardId = isAwayCharging(change, row) ? chargingCardId : chargingCardId && row.cardId === chargingCardId ? usualCardId : row.cardId
   if (cardId && cardId !== row.cardId) change.update('receipt', receiptId, { cardId, isMethodChecked: false })
 }
 

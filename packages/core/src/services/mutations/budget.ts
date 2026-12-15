@@ -2,7 +2,7 @@ import { schema } from '@planner/database'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { daysInMonth, monthName } from '../../domain'
+import { monthName } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
 import { forecastFor, liveLender, monthOf, openPlans, payableCard, planLine, rowsOf, splitProblem } from '../forecast'
 import { cents, id, month, name, signedCents } from '../inputs'
@@ -193,7 +193,7 @@ function startMonth(change: Change, month: string) {
       half: row.half,
       kind: row.kind,
       name: row.name,
-      day: Math.min(row.day, daysInMonth(month)),
+      day: row.day,
       cents: row.cents,
       increaseCents: isJanuary ? 0 : row.increaseCents,
       isReviewedMonthly: row.isReviewedMonthly,

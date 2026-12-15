@@ -190,8 +190,10 @@ describe('starting a month', () => {
     expect(rowsIn(home, '2027-02')).toEqual([
       { kind: 'income', name: 'Pay', day: 2, cents: 3000_00, increaseCents: 200_00, isToReview: false },
       { kind: 'bill', name: 'Rent', day: 1, cents: 1500_00, increaseCents: 0, isToReview: false },
-      { kind: 'bill', name: 'Phone', day: 28, cents: 60_00, increaseCents: 0, isToReview: true },
+      { kind: 'bill', name: 'Phone', day: 31, cents: 60_00, increaseCents: 0, isToReview: true },
     ].sort((a, b) => a.day - b.day))
+    // Kept as the 31st, so March is due on the 31st again; February shows it on its last day.
+    expect(planOf(home, '2027-02').forecast!.halves[1]!.entries.find((e) => e.name === 'Phone')).toMatchObject({ day: 28 })
   })
 
   it('starts January with usual pay', () => {
@@ -361,6 +363,8 @@ describe('car charging', () => {
     expect(read(home.db, home.alex, 'receipt', { receiptId: blank }, home.now).cardId).toBe(home.cardId)
     home.run(home.alex, 'setReceiptCategory', { receiptId: blank, categoryId: charge })
     expect(read(home.db, home.alex, 'receipt', { receiptId: blank }, home.now).cardId).toBe(chargingCard)
+    home.run(home.alex, 'setReceiptCategory', { receiptId: blank, categoryId: home.groceries })
+    expect(read(home.db, home.alex, 'receipt', { receiptId: blank }, home.now).cardId).toBe(home.cardId)
 
     const chosen = home.addReceipt({ store: 'Fast Charge', boughtOn: '2027-01-09', lines: [{ name: 'Charging', cents: 8_00 }] })
     home.run(home.alex, 'updateReceipt', { receiptId: chosen, cardId: home.cardId })

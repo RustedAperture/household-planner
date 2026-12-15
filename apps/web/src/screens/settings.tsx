@@ -69,7 +69,8 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   const [secondDay, setSecondDay] = useState(String(data.periodDays.second))
   const [isAdding, setIsAdding] = useState(false)
   const [removing, setRemoving] = useState<SettingsData['budgets'][number]>()
-  const rolesBefore = rolesOf(data)
+  // Compared with what the screen opened on, so a reload after the other adult's change never counts as this person's edit.
+  const [rolesBefore] = useState(() => rolesOf(data))
   const [roles, setRoles] = useState(rolesBefore)
   const setBudgets = useChange('setBudgets')
   const saveRoles = useChange('setBudgetRoles')

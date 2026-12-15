@@ -112,7 +112,7 @@ export function CashFlow({ month }: { month: string }) {
                     <span className="flex flex-col items-end"><span className="money font-medium">{formatSigned(e.cents)}</span><span className="money text-sm text-muted-foreground">{formatMoney(e.remainingCents)}</span></span>
                   </>
                 )
-                return row && row.kind !== 'return' ? <Row key={i} onClick={() => setEditing({ row, half: h.half })} className="gap-2">{content}<Forward /></Row> : <Row key={i} className="gap-2">{content}</Row>
+                return row ? <Row key={i} onClick={() => setEditing({ row, half: h.half })} className="gap-2">{content}<Forward /></Row> : <Row key={i} className="gap-2">{content}</Row>
               })}
             </Rows>
             <Button look="outline" icon={Plus} onClick={() => setEditing({ half: h.half })}>Add to the {h.half === 1 ? 'first' : 'second'} half</Button>
@@ -141,6 +141,15 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
   const cents = parseMoney(amount)
   const increaseCents = increase.trim() ? parseMoney(increase) : 0
   const isValid = name.trim() !== '' && cents !== null && (kind === 'correction' || cents >= 0) && increaseCents !== null && increaseCents >= 0 && Number(day) >= 1 && Number(day) <= 31
+  // Money back from savings is a record of a real transfer, so it is never edited, only removed when it was entered by mistake.
+  if (row?.kind === 'return') return (
+    <Sheet title={row.name} isOpen onClose={onClose}>
+      <div className="flex flex-col gap-[18px]">
+        <p className="text-muted-foreground">{formatMoney(row.cents)} moved back to chequing. Remove it only if the money wasn’t really moved.</p>
+        <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run(base, closeIfStale)) onClose() }}>Remove</Button>
+      </div>
+    </Sheet>
+  )
   return (
     <Sheet title={row ? row.name : 'Add a line'} isOpen onClose={onClose}>
       <form className="flex flex-col gap-[18px]" onSubmit={async (event) => {
