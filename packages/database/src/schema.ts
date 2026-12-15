@@ -544,6 +544,7 @@ export const tripItemNeed = sqliteTable(
     householdId: householdId(),
     id: text('id').notNull(),
     tripItemId: text('trip_item_id').notNull(),
+    /** A planned dinner's id, or a trip bake's. It has no link because it can point at either. */
     plannedDinnerId: text('planned_dinner_id').notNull(),
     /** The ingredient's own name, which can differ from what is bought. */
     foodKey: text('food_key').notNull(),
@@ -553,9 +554,26 @@ export const tripItemNeed = sqliteTable(
   (t) => [
     key(t),
     link(t, t.tripItemId, () => tripItem),
-    link(t, t.plannedDinnerId, () => plannedDinner),
     uniqueIndex('trip_item_need_once').on(t.householdId, t.tripItemId, t.plannedDinnerId, t.foodKey),
   ],
+)
+
+/** A baking recipe put on a shopping trip. Its list plans the recipe as needed on the shopping day until it is baked. */
+export const tripBake = sqliteTable(
+  'trip_bake',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    tripId: text('trip_id').notNull(),
+    dinnerId: text('dinner_id').notNull(),
+    bakedAt: time('baked_at'),
+    bakedBy: text('baked_by'),
+    /** What it was baked from, so a purchase that syncs late still counts it. */
+    foods: json<string[]>('foods').notNull().default([]),
+    createdAt: time('created_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.tripId, () => trip), link(t, t.dinnerId, () => dinner), index('trip_bake_trip').on(t.householdId, t.tripId)],
 )
 
 export const itemMark = sqliteTable(

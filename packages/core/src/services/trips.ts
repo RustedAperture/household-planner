@@ -28,7 +28,51 @@ import { cheaperElsewhere, priceSource, pricesFor } from './prices'
 import { dinnersToCook } from './sauces'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
-const { changeLog, trip, tripItem, tripItemNeed, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
+const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
+
+/** Baking on a trip, while the trip and the recipe are still there. */
+export function bakesOn(db: Reader, householdId: string, tripId: string) {
+  return db
+    .select({ id: tripBake.id, dinnerId: tripBake.dinnerId, name: dinner.name, bakedAt: tripBake.bakedAt, day: trip.shopOn, recipe: dinner.recipe })
+    .from(tripBake)
+    .innerJoin(dinner, and(eq(dinner.householdId, tripBake.householdId), eq(dinner.id, tripBake.dinnerId)))
+    .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
+    .where(and(eq(tripBake.householdId, householdId), eq(tripBake.tripId, tripId), isNull(tripBake.removedAt), isNull(dinner.removedAt), isNull(trip.removedAt)))
+    .orderBy(dinner.name)
+    .all()
+}
+
+
+/** The recipe's entry on the latest trip it is on, baked or not. */
+export function latestBake(db: Reader, householdId: string, dinnerId: string) {
+  return (
+    db
+      .select({ id: tripBake.id, tripId: tripBake.tripId, shopOn: trip.shopOn, bakedAt: tripBake.bakedAt })
+      .from(tripBake)
+      .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
+      .where(and(eq(tripBake.householdId, householdId), eq(tripBake.dinnerId, dinnerId), isNull(tripBake.removedAt), isNull(trip.removedAt)))
+      .orderBy(desc(trip.shopOn), desc(tripBake.createdAt))
+      .get() ?? null
+  )
+}
+/** Every planned dinner and trip bake a list item can be for, by id. Baking is needed on its trip's shopping day. */
+function whatNeeds(db: Reader, householdId: string) {
+  const planned = db
+    .select({ id: plannedDinner.id, day: plannedDinner.day, name: dinner.name, removedAt: plannedDinner.removedAt })
+    .from(plannedDinner)
+    .innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
+    .where(eq(plannedDinner.householdId, householdId))
+    .all()
+  const bakes = db
+    .select({ id: tripBake.id, day: trip.shopOn, name: dinner.name, removedAt: tripBake.removedAt, recipeRemovedAt: dinner.removedAt })
+    .from(tripBake)
+    .innerJoin(dinner, and(eq(dinner.householdId, tripBake.householdId), eq(dinner.id, tripBake.dinnerId)))
+    .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
+    .where(eq(tripBake.householdId, householdId))
+    .all()
+    .map(({ recipeRemovedAt, ...b }) => ({ ...b, removedAt: b.removedAt ?? recipeRemovedAt }))
+  return new Map([...planned, ...bakes].map((p) => [p.id, p]))
+}
 
 export function needsOf(db: Reader, householdId: string, itemIds: readonly string[]) {
   if (itemIds.length === 0) return []
@@ -44,7 +88,8 @@ export const askKey = (food: string) => `ask:${food}`
 export function planTrip(db: Reader, householdId: string, range: { firstDinner: string; lastDinner: string; id?: string }, now: number) {
   const { timeZone } = householdOf(db, householdId)
   const items = pantryItems(db, householdId)
-  const dinners = dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now)
+  const bakes = range.id ? bakesOn(db, householdId, range.id).filter((b) => b.bakedAt === null).map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients })) : []
+  const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now), ...bakes]
   const answers = range.id ? answersOf(db, householdId, range.id) : []
   // "No, we have none" stops counting once it is bought.
   const bought = range.id ? foodsBought(db, householdId, range.id) : new Set<string>()
@@ -128,10 +173,11 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
   const foods = new Map(items.map((i) => [i.id, foodsOf(db, i)]))
   const missing = new Set(items.filter((i) => isBought(i) && isMissingFromReceipt(db, householdId, i)).map((i) => i.id))
   const isSaidNotBought = (i: TripItemRow) => missing.has(i.id) && receiptAnswer(db, i) === 'no'
+  const needers = whatNeeds(db, householdId)
 
   /** What is in the cart was meant for the dinners it names. Only other dinners can need more. */
   const moreThan = (cart: readonly TripItemRow[], want: NeededItem): NeededItem | undefined => {
-    const days = db.select({ id: plannedDinner.id }).from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), inArray(plannedDinner.id, needs.map((n) => n.plannedDinnerId)))).orderBy(plannedDinner.day).all()
+    const days = [...new Set(needs.map((n) => n.plannedDinnerId))].flatMap((id) => needers.get(id)?.removedAt === null ? [needers.get(id)!] : []).sort((a, b) => a.day.localeCompare(b.day))
     // Someone can buy for fewer dinners than it names. The earliest ones get it.
     const named = new Set(cart.flatMap((i) => days.filter((d) => needs.some((n) => n.tripItemId === i.id && n.plannedDinnerId === d.id)).slice(0, boughtFor(db, i))).map((d) => d.id))
     const others = dinners.filter((d) => !named.has(d.plannedId) && d.ingredients.some((g) => foodKey(g.food) === want.foodKey)).sort((a, b) => a.day.localeCompare(b.day))
@@ -329,15 +375,7 @@ export function listItems(db: Reader, householdId: string, tripId: string): List
   const marks = liveMarks(db, householdId, tripId)
   const rows = itemsOnList(db, householdId, tripId)
   const needs = needsOf(db, householdId, rows.map((i) => i.id))
-  const planned = new Map(
-    db
-      .select({ id: plannedDinner.id, day: plannedDinner.day, name: dinner.name, removedAt: plannedDinner.removedAt })
-      .from(plannedDinner)
-      .innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
-      .where(eq(plannedDinner.householdId, householdId))
-      .all()
-      .map((p) => [p.id, p]),
-  )
+  const planned = whatNeeds(db, householdId)
   return rows.map((i) => ({
     id: i.id,
     name: i.name,
@@ -391,6 +429,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
       budgetCents: food ? tripBudget(db, householdId, food.id, loadPeriods(db, householdId).ofTrip(row.shopOn)) : null,
     },
     items,
+    bakes: bakesOn(db, householdId, tripId).map(({ id, dinnerId, name, bakedAt }) => ({ id, dinnerId, name, bakedAt })),
     checks: row.doneAt === null ? serverChecks(db, householdId, row, now) : [],
     answered: answersOf(db, householdId, tripId).map((a) => a.id.slice(tripId.length + 1)),
   }

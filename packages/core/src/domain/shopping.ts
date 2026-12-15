@@ -65,6 +65,8 @@ export interface ShoppingSnapshot {
   /** In the household's order. A list saved on a phone by an older version has none. */
   departments?: string[]
   trip: { id: string; shopOn: Day; firstDinner: Day; lastDinner: Day; doneAt: number | null; budgetCents: number | null }
+  /** Baking on this trip. A list saved on a phone by an older version has none. */
+  bakes?: { id: string; dinnerId: string; name: string; bakedAt: number | null }[]
   items: ListItem[]
   checks: ServerCheck[]
   answered: string[]

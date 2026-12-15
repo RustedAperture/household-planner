@@ -23,7 +23,7 @@ import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, sauceIdsOn, toSauce } from '../sauces'
 import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
-import { peopleOf } from '../trips'
+import { bakesOn, nextTrip, peopleOf } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
 
@@ -244,6 +244,32 @@ export const dinnerMutations = {
         createdAt: change.now,
       })
       return { bakingId: input.bakingId }
+    },
+  }),
+
+  /** Puts a baking recipe on the next shopping trip. The list offers what it needs; it never changes by itself. */
+  bakeThisTrip: mutation({
+    area: 'dinners',
+    input: z.object({ bakeId: id, dinnerId: id }),
+    run(change, { bakeId, dinnerId }) {
+      needBaking(change, dinnerId)
+      const next = nextTrip(change.db, change.householdId, today(change.db, change.householdId, change.now))
+      if (!next) throw new RuleError('no-trip', 'Start a shopping trip first.')
+      if (bakesOn(change.db, change.householdId, next.id).some((b) => b.dinnerId === dinnerId)) throw new RuleError('already-on-trip', 'It is already on this trip.')
+      change.insert('tripBake', { id: bakeId, tripId: next.id, dinnerId, createdAt: change.now })
+      return { bakeId, tripId: next.id }
+    },
+  }),
+
+  takeOffTrip: mutation({
+    area: 'dinners',
+    input: z.object({ bakeId: id }),
+    run(change, { bakeId }) {
+      const bake = change.need('tripBake', bakeId)
+      if (bake.removedAt !== null) return
+      if (bake.bakedAt !== null) throw new RuleError('baked', 'It is already baked. Undo that first.')
+      if (change.need('trip', bake.tripId).doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that trip.')
+      change.update('tripBake', bakeId, { removedAt: change.now })
     },
   }),
 

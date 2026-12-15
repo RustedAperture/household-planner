@@ -38,7 +38,7 @@ import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
-import { compareList, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
+import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
@@ -230,6 +230,7 @@ export const queries = {
         .where(and(eq(dinner.householdId, householdId), eq(dinner.type, 'Baking'), isNull(dinner.removedAt)))
         .orderBy(dinner.name)
         .all()
+        .map((b) => ({ ...b, bake: latestBake(db, householdId, b.id) }))
     },
   }),
 
@@ -320,6 +321,8 @@ export const queries = {
         dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId)), sourceUrl: d.sourceUrl, note: d.note },
         /** Only for a sauce itself. */
         batch: d.type === 'Sauce' ? { makes: d.makes, dinnersLeft: dinnersLeft(batches.get(d.id)!) } : null,
+        /** Only for baking: its entry on the latest trip. */
+        bake: d.type === 'Baking' ? latestBake(db, householdId, d.id) : null,
         sauces: sauces.map((s) => ({
           id: s.sauceId,
           name: s.name,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { read } from '../index'
 import { testHousehold } from './household.testing'
+import { compareList, tripsOf } from './trips'
 
 type Home = ReturnType<typeof testHousehold>
 
@@ -10,6 +11,11 @@ const BROWNIES = [
   { food: 'Flour', amount: 200, unit: 'g' },
   { food: 'Chocolate chips', amount: 1, unit: 'cup' },
 ]
+// Nothing the pantry asks about, so the list buys all of it.
+const COOKIES = [
+  { food: 'Chocolate chips', amount: 1, unit: 'cup' },
+  { food: 'Walnuts', amount: 100, unit: 'g' },
+]
 
 const addBaking = (home: Home, name = 'Brownies', ingredients: { food: string; amount?: number; unit?: string }[] = BROWNIES) => {
   const bakingId = randomUUID()
@@ -17,11 +23,93 @@ const addBaking = (home: Home, name = 'Brownies', ingredients: { food: string; a
   return bakingId
 }
 
+const bake = (home: Home, dinnerId: string) => {
+  const bakeId = randomUUID()
+  home.run(home.alex, 'bakeThisTrip', { bakeId, dinnerId })
+  return bakeId
+}
+const forWhat = (home: Home, tripId: string) => Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.dinners.map((d) => d.name)]))
+const offered = (home: Home, tripId: string) => read(home.db, home.alex, 'listChanges', { tripId }, home.now)
+
+describe('baking on a trip', () => {
+  it('puts what a recipe needs on the list, for that recipe, once the list is updated', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const bakeId = bake(home, addBaking(home, 'Cookies', COOKIES))
+    expect(forWhat(home, tripId)).toEqual({})
+    home.remake(tripId)
+    expect(forWhat(home, tripId)).toEqual({ 'Chocolate chips': ['Cookies'], Walnuts: ['Cookies'] })
+    expect(home.shopping(tripId).items.find((i) => i.name === 'Walnuts')!.dinners).toEqual([{ plannedId: bakeId, day: '2026-12-12', name: 'Cookies', amount: 100, unit: 'g' }])
+  })
+
+  it('checks the pantry as it does for a dinner with the same recipe', () => {
+    const asDinner = testHousehold()
+    const dinnerTrip = asDinner.addTrip()
+    asDinner.run(asDinner.alex, 'addPantryItem', { name: 'Eggs', trackBy: 'dinners', dinnersLeft: 3 })
+    asDinner.run(asDinner.alex, 'addPantryItem', { name: 'Flour', trackBy: 'level', level: 'in' })
+    asDinner.run(asDinner.alex, 'planDinner', { day: '2026-12-13', dinnerId: asDinner.addDinner('Brownies', BROWNIES) })
+    const asBaking = testHousehold()
+    const bakingTrip = asBaking.addTrip()
+    asBaking.run(asBaking.alex, 'addPantryItem', { name: 'Eggs', trackBy: 'dinners', dinnersLeft: 3 })
+    asBaking.run(asBaking.alex, 'addPantryItem', { name: 'Flour', trackBy: 'level', level: 'in' })
+    bake(asBaking, addBaking(asBaking))
+    const plan = (home: Home, tripId: string) => {
+      const { ask, atHome, add } = compareList(home.db, home.alex.householdId, tripsOf(home.db, home.alex.householdId).find((t) => t.id === tripId)!, home.now)
+      return { ask: ask.map((a) => a.foodKey), atHome: atHome.map((a) => a.foodKey), add: add.map((a) => a.foodKey) }
+    }
+    expect(plan(asBaking, bakingTrip)).toEqual(plan(asDinner, dinnerTrip))
+  })
+
+  it('names the dinner and the baking on one item when both need it', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId: home.addDinner('Salad', [{ food: 'Walnuts', amount: 50, unit: 'g' }]) })
+    bake(home, addBaking(home, 'Cookies', COOKIES))
+    home.remake(tripId)
+    expect(forWhat(home, tripId).Walnuts).toEqual(['Cookies', 'Salad'])
+  })
+
+  it.each<[string, (home: Home, bakeId: string, bakingId: string) => void]>([
+    ['taken off the trip', (home, bakeId) => home.run(home.alex, 'takeOffTrip', { bakeId })],
+    ['deleted', (home, _, dinnerId) => home.run(home.alex, 'removeDinner', { dinnerId })],
+  ])('offers to take its items off when the recipe is %s', (_, act) => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const bakingId = addBaking(home, 'Cookies', COOKIES)
+    const bakeId = bake(home, bakingId)
+    home.remake(tripId)
+    act(home, bakeId, bakingId)
+    expect(offered(home, tripId).remove.map((r: { name: string }) => r.name).sort()).toEqual(['Chocolate chips', 'Walnuts'])
+  })
+
+  it.each<[string, (home: Home) => string, string]>([
+    ['with no trip to shop on', (home) => addBaking(home), 'no-trip'],
+    ['twice on one trip', (home) => {
+      home.addTrip()
+      const bakingId = addBaking(home)
+      bake(home, bakingId)
+      return bakingId
+    }, 'already-on-trip'],
+  ])('refuses to put a recipe on a trip %s', (_, setUp, code) => {
+    const home = testHousehold()
+    const dinnerId = setUp(home)
+    expect(home.tryRun(home.alex, 'bakeThisTrip', { bakeId: randomUUID(), dinnerId })).toMatchObject({ ok: false, code })
+  })
+
+  it('keeps baking on a trip whose shopping is done', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const bakeId = bake(home, addBaking(home))
+    home.run(home.alex, 'finishTrip', { tripId, isDone: true })
+    expect(home.tryRun(home.alex, 'takeOffTrip', { bakeId })).toMatchObject({ ok: false, code: 'changed-since' })
+  })
+})
+
 describe('baking recipes', () => {
   it('keeps baking on its own list, never with the dinners', () => {
     const home = testHousehold()
     const bakingId = addBaking(home)
-    expect(read(home.db, home.alex, 'baking', {}, home.now)).toEqual([{ id: bakingId, name: 'Brownies', photoId: null }])
+    expect(read(home.db, home.alex, 'baking', {}, home.now)).toEqual([{ id: bakingId, name: 'Brownies', photoId: null, bake: null }])
     expect(read(home.db, home.alex, 'dinners', {}, home.now).map((d) => d.id)).not.toContain(bakingId)
   })
 
