@@ -16,10 +16,10 @@ type PlanRow = NonNullable<PlanData['plan']>['rows'][number]
 const monthLabel = (month: string) => monthName(`${month}-01`)
 export const settleHref = (month: string) => `/budget/settle?month=${month}`
 export const setupHref = (month: string) => `/budget/setup?month=${month}`
-const cashHref = (month: string) => `/budget?month=${month}&view=cash`
+export const cashHref = (month: string) => `/budget?month=${month}&view=cash`
 
 /** Red at the household's low amount, through yellow, to green at its goal. */
-const toneColour = (tone: number) => `hsl(${Math.round(tone * 120)} 70% 42%)`
+export const toneColour = (tone: number) => `hsl(${Math.round(tone * 120)} 70% 42%)`
 
 function Alert({ href, icon: Icon = AlertTriangle, children, side }: { href: string; icon?: typeof AlertTriangle; children: ReactNode; side?: ReactNode }) {
   return (
@@ -32,9 +32,9 @@ function Alert({ href, icon: Icon = AlertTriangle, children, side }: { href: str
   )
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
-const SETUP_ALERTS: Record<PlanData['setupIssues'][number], string> = {
+export const SETUP_ALERTS: Record<PlanData['setupIssues'][number], string> = {
   'no-advance-card': 'Choose the card for advances',
   'advance-card-unusable': 'Choose another card for advances',
   'charging-card-unusable': 'Choose another card for away charging',

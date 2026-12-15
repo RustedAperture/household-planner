@@ -2,7 +2,7 @@
 
 import { dayOfMonth, formatAmount, formatMoney, longDate, shortDate, statusOf, weekday } from '@planner/core/domain'
 import type { QueryResult } from '@planner/core'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Star, Undo2, Utensils } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Star, Undo2, Utensils } from 'lucide-react'
 import { useChange, useRead } from '@/client/api'
 import { useList } from '@/client/live'
 import { go, Link, useRoute } from '@/client/router'
@@ -10,6 +10,7 @@ import { shoppingStore } from '@/client/shopping-store'
 import { AddItem } from '@/components/add-item'
 import { DINNER_TYPES, DinnerTag, Head, Nav, PAGE, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Forward, IconButton } from '@/components/ui'
+import { cashHref, plural, SETUP_ALERTS, settleHref, setupHref, toneColour } from './budget-plan'
 
 type HomeData = QueryResult<'home'>
 type PlanDay = HomeData['days'][number]
@@ -212,7 +213,7 @@ function BudgetCard({ data }: { data: HomeData }) {
   return (
     <section className="flex flex-col gap-1 rounded-[14px] border bg-card px-4 py-3">
       <span className="flex items-center gap-2">
-        <span className="flex-1 font-semibold">Left to spend</span>
+        <h2 className="flex-1 text-base font-semibold">Money</h2>
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}
       </span>
       {shown.length === 0 ? <Link href="/settings/budgets" className="text-sm text-muted-foreground no-underline">Set your budgets in Settings.</Link> : (
@@ -228,7 +229,8 @@ function BudgetCard({ data }: { data: HomeData }) {
                   <span key={shown[i]!.id} className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="sr-only">{shown[i]!.name}</span>
                     <span className={cn('money text-lg font-semibold', left !== null && left < 0 && 'text-danger')}>{left === null ? '—' : formatMoney(left)}</span>
-                    {left !== null && <Bar isThin parts={[{ share: limit ? Math.max(0, left) / limit : 0, tone: 'fill' }]} />}
+                    {left !== null && <Bar isThin parts={[left < 0 ? { share: 1, tone: 'over' } : { share: limit ? left / limit : 0, tone: 'fill' }]} />}
+                    {left !== null && limit !== null && <span className="money truncate text-xs text-muted-foreground">{left < 0 ? 'over' : 'of'} {formatMoney(limit)}</span>}
                   </span>
                 ))}
               </span>
@@ -236,6 +238,51 @@ function BudgetCard({ data }: { data: HomeData }) {
           ))}
         </>
       )}
+      {data.money && <MoneyRow money={data.money} />}
     </section>
+  )
+}
+
+const MOST_ALERTS = 2
+
+/** Savings against the goal, what goes to the cards, and only what needs someone. */
+function MoneyRow({ money }: { money: NonNullable<HomeData['money']> }) {
+  const { plan, month } = money
+  if (!plan) return <Link href={setupHref(month)} className="-mx-2 mt-1 flex items-center gap-1 rounded-[10px] border-t px-2 pt-2.5 pb-1.5 font-medium text-inherit no-underline">Plan {money.label}<Forward /></Link>
+  const isShort = plan.gapCents > 0
+  const alerts = [
+    ...(plan.rowsToReview > 0 ? [{ href: cashHref(month), text: `${plural(plan.rowsToReview, 'bill')} to check` }] : []),
+    ...(isShort ? [{ href: settleHref(month), text: `Short ${formatMoney(plan.gapCents)} this month` }] : []),
+    ...plan.setupIssues.map((issue) => ({ href: issue === 'debt-split' ? settleHref(month) : setupHref(month), text: SETUP_ALERTS[issue] })),
+    ...plan.incomplete.map((r) => ({ href: `/receipt?id=${r.receiptId}`, text: `Say how ${r.title} was paid` })),
+  ]
+  const goal = plan.goalCents
+  const tile = '-mx-2 flex min-w-0 flex-1 flex-col gap-1 rounded-[10px] px-2 py-1.5 text-inherit no-underline'
+  return (
+    <>
+      <div className="mt-1 flex gap-4 border-t pt-1.5">
+        <Link href={settleHref(month)} className={tile}>
+          <span className="flex items-center gap-1 text-sm font-medium">Savings<Forward /></span>
+          <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: plan.tone === null ? 'transparent' : toneColour(plan.tone) }} /><span className="money text-lg font-semibold">{formatMoney(plan.netCents)}</span></span>
+          {goal !== null && goal > 0 && <Bar isThin parts={[{ share: Math.max(0, plan.netCents) / goal, tone: 'fill' }]} />}
+          {goal !== null && !isShort && <span className="text-xs text-muted-foreground tabular-nums">{plan.netCents < goal ? `${formatMoney(goal - plan.netCents)} to the ${formatMoney(goal)} goal` : `${formatMoney(plan.netCents - goal)} over the goal`}</span>}
+        </Link>
+        <Link href={settleHref(month)} className={tile}>
+          <span className="flex items-center gap-1 text-sm font-medium">Extra to cards<Forward /></span>
+          <span className="money text-lg font-semibold">{formatMoney(plan.extraCents)}</span>
+          {plan.lenders.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{plan.lenders.map((l) => `${l.name} ${formatMoney(l.totalCents)}`).join(' · ')}</span>}
+        </Link>
+      </div>
+      {alerts.length > 0 && (
+        <div className="mt-1 flex flex-col gap-1.5">
+          {alerts.slice(0, MOST_ALERTS).map((a) => (
+            <Link key={a.text} href={a.href} className="flex min-h-11 items-center gap-2 rounded-[10px] border border-warning-border bg-warning px-3 text-sm font-medium text-warning-foreground no-underline">
+              <AlertTriangle aria-hidden size={16} /><span className="flex-1">{a.text}</span><ChevronRight aria-hidden size={16} />
+            </Link>
+          ))}
+          {alerts.length > MOST_ALERTS && <Link href="/budget" className="text-sm font-medium text-link">and {alerts.length - MOST_ALERTS} more</Link>}
+        </div>
+      )}
+    </>
   )
 }

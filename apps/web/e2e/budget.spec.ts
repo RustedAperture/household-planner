@@ -97,3 +97,20 @@ test('one tap sets the savings share that reaches the goal, leaving travel as it
   await expect(page.getByLabel('Travel, percent')).toHaveValue(String(plan!.split.travel / 100))
   await expect(page.getByLabel('Extra debt payments, percent', { exact: true })).toHaveValue(String(expected.split.debt / 100))
 })
+
+test('Home’s money card shows savings against the goal, extra to cards and what needs checking', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  const { money } = demo.read('home')
+  const plan = money!.plan!
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Money' })).toBeVisible()
+  const toGoal = plan.netCents < plan.goalCents! ? `${formatMoney(plan.goalCents! - plan.netCents)} to the ${formatMoney(plan.goalCents!)} goal` : `${formatMoney(plan.netCents - plan.goalCents!)} over the goal`
+  await expect(page.getByRole('link', { name: /^Savings/ })).toContainText(formatMoney(plan.netCents))
+  await expect(page.getByRole('link', { name: /^Savings/ })).toContainText(toGoal)
+  await expect(page.getByRole('link', { name: /^Extra to cards/ })).toContainText(formatMoney(plan.extraCents))
+  await page.getByRole('link', { name: '1 bill to check' }).click()
+  await expect(page).toHaveURL(/view=cash/)
+  await page.goto('/')
+  await page.getByRole('link', { name: /^Savings/ }).click()
+  await expect(page.getByRole('heading', { name: 'Settle up' })).toBeVisible()
+})

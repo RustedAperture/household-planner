@@ -268,7 +268,7 @@ test('Home shows what is left of the pay period and of the month, in one row in 
   app.run('confirmReceipt', { receiptId, version: app.read('receipt', { receiptId }).version })
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/')
-  await expect(page.getByText('Left to spend')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Money' })).toBeVisible()
   if (period.endsWith('-2')) {
     await expect(page.getByRole('link', { name: new RegExp(`^${month}, second half ${name} \\$480\\.00`) })).toBeVisible()
     await expect(page.getByRole('link', { name: /^Pay period/ })).toHaveCount(0)
