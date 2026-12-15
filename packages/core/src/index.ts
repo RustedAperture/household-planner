@@ -6,6 +6,7 @@ import { pantryMutations } from './services/mutations/pantry'
 import { readingMutations } from './services/mutations/reading'
 import { receiptMutations } from './services/mutations/receipts'
 import { settingsMutations } from './services/mutations/settings'
+import { budgetMutations } from './services/mutations/budget'
 import { peopleMutations } from './services/people'
 import { RuleError, type Actor } from './services/change'
 import { queries, type QueryName, type QueryResult } from './services/queries'
@@ -19,6 +20,7 @@ export const mutations = {
   ...receiptMutations,
   ...readingMutations,
   ...settingsMutations,
+  ...budgetMutations,
   ...peopleMutations,
 } as const
 

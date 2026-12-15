@@ -35,7 +35,7 @@ import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './s
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
-const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+const { trip, receipt, dinner, plannedDinner, sauceBatch, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
 const PLAN_DAYS = 14
 
@@ -591,8 +591,10 @@ export const queries = {
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay },
         currentPeriod: current,
         periods: offered.map((key) => periods.get(key)),
-        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),
-        cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual })),
+        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, role: c.role, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),
+        cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual, kind: c.kind, lenderId: c.lenderId })),
+        lenders: live(db.select().from(lender).where(eq(lender.householdId, householdId)).orderBy(lender.position).all()).map((l) => ({ id: l.id, name: l.name })),
+        homeChargerStoreId: db.select().from(store).where(and(eq(store.householdId, householdId), eq(store.isHomeCharger, true))).get()?.id ?? null,
         stores: live(db.select().from(store).where(and(eq(store.householdId, householdId), eq(store.isPreferred, true))).orderBy(store.position).all()).map((s) => ({ id: s.id, name: s.name, bestFor: s.bestFor, loyalty: s.loyalty })),
         items: live(db.select().from(preferredItem).where(eq(preferredItem.householdId, householdId)).orderBy(preferredItem.name).all()).map((p) => ({ id: p.id, name: p.name, prefer: p.prefer, avoid: p.avoid, isOnlyPreferred: p.isOnlyPreferred, keepOnHand: p.keepOnHand })),
       }

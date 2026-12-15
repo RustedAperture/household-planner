@@ -4,8 +4,8 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { Change, RuleError, type Actor, type Reader } from './change'
 
-/** "people" and "permissions" are never open to an agent, whatever the household allows. */
-export type Area = keyof AgentAccess | 'people' | 'permissions' | 'personal' | 'undo'
+/** "people", "permissions" and "budget" are never open to an agent, whatever the household allows. A chat can only preview money changes. */
+export type Area = keyof AgentAccess | 'people' | 'permissions' | 'personal' | 'undo' | 'budget'
 
 export interface Mutation<S extends z.ZodType = z.ZodType, R = unknown> {
   area: Area
@@ -50,7 +50,7 @@ export function requireMember(db: Reader, actor: Actor) {
 const uuid = z.uuid()
 
 function canAgent(db: Reader, householdId: string, area: Area): boolean {
-  if (area === 'people' || area === 'permissions' || area === 'personal' || area === 'undo') return false
+  if (area === 'people' || area === 'permissions' || area === 'personal' || area === 'undo' || area === 'budget') return false
   const access = db.select({ access: schema.household.agentAccess }).from(schema.household).where(eq(schema.household.id, householdId)).get()
   return access?.access[area] === true
 }

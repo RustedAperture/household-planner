@@ -140,7 +140,7 @@ export function lastChange(db: Reader, householdId: string, entity: string, enti
     .get()
 }
 
-export const nextPosition = (db: Reader, householdId: string, entity: 'budgetCategory' | 'paymentCard' | 'store' | 'member'): number => {
+export const nextPosition = (db: Reader, householdId: string, entity: 'budgetCategory' | 'paymentCard' | 'store' | 'member' | 'lender'): number => {
   const t = ENTITIES[entity]
   const row = db.select({ top: sql<number | null>`max(${t.position})` }).from(t).where(eq(t.householdId, householdId)).get()
   return (row?.top ?? -1) + 1

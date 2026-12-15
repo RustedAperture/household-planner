@@ -112,10 +112,12 @@ function needMember(change: Change, memberId: string) {
   return found
 }
 
-function disconnect(db: Reader, userId: string, clientId?: string) {
+function disconnect(db: Reader, now: number, userId: string, clientId?: string) {
   for (const t of [oauthAccessToken, oauthRefreshToken, oauthConsent]) {
     db.delete(t).where(clientId ? and(eq(t.userId, userId), eq(t.clientId, clientId)) : eq(t.userId, userId)).run()
   }
+  const grant = schema.agentBudgetGrant
+  db.update(grant).set({ removedAt: now }).where(and(clientId ? and(eq(grant.userId, userId), eq(grant.clientId, clientId)) : eq(grant.userId, userId), isNull(grant.removedAt))).run()
 }
 
 export const peopleMutations = {
@@ -163,7 +165,7 @@ export const peopleMutations = {
       change.update('member', memberId, { removedAt: change.now })
       db.delete(session).where(eq(session.userId, found.userId)).run()
       db.delete(passkey).where(eq(passkey.userId, found.userId)).run()
-      disconnect(db, found.userId)
+      disconnect(db, change.now, found.userId)
       db.update(invite).set({ usedAt: change.now }).where(and(eq(invite.householdId, householdId), eq(invite.userId, found.userId), isNull(invite.usedAt))).run()
       // Frees the email, so the same person can be invited again as a new member.
       db.update(user).set({ email: `removed-${found.userId}@invalid` }).where(eq(user.id, found.userId)).run()
@@ -176,7 +178,7 @@ export const peopleMutations = {
     run(change, { userId, clientId }) {
       const isMember = change.db.select().from(member).where(and(eq(member.householdId, change.householdId), eq(member.userId, userId))).get()
       if (!isMember) throw new RuleError('not-found', 'That agent is not connected.')
-      disconnect(change.db, userId, clientId)
+      disconnect(change.db, change.now, userId, clientId)
     },
   }),
 }

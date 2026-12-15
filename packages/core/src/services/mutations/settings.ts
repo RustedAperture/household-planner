@@ -8,6 +8,7 @@ import { cents, day, department, id, name, note, periodKey } from '../inputs'
 import { departmentsOf, hiddenDepartments } from '../departments'
 import { householdOf, loadPeriods } from '../periods'
 import { mutation } from '../runner'
+import { refuseNumber } from './budget'
 
 const { budgetAmount, payPeriodStart, paymentCard, receipt, preferredItem, store } = schema
 
@@ -53,7 +54,7 @@ export const settingsMutations = {
 
   /** New amounts count from the chosen pay period, so past periods do not change. */
   setBudgets: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ fromPeriod: periodKey, amounts: z.array(z.object({ categoryId: id, cents: cents.nullable() })).max(40) }),
     run(change, { fromPeriod, amounts }) {
       const { db, householdId } = change
@@ -67,7 +68,7 @@ export const settingsMutations = {
   }),
 
   addBudget: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ categoryId: id, name, cents: cents.nullable(), fromPeriod: periodKey }),
     run(change, input) {
       const { db, householdId } = change
@@ -79,7 +80,7 @@ export const settingsMutations = {
   }),
 
   removeBudget: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ categoryId: id }),
     run(change, { categoryId }) {
       if (change.need('budgetCategory', categoryId).isFood) throw new RuleError('needed', 'The grocery budget is used by shopping trips, so it has to stay.')
@@ -89,7 +90,7 @@ export const settingsMutations = {
 
   /** When periods usually start. Periods that already have receipts or their own date keep it. */
   setUsualPeriods: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ firstDay: z.int().min(1).max(14), secondDay: z.int().min(2).max(28), moving: z.array(id).default([]) }),
     run(change, input) {
       if (input.secondDay <= input.firstDay) throw new RuleError('bad-dates', 'The second start has to be later in the month than the first.')
@@ -103,7 +104,7 @@ export const settingsMutations = {
   }),
 
   setPeriodStarts: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ starts: z.array(z.object({ period: periodKey, startsOn: day })).min(1).max(12), moving: z.array(id).default([]) }),
     run(change, { starts, moving }) {
       const { db, householdId } = change
@@ -123,14 +124,19 @@ export const settingsMutations = {
   }),
 
   saveCard: mutation({
-    area: 'settings',
-    input: z.object({ cardId: id, name, isUsual: z.boolean().default(false) }),
+    area: 'budget',
+    /** kind and lenderId left out keep what the method had. */
+    input: z.object({ cardId: id, name, isUsual: z.boolean().default(false), kind: z.enum(['debit', 'credit']).nullable().optional(), lenderId: id.nullable().optional() }),
     run(change, input) {
       const { db, householdId } = change
-      // Card numbers must never be stored, even by accident.
-      if (/(?:\d[ -]?){12,}/.test(input.name)) throw new RuleError('card-number', 'Use a name for the card, not its number.')
-      if (change.find('paymentCard', input.cardId)) change.update('paymentCard', input.cardId, { name: input.name })
-      else change.insert('paymentCard', { id: input.cardId, name: input.name, position: nextPosition(db, householdId, 'paymentCard') })
+      refuseNumber(input.name)
+      const before = change.find('paymentCard', input.cardId)
+      const kind = input.kind !== undefined ? input.kind : (before?.kind ?? null)
+      const lenderId = kind === 'credit' ? (input.lenderId !== undefined ? input.lenderId : (before?.lenderId ?? null)) : null
+      if (kind === 'credit' && !lenderId) throw new RuleError('needs-lender', 'Choose who a credit card is paid back to.')
+      if (lenderId && change.need('lender', lenderId).removedAt !== null) throw new RuleError('not-found', 'That lender was removed.')
+      if (before) change.update('paymentCard', input.cardId, { name: input.name, kind, lenderId })
+      else change.insert('paymentCard', { id: input.cardId, name: input.name, kind, lenderId, position: nextPosition(db, householdId, 'paymentCard') })
       const cards = db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).all()
       const isUsual = input.isUsual || cards.length === 1
       if (isUsual) for (const card of cards) change.update('paymentCard', card.id, { isUsual: card.id === input.cardId })
@@ -138,7 +144,7 @@ export const settingsMutations = {
   }),
 
   removeCard: mutation({
-    area: 'settings',
+    area: 'budget',
     input: z.object({ cardId: id }),
     run(change, { cardId }) {
       change.update('paymentCard', cardId, { removedAt: change.now, isUsual: false })

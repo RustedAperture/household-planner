@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -5,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { migrateDatabase, openDatabase } from '@planner/database'
 import { describe, expect, it } from 'vitest'
 import { read } from '../index'
-import { NOON } from './household.testing'
+import { NOON, testHousehold } from './household.testing'
 
 const MIGRATIONS = fileURLToPath(new URL('../../../database/migrations', import.meta.url))
 
@@ -46,5 +47,49 @@ describe('moving to v3', () => {
     const alex = { householdId: 'h', userId: 'u', memberId: 'm' }
     expect(read(db, alex, 'budget', { period: '2026-12-2' }, NOON).categories).toMatchObject([{ name: 'Groceries', limitCents: 30000 + 30000 - 2100, spentCents: 2100 }])
     expect(read(db, alex, 'budgetMonth', { month: '2026-12' }, NOON).categories).toMatchObject([{ spentCents: 4200, leftCents: 60000 - 4200 }])
+  })
+})
+
+describe('paying and lenders', () => {
+  it('refuses credit without a lender', () => {
+    const home = testHousehold()
+    const result = home.tryRun(home.alex, 'saveCard', { cardId: randomUUID(), name: 'Blue card', kind: 'credit' })
+    expect(result).toMatchObject({ ok: false, code: 'needs-lender' })
+  })
+
+  it('links a credit method to its lender', () => {
+    const home = testHousehold()
+    const lenderId = randomUUID()
+    const cardId = randomUUID()
+    home.run(home.alex, 'saveLender', { lenderId, name: 'Blue bank' })
+    home.run(home.alex, 'saveCard', { cardId, name: 'Blue card', kind: 'credit', lenderId })
+    expect(read(home.db, home.alex, 'settings', {}, home.now)).toMatchObject({ lenders: [{ id: lenderId, name: 'Blue bank' }], cards: expect.arrayContaining([{ id: cardId, name: 'Blue card', isUsual: false, kind: 'credit', lenderId }]) })
+  })
+
+  it('refuses a lender named with a card number', () => {
+    const home = testHousehold()
+    expect(home.tryRun(home.alex, 'saveLender', { lenderId: randomUUID(), name: 'Card 4111 1111 1111 1111' })).toMatchObject({ ok: false, code: 'card-number' })
+  })
+
+  it('keeps one budget per role', () => {
+    const home = testHousehold()
+    const leisure = randomUUID()
+    home.run(home.alex, 'addBudget', { categoryId: leisure, name: 'Leisure', cents: 5000, fromPeriod: '2026-12-1' })
+    const result = home.tryRun(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: home.groceries, pet: null, charging: null, homeChargerStoreId: null })
+    expect(result).toMatchObject({ ok: false, code: 'bad-input' })
+    home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure, pet: null, charging: null, homeChargerStoreId: null })
+    expect(read(home.db, home.alex, 'settings', {}, home.now).budgets.map((b) => b.role)).toEqual(['grocery', 'leisure'])
+  })
+
+  it.each([
+    ['setBudgets', { fromPeriod: '2026-12-1', amounts: [] }],
+    ['addBudget', { categoryId: randomUUID(), name: 'Gifts', cents: null, fromPeriod: '2026-12-1' }],
+    ['setUsualPeriods', { firstDay: 1, secondDay: 15 }],
+    ['saveCard', { cardId: randomUUID(), name: 'Blue card' }],
+    ['saveLender', { lenderId: randomUUID(), name: 'Blue bank' }],
+  ] as const)('refuses an agent %s even when every switch is on', (name, input) => {
+    const home = testHousehold()
+    home.run(home.alex, 'setAgentAccess', { access: { dinners: true, shopping: true, receipts: true, pantry: true, settings: true } })
+    expect(home.tryRun({ ...home.alex, agentId: 'chat' }, name, input as never)).toMatchObject({ ok: false, code: 'not-allowed' })
   })
 })
