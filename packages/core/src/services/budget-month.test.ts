@@ -510,7 +510,7 @@ describe('Home', () => {
         goalCents: 500_00,
         tone: plan.forecast!.savings.tone,
         extraCents: plan.forecast!.lenders.reduce((sum, l) => sum + l.totalCents, 0),
-        lenders: expect.any(Array),
+        lenders: plan.forecast!.lenders.filter((l) => l.totalCents > 0).map((l) => ({ lenderId: l.lenderId, name: plan.lenders.find((n) => n.id === l.lenderId)!.name, totalCents: l.totalCents })),
         gapCents: plan.forecast!.gapCents,
         rowsToReview: 1,
         incomplete: [],

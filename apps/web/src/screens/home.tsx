@@ -212,10 +212,10 @@ function BudgetCard({ data }: { data: HomeData }) {
     : [{ label: 'Pay period', ...period }, { label: data.month, href: '/budget', amounts: shown.map((c) => ({ left: c.monthLeftCents, limit: c.monthLimitCents })) }]
   return (
     <section className="flex flex-col gap-1 rounded-[14px] border bg-card px-4 py-3">
-      <span className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <h2 className="flex-1 text-base font-semibold">Money</h2>
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}
-      </span>
+      </div>
       {shown.length === 0 ? <Link href="/settings/budgets" className="text-sm text-muted-foreground no-underline">Set your budgets in Settings.</Link> : (
         <>
           <span aria-hidden className="flex gap-4">
@@ -262,21 +262,21 @@ function MoneyRow({ money }: { money: NonNullable<HomeData['money']> }) {
     <>
       <div className="mt-1 flex gap-4 border-t pt-1.5">
         <Link href={settleHref(month)} className={tile}>
-          <span className="flex items-center gap-1 text-sm font-medium">Savings<Forward /></span>
+          <span className="flex items-center gap-1 text-sm font-medium">Savings{plan.isFinal ? '' : ', not final'}<Forward /></span>
           <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: plan.tone === null ? 'transparent' : toneColour(plan.tone) }} /><span className="money text-lg font-semibold">{formatMoney(plan.netCents)}</span></span>
           {goal !== null && goal > 0 && <Bar isThin parts={[{ share: Math.max(0, plan.netCents) / goal, tone: 'fill' }]} />}
-          {goal !== null && !isShort && <span className="text-xs text-muted-foreground tabular-nums">{plan.netCents < goal ? `${formatMoney(goal - plan.netCents)} to the ${formatMoney(goal)} goal` : `${formatMoney(plan.netCents - goal)} over the goal`}</span>}
+          {goal !== null && goal > 0 && !isShort && <span className="text-xs text-muted-foreground tabular-nums">{plan.netCents < goal ? `${formatMoney(goal - plan.netCents)} to the ${formatMoney(goal)} goal` : `${formatMoney(plan.netCents - goal)} over the goal`}</span>}
         </Link>
         <Link href={settleHref(month)} className={tile}>
-          <span className="flex items-center gap-1 text-sm font-medium">Extra to cards<Forward /></span>
+          <span className="flex items-center gap-1 text-sm font-medium">Extra to cards{plan.isFinal ? '' : ', not final'}<Forward /></span>
           <span className="money text-lg font-semibold">{formatMoney(plan.extraCents)}</span>
           {plan.lenders.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{plan.lenders.map((l) => `${l.name} ${formatMoney(l.totalCents)}`).join(' · ')}</span>}
         </Link>
       </div>
       {alerts.length > 0 && (
         <div className="mt-1 flex flex-col gap-1.5">
-          {alerts.slice(0, MOST_ALERTS).map((a) => (
-            <Link key={a.text} href={a.href} className="flex min-h-11 items-center gap-2 rounded-[10px] border border-warning-border bg-warning px-3 text-sm font-medium text-warning-foreground no-underline">
+          {alerts.slice(0, MOST_ALERTS).map((a, i) => (
+            <Link key={`${a.href}-${i}`} href={a.href} className="flex min-h-11 items-center gap-2 rounded-[10px] border border-warning-border bg-warning px-3 text-sm font-medium text-warning-foreground no-underline">
               <AlertTriangle aria-hidden size={16} /><span className="flex-1">{a.text}</span><ChevronRight aria-hidden size={16} />
             </Link>
           ))}
