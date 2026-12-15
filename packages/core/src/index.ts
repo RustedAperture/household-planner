@@ -8,6 +8,7 @@ import { importMutations, receiptMutations } from './services/mutations/receipts
 import { settingsMutations } from './services/mutations/settings'
 import { budgetMutations } from './services/mutations/budget'
 import { peopleMutations } from './services/people'
+import { grantMutations } from './services/grants'
 import { RuleError, type Actor } from './services/change'
 import { queries, type QueryName, type QueryResult } from './services/queries'
 import { requireMember, runMutation, type Mutation, type MutationRequest, type MutationResult } from './services/runner'
@@ -22,6 +23,7 @@ export const mutations = {
   ...settingsMutations,
   ...budgetMutations,
   ...peopleMutations,
+  ...grantMutations,
 } as const
 
 type InputOf<M> = M extends Mutation<infer S, unknown> ? import('zod').input<S> : never
@@ -55,5 +57,7 @@ export { RuleError, type Actor } from './services/change'
 export { RemovedError, type MutationRequest, type MutationResult } from './services/runner'
 export { actorFor, cleanCode, createHousehold, findInvite, isAgentConnected, isMembershipRemoved, makePhoneCode, redeemInvite } from './services/people'
 export { nextReading } from './services/reading'
+export { hasBudgetGrant } from './services/grants'
+export { previewInput } from './services/preview'
 export { MODES, THEMES } from './services/mutations/settings'
 export type { QueryName, QueryResult } from './services/queries'

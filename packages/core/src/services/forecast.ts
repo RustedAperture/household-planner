@@ -1,6 +1,6 @@
 import { schema } from '@planner/database'
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { forecast, monthDay, type PlanRow, type Role, type SpendLine } from '../domain'
+import { forecast, monthDay, type ForecastInput, type PlanRow, type Role, type SpendLine } from '../domain'
 import { findRow, type Reader } from './change'
 import { receiptsWhere } from './budget'
 import { budgetFor } from './periods'
@@ -46,14 +46,14 @@ function limitsOf(db: Reader, householdId: string, month: string) {
   return { grocery: halves('grocery'), leisure: halves('leisure'), pet: halves('pet') }
 }
 
-/** A started month's figures, worked out from its rows and today's confirmed receipts. Null before it is started. */
-export function forecastFor(db: Reader, householdId: string, month: string) {
+/** What the forecast of a started month is worked out from. Null before it is started. */
+export function inputFor(db: Reader, householdId: string, month: string) {
   const plan = monthOf(db, householdId, month)
   if (!plan) return null
   const rows = rowsOf(db, householdId, month)
   const lines = spendLines(db, householdId)
   const advanceCard = plan.advanceCardId ? findRow(db, householdId, 'paymentCard', plan.advanceCardId) : undefined
-  const result = forecast({
+  const input: ForecastInput = {
     month,
     rows: rows.map((r): PlanRow => ({ id: r.id, half: r.half as 1 | 2, kind: r.kind, name: r.name, day: r.day, cents: r.cents, increaseCents: r.increaseCents })),
     limits: limitsOf(db, householdId, month),
@@ -67,7 +67,16 @@ export function forecastFor(db: Reader, householdId: string, month: string) {
     openings: plan.openings,
     goalCents: plan.goalCents,
     lowCents: plan.lowCents,
-  })
+  }
+  return { plan, rows, lines, input }
+}
+
+/** A started month's figures, worked out from its rows and today's confirmed receipts. Null before it is started. */
+export function forecastFor(db: Reader, householdId: string, month: string) {
+  const found = inputFor(db, householdId, month)
+  if (!found) return null
+  const { plan, rows, lines } = found
+  const result = forecast(found.input)
   const titles = new Map(lines.map((l) => [l.receiptId, l.title]))
   return { plan, rows, forecast: result, incomplete: result.incompleteReceiptIds.map((receiptId) => ({ receiptId, title: titles.get(receiptId)! })) }
 }

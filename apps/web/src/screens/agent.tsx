@@ -38,6 +38,7 @@ function AgentForm({ data }: { data: QueryResult<'settings'> }) {
   const saveAccess = useChange('setAgentAccess')
   const saveNote = useChange('setAgentNote')
   const disconnect = useChange('disconnectAgent')
+  const budgetAccess = useChange('setAgentBudgetAccess')
   const address = `${location.origin}/mcp`
   return (
     <>
@@ -52,8 +53,16 @@ function AgentForm({ data }: { data: QueryResult<'settings'> }) {
             {agents.data && agents.data.length > 0 && (
               <Section title="Connected">
                 <Rows>
-                  {agents.data.map((a) => <Row key={`${a.userId}:${a.clientId}`} className="min-h-15"><Words title={a.name} sub={`Approved by ${a.person}`} /><Button look="outline" size="small" onClick={() => setLeaving(a)}>Disconnect</Button></Row>)}
+                  {agents.data.map((a) => (
+                    <div key={`${a.userId}:${a.clientId}`}>
+                      <Row className="min-h-15"><Words title={a.name} sub={`Approved by ${a.person}`} /><Button look="outline" size="small" onClick={() => setLeaving(a)}>Disconnect</Button></Row>
+                      {a.isMine || a.hasBudgetAccess
+                        ? <SwitchRow label={`Full budget access for ${a.name}`} isOn={a.hasBudgetAccess} onChange={(isGranted) => void budgetAccess.run({ userId: a.userId, clientId: a.clientId, isGranted })} />
+                        : <p className="pb-3 text-sm text-muted-foreground">Only {a.person} can give it full budget access.</p>}
+                    </div>
+                  ))}
                 </Rows>
+                <p className="text-sm text-muted-foreground">Full budget access lets it read income, balances and debt, and preview a change. It can’t change the budget.</p>
               </Section>
             )}
           </Column>

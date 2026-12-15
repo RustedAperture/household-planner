@@ -32,6 +32,8 @@ import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { knownFoods, openReadings } from './reading'
 import { forecastFor } from './forecast'
+import { hasBudgetGrant } from './grants'
+import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
@@ -600,6 +602,12 @@ export const queries = {
     },
   }),
 
+  /** Old and new values of a change nobody has made yet. */
+  budgetPreview: query({
+    input: previewInput,
+    run: (db, { householdId }, input) => previewChange(db, householdId, input),
+  }),
+
   settings: query({
     input: z.object({}),
     run(db, { householdId }, _, now) {
@@ -651,7 +659,7 @@ export const queries = {
 
   agents: query({
     input: z.object({}),
-    run(db, { householdId }) {
+    run(db, { householdId, userId }) {
       return db
         .select({ userId: member.userId, clientId: oauthClient.clientId, name: oauthClient.name, person: member.name, connectedAt: oauthConsent.createdAt })
         .from(oauthConsent)
@@ -659,7 +667,7 @@ export const queries = {
         .innerJoin(member, eq(member.userId, oauthConsent.userId))
         .where(and(eq(member.householdId, householdId), isNull(member.removedAt)))
         .all()
-        .map((a) => ({ ...a, name: a.name ?? 'Agent', connectedAt: a.connectedAt.getTime() }))
+        .map((a) => ({ ...a, name: a.name ?? 'Agent', connectedAt: a.connectedAt.getTime(), isMine: a.userId === userId, hasBudgetAccess: hasBudgetGrant(db, { householdId, userId: a.userId, memberId: '', agentId: a.clientId }) }))
     },
   }),
 

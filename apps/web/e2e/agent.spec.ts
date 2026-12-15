@@ -83,7 +83,18 @@ test('an approved agent works within the household’s rules until it is disconn
 
   const confirmed = demo.read('receipts').confirmed[0]!
   expect(await agent.call('remove_receipt', { receiptId: confirmed.id })).toMatchObject({ isError: true })
-  expect(await agent.call('set_budgets', { fromPeriod: '2026-01-1', amounts: [] })).toMatchObject({ isError: true, value: { refused: expect.stringContaining('not allowed agents') } })
+  expect(tools.map((t) => t.name)).not.toContain('set_budgets')
+  expect(await agent.call('get_money_plan')).toMatchObject({ isError: true, value: { refused: expect.stringContaining('Full budget access') } })
+
+  await page.goto('/settings/agent')
+  await page.getByRole('switch', { name: /Full budget access/ }).click()
+  await expect(page.getByRole('switch', { name: /Full budget access/ })).toBeChecked()
+  const plan = (await agent.call('get_money_plan')).value
+  expect(plan.isStarted).toBe(true)
+  const bill = plan.plan.rows.find((r: any) => r.kind === 'bill')
+  const preview = await agent.call('preview_budget_change', { month: plan.month, rows: [{ rowId: bill.id, cents: bill.cents + 100_00 }] })
+  expect(preview.value).toMatchObject({ saved: false, changes: [{ what: bill.name, before: bill.cents, after: bill.cents + 100_00 }] })
+  expect((await agent.call('get_money_plan')).value.plan.rows.find((r: any) => r.id === bill.id).cents).toBe(bill.cents)
 
   await page.goto('/settings/agent')
   await page.getByRole('switch', { name: 'Dinners and plan' }).click()
