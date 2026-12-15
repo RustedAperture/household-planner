@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName, type QueryName } from '@planner/core'
 import { savePhoto } from '@planner/core/photos'
-import { migrateDatabase, openDatabase, type Database } from '@planner/database'
+import { migrateDatabase, openDatabase, schema, type Database } from '@planner/database'
 import sharp from 'sharp'
 import { SMTPServer } from 'smtp-server'
 import { makeDemo } from '../../../packages/cli/src/demo'
@@ -80,6 +80,9 @@ export class App {
       const join = (invite: string, name: string) => actorFor(app.db, redeemInvite(app.db, invite, { userId: randomUUID(), name, email: `${name.toLowerCase()}@example.com` }))!
       app.alex = join(code, 'Alex')
       app.sam = join(app.run('createInvite', {}).code, 'Sam')
+      // A new household's card is unclassified, and confirming would stop to ask how it pays.
+      const card = app.db.select().from(schema.paymentCard).get()!
+      app.run('saveCard', { cardId: card.id, name: card.name, isUsual: true, kind: 'debit' })
     }
     app.mailServer = new SMTPServer({
       authOptional: true,

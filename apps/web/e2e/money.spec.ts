@@ -85,6 +85,7 @@ test('a note written while confirming shows under the store in the budget', asyn
   await button(page, 'Confirm').click()
   await expect.poll(() => app.read('receipts').confirmed.length).toBe(1)
   await page.goto('/budget')
+  await button(page, 'Other').click()
   await expect(page.getByRole('link', { name: /^Corner Market\s*Christmas\s*\$30\.00/ })).toHaveCount(1)
   await expect(page.getByRole('link', { name: /^Corner Market\s*For the remote\s*\$18\.00/ })).toHaveCount(1)
   await expect(page.getByText('Christmas')).toHaveCount(1)

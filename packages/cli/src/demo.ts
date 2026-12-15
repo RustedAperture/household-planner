@@ -57,6 +57,24 @@ export function makeDemo(db: Database, now = Date.now()) {
     run('saveStore', { storeId, name, bestFor: ['Fresh produce', 'First choice for meat', 'Sales'][i]!, loyalty: i === 0 ? 'Points card' : '' })
     return storeId
   })
+  // The money plan: last month is set up by hand, and this month copies it, so one bill waits for review.
+  const unionId = randomUUID()
+  run('saveLender', { lenderId: unionId, name: 'Sample Credit Union' })
+  run('saveCard', { cardId: randomUUID(), name: 'Chequing', kind: 'debit' })
+  const travelCard = randomUUID()
+  run('saveCard', { cardId: travelCard, name: 'Travel card', kind: 'credit', lenderId: unionId })
+  const charging = randomUUID()
+  run('addBudget', { categoryId: charging, name: 'Car charging', cents: 30_00, fromPeriod: '2000-01-1' })
+  run('setBudgetRoles', { grocery: groceries, leisure, pet: pets, charging, homeChargerStoreId: null })
+  const { current: thisMonth, previous: lastMonth } = read(db, alex, 'budgetPlan', {}, now)
+  run('startMonth', { month: lastMonth })
+  const version = (month: string) => read(db, alex, 'budgetPlan', { month }, now).plan!.version
+  const rows: [half: 1 | 2, kind: 'income' | 'bill' | 'saving', name: string, day: number, cents: number, isReviewedMonthly?: boolean][] = [
+    [1, 'income', 'Pay', 1, 2400_00], [2, 'income', 'Pay', 15, 2400_00], [1, 'bill', 'Rent', 1, 1500_00], [1, 'saving', 'Emergency fund', 2, 200_00], [2, 'bill', 'Phone', 20, 65_00, true], [2, 'bill', 'Internet', 22, 70_00],
+  ]
+  for (const [half, kind, name, day, cents, isReviewedMonthly] of rows) run('saveBudgetRow', { month: lastMonth, version: version(lastMonth), rowId: randomUUID(), half, kind, name, day, cents, isReviewedMonthly })
+  run('saveMonthPlan', { month: lastMonth, version: version(lastMonth), advanceCardId: card.id, chargingCardId: travelCard, split: { savings: 6000, travel: 2000, debt: 2000 }, debtSplit: [{ lenderId, weight: 7000 }, { lenderId: unionId, weight: 3000 }], goalCents: 5000_00, lowCents: 1000_00, openings: { general: 3000_00, investment: 10000_00, travel: 800_00 } })
+  run('startMonth', { month: thisMonth })
   run('savePreferredItem', { preferredItemId: randomUUID(), name: 'Olive oil', prefer: ['Sunny Grove'], avoid: ['Plain Label'] })
   run('setWeeklyPlan', { dinnersPerWeek: { Protein: 2, 'Vegetarian protein': 1, Vegetarian: 2, Carb: 2 }, gymDays: ['Monday', 'Wednesday', 'Friday'], favouriteSources: ['Example Kitchen', 'Sample Cooks'] })
   run('setAgentNote', { note: 'Two adults. Buy meat in bulk when it’s on sale.' })

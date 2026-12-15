@@ -33,6 +33,13 @@ The last command prints the link for the first person. That person invites the o
 
 To update, run `docker compose pull` and then `docker compose up -d`. Every change on `main` makes a new image once its tests pass.
 
+## The money plan, the first time
+
+1. **Settings, Paid with:** add each lender, then mark each card debit or credit. A credit card needs its lender. Confirming a receipt on an unmarked card asks once.
+2. **Settings, Budgets:** under "In the money plan", choose which budgets are groceries, leisure, pets and car charging, and the home charger.
+3. **Budget:** start the month. The first one starts empty: add pay, bills and automatic savings, choose the advance card, and type each opening balance. Later months copy the last one.
+4. **A chat** sees the money plan only if the person who connected it turns on Full budget access in Settings, Agent. It can preview a change but never make one.
+
 ## Reading receipt photos
 
 A second container, `household-planner-ocr`, reads the text in receipt photos on your own server. No photo leaves it, and nothing has to be paid for or signed up to. It needs no graphics card. A receipt takes about a minute on a recent desktop processor.

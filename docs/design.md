@@ -118,6 +118,20 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - Each line can have a short budget note, such as "Christmas", which the budget shows under the store. Costs from one store with different notes are separate rows there. The receipt page sets it for all items in a category, or for one item.
 - A split stores only the number of periods. Shares are computed from the line's current cost.
 
+## Money plan
+
+- A month has a plan once someone starts it (`budget_month`, id `YYYY-MM`). Starting copies the last started month: income, reimbursements, bills and savings, cards, percentages and goals. Bills marked "check each month" start flagged. January starts without temporary pay increases. Openings are the earlier month's worked-out closing balances, stored then, so later edits never reach back.
+- A started month also keeps its own copy of each budget's amounts for its two halves, so changing a budget from a later period on never changes it.
+- Each line (`budget_row`) belongs to a half and a day. Only a bank correction can be below zero. A "back from savings" line is made only by returning money in Settle up.
+- Every change to a month takes the version the person saw, and is refused if someone else changed it since. The version goes up outside `change_log`, so undo still works on lines.
+- The figures come from one pure function, `domain/forecast.ts`, given the plan, the month's limits and the confirmed receipts. Nothing it works out is stored.
+- Each payment method is debit or credit. A credit card is paid back to a lender. Debit spending counts in the calendar month it was bought, in its half by day. Credit spending counts when its share falls in the month: on the advance card for a budget tagged grocery, leisure or pet, it is overage; otherwise it is kept aside for that card's lender.
+- Advances go out on the 1st and 15th from the tagged budgets' limits. A budget's role (grocery, leisure, pet, charging) is a tag on a budget the household already has.
+- Charging at the home charger store is left out. Away charging is paid on the month's charging card. Confirming a charging receipt on another card asks once.
+- A receipt without a classified card, or a credit card without a lender, does not guess: the month lists it and says the payments are incomplete.
+- What is left after bills, advances, debit, charging, card purchases and overage is shared by percentage between more savings, travel and extra debt payments, with largest remainder. Extra debt payments are shared between lenders the same way.
+- Budget changes are a separate area that no agent can ever be allowed. A chat can read the plan and preview a change only with Full budget access, which only the person who connected it can turn on, and either adult can turn off. Disconnecting turns it off too. The preview runs the same function on a copy and saves nothing.
+
 ## Reading receipts
 
 - A photo on a phone is saved there first, with the ids it will have on the server, and sent when there is signal. So a lost answer or a closed app makes neither a second receipt nor a lost one.
@@ -140,6 +154,7 @@ Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`
 Dinners: `dinner`, `planned_dinner`, `sauce_batch`, `usual` (breakfasts and snacks). Pantry: `pantry_item`, `pantry_movement`.
 Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
 Receipts: `receipt`, `receipt_line`, `receipt_reading` (photos on their way to a receipt), `product_alias` and `store_alias` (what printed names mean), `price_point` (imported prices without a receipt).
+Money plan: `budget_month`, `budget_row`, `lender`, `agent_budget_grant`.
 
 Foreign keys between household tables include `household_id`, so SQLite itself refuses a link to another household's row.
 
@@ -155,6 +170,7 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 - `POST /mcp` answers Streamable HTTP requests with no session. Write tools are made from the same Zod inputs as the app's own changes, and go through the same runner.
 - A tool for people, permissions, confirming a receipt or undo is not registered at all, and the runner refuses those for an agent anyway.
 - An agent can tick an item as bought. It cannot untick, skip or undo.
+- No chat can change budgets. `get_money_plan` and `preview_budget_change` check Full budget access on every call.
 - Every write tool needs a `retryKey`. The same key gives the same change id, so a repeated call counts once.
 - Photos arrive as ChatGPT file parameters. The server only downloads them over https from `AGENT_FILE_HOSTS`, then draws them again as plain JPEGs.
 
