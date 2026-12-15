@@ -377,7 +377,7 @@ export const dinner = sqliteTable(
     householdId: householdId(),
     id: text('id').notNull(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy', 'Sauce'] }).notNull(),
+    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy', 'Sauce', 'Baking'] }).notNull(),
     servings: real('servings').notNull().default(2),
     /** For a sauce: how many dinners one batch is enough for. */
     makes: integer('makes').notNull().default(1),

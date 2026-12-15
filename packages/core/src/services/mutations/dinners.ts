@@ -82,6 +82,12 @@ function needSauce(change: Change, sauceId: string) {
   return sauce
 }
 
+export function needBaking(change: Change, dinnerId: string) {
+  const baking = change.need('dinner', dinnerId)
+  if (baking.type !== 'Baking' || baking.removedAt !== null) throw new RuleError('not-found', 'That recipe is no longer here.')
+  return baking
+}
+
 /** Refuses to overwrite text that changed after the person opened it, and says whose change it was. */
 function refuseIfChanged(change: Change, parts: { entity: Entity; id: string; fields: string[] }[], seenRev: number, isOverwriting: boolean) {
   if (isOverwriting) return
@@ -213,6 +219,34 @@ export const dinnerMutations = {
     },
   }),
 
+  addBaking: mutation({
+    area: 'dinners',
+    input: z.object({
+      bakingId: id,
+      name,
+      source: details.source.default(''),
+      sourceUrl: details.sourceUrl.default(''),
+      note: details.note.default(''),
+      photoId: id.nullish(),
+      recipe: recipeInput,
+    }),
+    run(change, input) {
+      change.insert('dinner', {
+        id: input.bakingId,
+        name: input.name,
+        type: 'Baking',
+        source: input.source,
+        sourceUrl: input.sourceUrl,
+        isOwn: input.source === '' && input.sourceUrl === '',
+        recipe: toRecipe(input.recipe),
+        note: input.note,
+        photoId: input.photoId ?? null,
+        createdAt: change.now,
+      })
+      return { bakingId: input.bakingId }
+    },
+  }),
+
   /** Chooses a dinner's sauces, for every date or for one planned day. */
   setSauces: mutation({
     area: 'dinners',
@@ -222,6 +256,7 @@ export const dinnerMutations = {
       for (const sauceId of sauceIds) needSauce(change, sauceId)
       const dinner = change.need('dinner', input.dinnerId)
       if (dinner.type === 'Sauce') throw new RuleError('bad-type', 'A sauce goes with a dinner, not with another sauce.')
+      if (dinner.type === 'Baking') throw new RuleError('bad-type', 'Baking has no sauces.')
       const planned = input.plannedId ? needPlanned(change, input.plannedId) : null
       if (planned && planned.dinnerId !== dinner.id) throw new RuleError('changed-since', 'That day’s dinner has changed.')
       if (input.scope === 'day' && !planned) throw new RuleError('bad-input', 'Choose the day to change.')
@@ -293,8 +328,9 @@ export const dinnerMutations = {
       const dinner = change.need('dinner', dinnerId)
       if (dinner.type === 'Easy' && patch.type) throw new RuleError('bad-type', 'An easy dinner has no other type.')
       if (dinner.type === 'Sauce' && patch.type) throw new RuleError('bad-type', 'A sauce cannot become a dinner.')
+      if (dinner.type === 'Baking' && patch.type) throw new RuleError('bad-type', 'Baking cannot become a dinner.')
       if (dinner.type !== 'Sauce' && patch.makes) throw new RuleError('bad-type', 'Only a sauce makes several dinners.')
-      if (dinner.type === 'Sauce' && patch.tags) throw new RuleError('bad-type', 'Only a dinner has tags.')
+      if ((dinner.type === 'Sauce' || dinner.type === 'Baking') && patch.tags) throw new RuleError('bad-type', 'Only a dinner has tags.')
       change.update('dinner', dinnerId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags, dinnerId) }) })
       if (dinner.type !== 'Sauce') return
       // The batch in the pantry is found by the sauce's name, so it has to learn the new one.
@@ -386,6 +422,7 @@ export const dinnerMutations = {
       const dinner = change.need('dinner', input.dinnerId)
       if (dinner.removedAt !== null) throw new RuleError('not-found', 'That dinner is no longer here.')
       if (dinner.type === 'Sauce') throw new RuleError('bad-type', 'A sauce goes with a dinner. Add it to one instead.')
+      if (dinner.type === 'Baking') throw new RuleError('bad-type', 'Baking goes on a shopping trip, not on a day.')
       return setDay(change, input.day, dinner.id, input.servings ?? dinner.servings)
     },
   }),

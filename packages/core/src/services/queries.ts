@@ -1,5 +1,5 @@
 import { schema } from '@planner/database'
-import { and, asc, desc, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, like, ne, notInArray } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
@@ -208,7 +208,7 @@ export const queries = {
     input: z.object({}),
     run(db, { householdId }) {
       const rated = ratings(db, householdId)
-      return db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt), ne(dinner.type, 'Sauce'))).orderBy(dinner.name).all().map((d) => dinnerCard(db, householdId, d, rated)).sort((a, b) => Number(b.type === 'Easy') - Number(a.type === 'Easy') || a.name.localeCompare(b.name))
+      return db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt), notInArray(dinner.type, ['Sauce', 'Baking']))).orderBy(dinner.name).all().map((d) => dinnerCard(db, householdId, d, rated)).sort((a, b) => Number(b.type === 'Easy') - Number(a.type === 'Easy') || a.name.localeCompare(b.name))
     },
   }),
 
@@ -218,6 +218,18 @@ export const queries = {
       const all = allSauces(db, householdId)
       const left = batchesAtHome(db, householdId, all)
       return all.map((s) => ({ id: s.id, name: s.name, source: s.source, isOwn: s.isOwn, photoId: s.photoId, makes: s.makes, dinnersLeft: dinnersLeft(left.get(s.id)!) }))
+    },
+  }),
+
+  baking: query({
+    input: z.object({}),
+    run(db, { householdId }) {
+      return db
+        .select({ id: dinner.id, name: dinner.name, photoId: dinner.photoId })
+        .from(dinner)
+        .where(and(eq(dinner.householdId, householdId), eq(dinner.type, 'Baking'), isNull(dinner.removedAt)))
+        .orderBy(dinner.name)
+        .all()
     },
   }),
 
