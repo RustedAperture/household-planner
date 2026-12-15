@@ -156,6 +156,7 @@ export const queries = {
       return {
         today,
         period,
+        month: monthName(`${period.slice(0, 7)}-01`),
         page,
         trip: next && { id: next.id, shopOn: next.shopOn },
         range: dayRange(first, end),
@@ -165,7 +166,7 @@ export const queries = {
           return { day: d, isShoppingDay: shopDays.has(d), planned: on ? plannedCard(db, householdId, on.planned, on.dinner, rated) : null }
         }),
         askCooked: yesterday?.dinner && !yesterday.planned.cookedAt && !yesterday.planned.isCookedAnswered ? { plannedId: yesterday.planned.id, name: yesterday.dinner.name } : null,
-        left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents, monthLeftCents: c.monthLeftCents })),
+        left: budget(db, householdId, period).filter((c) => c.limitCents !== null).map((c) => ({ id: c.id, name: c.name, limitCents: c.limitCents!, spentCents: c.spentCents, monthLimitCents: c.monthLimitCents, monthLeftCents: c.monthLeftCents })),
         toReview: toReview(db, householdId),
       }
     },

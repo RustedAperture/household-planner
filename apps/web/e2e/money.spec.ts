@@ -226,8 +226,7 @@ test('moving a pay period asks before it moves receipts', async ({ app, browser 
   // The next period is made to start today, so today's receipt belongs to it.
   const next = app.read('budget').starts.find((s) => s.startsOn > today)!
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/')
-  await page.getByRole('link', { name: /^Left this pay period/ }).click()
+  await page.goto(`/budget?period=${app.read('home').period}`)
   await button(page, /Change the start dates$/).click()
   const target = period.startsOn === today ? { label: period.label, day: addDays(today, 1) } : { label: next.label, day: today }
   await page.getByLabel(`${target.label} starts`).fill(target.day)
@@ -257,4 +256,24 @@ test('budgets are added and changed from one pay period on', async ({ app, brows
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   const { amounts } = app.read('settings').budgets.find((b) => b.name === 'Pets')!
   expect([amounts[currentPeriod], amounts[next.key]]).toEqual([40_00, 55_00])
+})
+
+test('Home shows what is left of the pay period and of the month, in one row in the second half', async ({ app, browser }) => {
+  const { id: categoryId, name } = app.read('settings').budgets[0]!
+  app.run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId, cents: 300_00 }] })
+  const { period, month } = app.read('home')
+  const receiptId = draft(app, [{ name: 'Rice', cents: 120_00 }])
+  app.run('updateReceipt', { receiptId, period })
+  app.run('confirmReceipt', { receiptId, version: app.read('receipt', { receiptId }).version })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/')
+  await expect(page.getByText('Left to spend')).toBeVisible()
+  if (period.endsWith('-2')) {
+    await expect(page.getByRole('link', { name: new RegExp(`^${month}, second half ${name} \\$480\\.00`) })).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Pay period/ })).toHaveCount(0)
+    return
+  }
+  await expect(page.getByRole('link', { name: new RegExp(`^Pay period ${name} \\$180\\.00`) })).toBeVisible()
+  await page.getByRole('link', { name: new RegExp(`^${month} ${name} \\$480\\.00`) }).click()
+  await expect(page.getByRole('heading', { name: month })).toBeVisible()
 })

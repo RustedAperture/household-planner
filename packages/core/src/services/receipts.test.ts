@@ -467,6 +467,15 @@ describe('budget totals', () => {
     expect(budgetOf(home, '2026-12-1').map((c) => [c.name, c.spentCents, c.stores.map((s) => [s.note, s.cents])])).toEqual([['Groceries', 900, [['', 900]]], ['Other', 7300, [['Christmas', 5500], ['Batteries', 1800]]]])
   })
 
+  it('show Home what is left of the pay period and of the whole month', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-01', lines: [{ name: 'Rice', cents: 120_00 }] }))
+    const { month, left } = read(home.db, home.alex, 'home', {}, home.now)
+    expect(month).toBe('December')
+    expect(left.map((c) => [c.name, c.limitCents, c.spentCents, c.monthLimitCents, c.monthLeftCents])).toEqual([['Groceries', 300_00, 120_00, 600_00, 480_00]])
+  })
+
   it('carry nothing from a first half that had no budget', () => {
     const home = testHousehold()
     home.run(home.alex, 'setBudgets', { fromPeriod: '2026-12-2', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })

@@ -202,28 +202,40 @@ function ListCard({ trip }: { trip: NonNullable<HomeData['trip']> }) {
   )
 }
 
+/** In a second half the pay period already holds what the first half left, so it is the same as the month and shows once. */
 function BudgetCard({ data }: { data: HomeData }) {
+  const shown = data.left.slice(0, 3)
+  const period = { href: `/budget?period=${data.period}`, amounts: shown.map((c) => ({ left: c.limitCents - c.spentCents, limit: c.limitCents })) }
+  const rows = data.period.endsWith('-2')
+    ? [{ label: `${data.month}, second half`, ...period }]
+    : [{ label: 'Pay period', ...period }, { label: data.month, href: '/budget', amounts: shown.map((c) => ({ left: c.monthLeftCents, limit: c.monthLimitCents })) }]
   return (
-    <Link href={`/budget?period=${data.period}`} className="flex flex-col gap-2 rounded-[14px] border bg-card px-4 py-3 text-inherit no-underline">
+    <section className="flex flex-col gap-1 rounded-[14px] border bg-card px-4 py-3">
       <span className="flex items-center gap-2">
-        <span className="flex-1 font-semibold">Left this pay period</span>
+        <span className="flex-1 font-semibold">Left to spend</span>
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}
-        <Forward />
       </span>
-      {data.left.length === 0 ? <span className="text-sm text-muted-foreground">Set your budgets in Settings.</span> : (
-        <span className="flex gap-4">
-          {data.left.slice(0, 3).map((c) => {
-            const left = c.limitCents - c.spentCents
-            return (
-              <span key={c.id} className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="truncate text-sm text-muted-foreground">{c.name}</span>
-                <span className={cn('money text-lg font-semibold', left < 0 && 'text-danger')}>{formatMoney(left)}</span>
-                <Bar isThin parts={[{ share: c.limitCents ? Math.max(0, left) / c.limitCents : 0, tone: 'fill' }]} />
+      {shown.length === 0 ? <Link href="/settings/budgets" className="text-sm text-muted-foreground no-underline">Set your budgets in Settings.</Link> : (
+        <>
+          <span aria-hidden className="flex gap-4">
+            {shown.map((c) => <span key={c.id} className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{c.name}</span>)}
+          </span>
+          {rows.map((row) => (
+            <Link key={row.label} href={row.href} className="-mx-2 flex flex-col gap-1 rounded-[10px] px-2 py-1.5 text-inherit no-underline">
+              <span className="flex items-center gap-1 text-sm font-medium">{row.label}<Forward /></span>
+              <span className="flex gap-4">
+                {row.amounts.map(({ left, limit }, i) => (
+                  <span key={shown[i]!.id} className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="sr-only">{shown[i]!.name}</span>
+                    <span className={cn('money text-lg font-semibold', left !== null && left < 0 && 'text-danger')}>{left === null ? '—' : formatMoney(left)}</span>
+                    {left !== null && <Bar isThin parts={[{ share: limit ? Math.max(0, left) / limit : 0, tone: 'fill' }]} />}
+                  </span>
+                ))}
               </span>
-            )
-          })}
-        </span>
+            </Link>
+          ))}
+        </>
       )}
-    </Link>
+    </section>
   )
 }
