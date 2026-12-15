@@ -66,8 +66,18 @@ export function readPrinted(text: string, seenOn: Day): PrintedReceipt | null {
   const rows = text.split('\n').map((r) => r.replace(CARD_NUMBER, ' ').trim().replace(/(?<=[\d.])[oO](?=[\d.]|$)/g, '0')).filter(Boolean)
   const readings = [true, false].map((isOffTaken) => readRows(rows, isOffTaken))
   const best = readings.find(isAddingUp) ?? readings[0]!
-  if (best.lines.length === 0 && best.totalCents === null) return null
-  return { ...best, boughtOn: readDate(text, seenOn) }
+  const read = best.lines.length === 0 && best.totalCents === null ? readCardSlip(rows) : best
+  return read && { ...read, boughtOn: readDate(text, seenOn) }
+}
+
+/** A slip for a gift card put on sale. It has no items or total, only the amount put on the card. */
+function readCardSlip(rows: readonly string[]): Omit<PrintedReceipt, 'boughtOn'> | null {
+  const start = rows.findIndex((r) => /gift\s?card/i.test(r))
+  const price = rows.map((r) => (/^\W*amount\b/i.test(r) ? PRICE.exec(r) : null)).find(Boolean)
+  if (start < 0 || !price || !rows.some((r) => /\bactivat/i.test(r))) return null
+  const cents = centsOf(price[3]!.replace(',', ''), price[4]!)
+  const { isMarked, ...line } = itemOf('Gift card', cents, '')
+  return { headings: rows.slice(0, start), subtotalCents: null, taxCents: 0, discountCents: 0, totalCents: cents, lines: [line] }
 }
 
 const sumOf = (lines: readonly { cents: Cents }[]) => lines.reduce((sum, l) => sum + l.cents, 0)

@@ -155,6 +155,7 @@ export const queries = {
       const next = nextTrip(db, householdId, today)
       return {
         today,
+        period,
         page,
         trip: next && { id: next.id, shopOn: next.shopOn },
         range: dayRange(first, end),

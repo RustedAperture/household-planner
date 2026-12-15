@@ -35,6 +35,8 @@ test('a typed receipt only counts after a person confirms it', async ({ app, bro
   await button(page, 'Confirm').click()
   await expect.poll(() => groceries(app)!.spentCents).toBe(1250)
   await page.goto('/budget')
+  await expect(page.getByRole('button', { name: 'Month', pressed: true })).toBeVisible()
+  await button(page, 'Pay period').click()
   await expect(page.getByText('$12.50 of $200.00')).toBeVisible()
   await button(page, 'Copy for Google Sheets').click()
   await expect(page.getByText(/copied$/)).toBeVisible()
@@ -224,7 +226,8 @@ test('moving a pay period asks before it moves receipts', async ({ app, browser 
   // The next period is made to start today, so today's receipt belongs to it.
   const next = app.read('budget').starts.find((s) => s.startsOn > today)!
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/budget')
+  await page.goto('/')
+  await page.getByRole('link', { name: /^Left this pay period/ }).click()
   await button(page, /Change the start dates$/).click()
   const target = period.startsOn === today ? { label: period.label, day: addDays(today, 1) } : { label: next.label, day: today }
   await page.getByLabel(`${target.label} starts`).fill(target.day)

@@ -51,6 +51,7 @@ describe('readPrinted', () => {
     ['payment rows, with no total to stop at', 'MUG 10.00 / VISA 10.00 / CHANGE 0.00', { totalCents: null, lines: [{ rawText: 'MUG', cents: 1000 }] }],
     ['payment rows above the total', 'JAM 4.00 / PAYMENT VISA 1234 4.00 / TENDER DEBIT 4.00 / TOTAL 4.00', { totalCents: 400, lines: [{ rawText: 'JAM', cents: 400 }] }],
     ['a total and no items', 'TOTAL 12.00', { totalCents: 1200, lines: [] }],
+    ['a gift card put on sale, with no items', 'MAPLE BOOKS / GIFT CARD ACTIVATION / Gift Card Number : 600000XXXX12340000X / Trans Type : ACTIVATION / Amount : $25.00 / Balance : $25.00', { headings: ['MAPLE BOOKS'], totalCents: 2500, taxCents: 0, lines: [{ rawText: 'Gift card', cents: 2500, isTaxed: false }] }],
     ['a refund, whose total this app cannot hold', 'MUG -10.00 / TOTAL -10.00', { totalCents: null, lines: [{ cents: -1000 }] }],
   ])('reads %s', (_, text, expected) => {
     const read = readPrinted(rows(text), '2026-12-14')!
@@ -78,8 +79,11 @@ describe('readPrinted', () => {
     expect(readPrinted(rows('MAPLE FOODS / 1 King St / JAM MRJ / 1 @ $4.00 4.00 / TOTAL 4.00'), '2026-12-14')!.headings).toEqual(['MAPLE FOODS', '1 King St'])
   })
 
-  it('answers nothing when there is no price and no total', () => {
-    expect(readPrinted(rows('120km / 8%'), '2026-12-14')).toBeNull()
+  it.each([
+    ['there is no price and no total', '120km / 8%'],
+    ['a gift card only had its balance checked', 'MAPLE BOOKS / GIFT CARD BALANCE INQUIRY / Amount : $0.00 / Balance : $25.00'],
+  ])('answers nothing when %s', (_, text) => {
+    expect(readPrinted(rows(text), '2026-12-14')).toBeNull()
   })
 })
 

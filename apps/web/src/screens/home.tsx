@@ -204,7 +204,7 @@ function ListCard({ trip }: { trip: NonNullable<HomeData['trip']> }) {
 
 function BudgetCard({ data }: { data: HomeData }) {
   return (
-    <Link href="/budget" className="flex flex-col gap-2 rounded-[14px] border bg-card px-4 py-3 text-inherit no-underline">
+    <Link href={`/budget?period=${data.period}`} className="flex flex-col gap-2 rounded-[14px] border bg-card px-4 py-3 text-inherit no-underline">
       <span className="flex items-center gap-2">
         <span className="flex-1 font-semibold">Left this pay period</span>
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}

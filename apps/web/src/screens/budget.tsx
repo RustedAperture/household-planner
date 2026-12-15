@@ -13,14 +13,15 @@ import { DatePick } from './trips'
 
 type BudgetData = QueryResult<'budget'>
 
-/** The month is in the address, so Back from a receipt returns to the same view. */
+/** The month or pay period is in the address, so Back from a receipt returns to the same view. With neither, it is this month. */
 export function Budget() {
-  const month = useRoute().get('month')
+  const route = useRoute()
+  const period = route.get('period')
   useEffect(() => void (document.title = 'Budget'), [])
   return (
     <Screen>
       <h1 className="sr-only">Budget</h1>
-      {month === undefined ? <PeriodView /> : <MonthView month={month} />}
+      {period === undefined ? <MonthView month={route.get('month')} /> : <PeriodView period={period} />}
       <Nav at="Budget" />
     </Screen>
   )
@@ -28,23 +29,21 @@ export function Budget() {
 
 const open = (href: string) => go(href, { isReplacing: true })
 
-function PeriodView() {
-  const period = useRoute().get('period')
+function PeriodView({ period }: { period: string }) {
   const { data, error, refetch } = useRead('budget', { period })
   const [isChangingDates, setIsChangingDates] = useState(false)
   if (!data) return <Waiting error={error} onRetry={refetch} />
-  const show = (next: string) => open(next === data.current ? '/budget' : `/budget?period=${next}`)
   const isSecondHalf = data.period.key.endsWith('-2')
   return (
     <Body className="gap-4 pt-4">
       <TabLinks tabs={VIEWS} at="Pay period" onPick={(name) => name === 'Month' && open(`/budget?month=${data.period.key.slice(0, 7)}`)} />
       <div className="flex items-center gap-3">
-        <IconButton icon={ChevronLeft} label="Previous pay period" className="border" onClick={() => show(data.previous)} />
+        <IconButton icon={ChevronLeft} label="Previous pay period" className="border" onClick={() => open(`/budget?period=${data.previous}`)} />
         <button type="button" aria-label={`${data.period.label}, ${data.period.range}. Change the start dates`} onClick={() => setIsChangingDates(true)} className="flex min-h-11 flex-1 flex-col items-center justify-center">
           <span className="flex items-center gap-[5px] text-[17px] font-semibold">{data.period.label}<ChevronDown aria-hidden size={16} className="text-muted-foreground" /></span>
           <span className="text-sm text-muted-foreground">{data.period.range}</span>
         </button>
-        <IconButton icon={ChevronRight} label="Next pay period" className="border" onClick={() => show(data.next)} />
+        <IconButton icon={ChevronRight} label="Next pay period" className="border" onClick={() => open(`/budget?period=${data.next}`)} />
       </div>
       <ToReview toReview={data.toReview} />
       <Categories>
@@ -66,10 +65,10 @@ function PeriodView() {
   )
 }
 
-function MonthView({ month }: { month: string }) {
+function MonthView({ month }: { month: string | undefined }) {
   const { data, error, refetch } = useRead('budgetMonth', { month })
   if (!data) return <Waiting error={error} onRetry={refetch} />
-  const hrefOf = (period: string) => (period === data.currentPeriod ? '/budget' : `/budget?period=${period}`)
+  const hrefOf = (period: string) => `/budget?period=${period}`
   return (
     <Body className="gap-4 pt-4">
       <TabLinks tabs={VIEWS} at="Month" onPick={(name) => name === 'Pay period' && open(hrefOf(data.halves.find((h) => h === data.currentPeriod) ?? data.halves[0]!))} />
