@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, swipe, test } from './app'
 
@@ -164,4 +165,21 @@ test('an own colour is kept, and one that is not a colour is refused', async ({ 
   await page.reload()
   await expect(field).toHaveValue('#c2185b')
   expect(await fill()).toBe('#c2185b')
+})
+
+test('on a wide screen a long receipt scrolls its items, and its title and total stay put', async ({ app, browser }) => {
+  const receiptId = randomUUID()
+  const lines = Array.from({ length: 40 }, (_, i) => ({ name: `Cheddar ${i + 1}`, cents: 100 }))
+  app.run('saveReceipt', { receiptId, store: 'Corner Market', boughtOn: app.read('home').today, totalCents: 4000, lines })
+  const { page } = await app.phone(browser, 'alex', { viewport: { width: 1180, height: 820 } })
+  await page.goto(`/receipt?id=${receiptId}`)
+  const title = page.getByRole('heading', { name: /^Corner Market/ })
+  const total = page.getByText('$40.00', { exact: true }).first()
+  const tops = async () => [(await title.boundingBox())!.y, (await total.boundingBox())!.y]
+  const before = await tops()
+  await page.getByRole('button', { name: 'Remove receipt' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('button', { name: 'Remove receipt' })).toBeInViewport()
+  expect(await tops()).toEqual(before)
+  await expect(page.getByRole('link', { name: 'Edit' })).toBeInViewport()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/receipt-wide-scrolled.png` })
 })

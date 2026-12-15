@@ -100,6 +100,9 @@ export function ReviewReceipt() {
   return <Review data={data} />
 }
 
+// The padding keeps focus outlines inside what the column clips.
+const SCROLLS = 'wide:-m-1 wide:overflow-y-auto wide:overscroll-y-contain wide:p-1 wide:pb-6'
+
 function Review({ data }: { data: ReceiptData }) {
   const [openLine, setOpenLine] = useState<string>()
   const [isPhotoOpen, setIsPhotoOpen] = useState(false)
@@ -150,11 +153,11 @@ function Review({ data }: { data: ReceiptData }) {
   }
 
   return (
-    <Screen>
+    <Screen isSplit>
       <Top title={`${data.store}, ${monthDay(data.boughtOn)}`} parent="/receipts" />
-      <Body>
-        <Columns className="wide:grid-cols-[9fr_11fr]">
-          <Column>
+      <Body className="wide:min-h-0 wide:flex-1 wide:pb-0">
+        <Columns className="wide:min-h-0 wide:flex-1 wide:grid-cols-[9fr_11fr] wide:grid-rows-[minmax(0,1fr)] wide:items-stretch">
+          <Column className={SCROLLS}>
             <div className="flex items-center gap-4">
               {data.photoId ? (
                 <button type="button" aria-label="View receipt photo" onClick={() => setIsPhotoOpen(true)}><Photo id={data.photoId} alt="" className="h-29 w-22" /></button>
@@ -199,7 +202,7 @@ function Review({ data }: { data: ReceiptData }) {
             {/* A name typed after Confirm was tapped would be lost. */}
             {unnamed.length > 0 && <fieldset disabled={isConfirming} className="contents"><NameLines lines={unnamed} foods={data.foods} names={names} isBusy={setLineNames.isBusy} canSave={given.length > 0} onChange={setNames} onSave={() => void saveNames()} onOpen={setOpenLine} /></fieldset>}
           </Column>
-          <Column>
+          <Column className={SCROLLS}>
             {onList.length > 0 && <Section title="On your list"><LineRows lines={onList} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
             {others.length > 0 && <Section title={data.tripId ? `Not on ${data.store}’s list` : 'Items'}><LineRows lines={others} receipt={data} isMixed={isMixed} onOpen={setOpenLine} /></Section>}
 

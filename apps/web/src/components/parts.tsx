@@ -17,7 +17,8 @@ export const PAGE = 'mx-auto w-full max-w-(--page)'
  * the browser's own bars and the keyboard do. Every page with a menu is as wide as the next, so nothing
  * moves from one to another. A question on its own stays narrow.
  */
-export function Screen({ children, isNarrow }: { children: ReactNode; isNarrow?: boolean }) {
+/** `isSplit`: on a wide screen the page stays still and each `Column` scrolls on its own. */
+export function Screen({ children, isNarrow, isSplit }: { children: ReactNode; isNarrow?: boolean; isSplit?: boolean }) {
   const frame = useRef<HTMLDivElement>(null)
   const [place] = useState(pagePlace)
   const { search } = useRoute()
@@ -37,8 +38,8 @@ export function Screen({ children, isNarrow }: { children: ReactNode; isNarrow?:
     }
   }, [place])
   return (
-    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', '[--page:42rem]', !isNarrow && 'wide:[--page:68rem]')}>
-      <div className="clear-sides flex min-h-full flex-col pt-[env(safe-area-inset-top)]">{children}</div>
+    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', '[--page:42rem]', !isNarrow && 'wide:[--page:68rem]', isSplit && 'wide:overflow-y-hidden')}>
+      <div className={cn('clear-sides flex min-h-full flex-col pt-[env(safe-area-inset-top)]', isSplit && 'wide:h-full')}>{children}</div>
     </div>
   )
 }
