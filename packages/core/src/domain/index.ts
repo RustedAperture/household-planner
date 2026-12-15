@@ -1,6 +1,7 @@
 export * from './amounts'
 export * from './dates'
 export * from './food'
+export * from './forecast'
 export * from './list'
 export * from './money'
 export * from './naming'

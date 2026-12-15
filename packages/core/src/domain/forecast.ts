@@ -1,0 +1,199 @@
+import { allocate, type Cents } from './money'
+import { budgetShares } from './receipts'
+import type { PeriodKey } from './periods'
+
+/** Hundredths of a percent, so 4500 is 45%. */
+export interface Split {
+  savings: number
+  travel: number
+  debt: number
+}
+
+export interface DebtWeight {
+  lenderId: string
+  weight: number
+}
+
+export type RowKind = 'income' | 'reimbursement' | 'bill' | 'saving' | 'correction' | 'return'
+export type Role = 'grocery' | 'leisure' | 'pet' | 'charging'
+type AdvanceRole = Exclude<Role, 'charging'>
+const ADVANCE_ROLES: readonly AdvanceRole[] = ['grocery', 'leisure', 'pet']
+
+export interface PlanRow {
+  id: string
+  half: 1 | 2
+  kind: RowKind
+  name: string
+  day: number
+  /** Only a correction is ever below zero. */
+  cents: Cents
+  increaseCents: Cents
+}
+
+/** One confirmed receipt line, with what decides where its money goes. */
+export interface SpendLine {
+  receiptId: string
+  cents: Cents
+  /** The pay period the receipt is assigned to. */
+  period: PeriodKey
+  boughtOn: string
+  splitPeriods: number
+  role: Role | null
+  /** Null when the receipt has no method, or one nobody has said is debit or credit. */
+  method: 'debit' | 'credit' | null
+  cardId: string | null
+  lenderId: string | null
+  isHomeCharging: boolean
+}
+
+export interface ForecastInput {
+  /** Such as 2027-06. */
+  month: string
+  rows: readonly PlanRow[]
+  /** Each half's own limit, before anything carries over. Null is no budget. */
+  limits: Record<AdvanceRole, [Cents | null, Cents | null]>
+  lines: readonly SpendLine[]
+  advanceCardId: string | null
+  advanceLenderId: string | null
+  split: Split
+  debtSplit: readonly DebtWeight[]
+  overageReductionCents: Cents
+  investmentCents: Cents
+  openings: { general: Cents | null; investment: Cents | null; travel: Cents | null }
+  goalCents: Cents | null
+  lowCents: Cents | null
+}
+
+export type EntryKind = RowKind | 'advance' | 'debit' | 'charging'
+
+export interface Entry {
+  kind: EntryKind
+  /** The plan row it shows, if any. */
+  rowId: string | null
+  name: string
+  day: number
+  /** Money in is above zero, money out below. */
+  cents: Cents
+  remainingCents: Cents
+  cardId: string | null
+}
+
+export interface LenderPayment {
+  lenderId: string
+  purchasesCents: Cents
+  overageCents: Cents
+  extraCents: Cents
+  totalCents: Cents
+}
+
+const OUT: Record<RowKind, 1 | -1> = { income: 1, reimbursement: 1, correction: 1, return: 1, bill: -1, saving: -1 }
+
+const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+const sum = (values: Iterable<Cents>) => [...values].reduce((a, b) => a + b, 0)
+const add = <K>(map: Map<K, Cents>, key: K, cents: Cents) => map.set(key, (map.get(key) ?? 0) + cents)
+
+/** What is left after the month's reserves, shared by the household's percentages. Each part adds up to it exactly. */
+export function allocateAvailable(availableCents: Cents, split: Split, debtSplit: readonly DebtWeight[]) {
+  const [savings, travel, debt] = availableCents > 0 ? allocate(availableCents, [split.savings, split.travel, split.debt]) : [0, 0, 0]
+  const shares = debt! > 0 ? allocate(debt!, debtSplit.map((d) => d.weight)) : debtSplit.map(() => 0)
+  return { savings: savings!, travel: travel!, debt: debt!, lenders: new Map(debtSplit.map((d, i) => [d.lenderId, shares[i]!])) }
+}
+
+/** Every figure of a month's plan, worked out from its rows and the confirmed receipts. Nothing here is stored. */
+export function forecast(input: ForecastInput) {
+  const { month, limits } = input
+  const lastDay = daysIn(month)
+  const inMonth = (day: string) => day.slice(0, 7) === month
+  const halfOf = (period: PeriodKey): 1 | 2 => (period.endsWith('-1') ? 1 : 2)
+
+  const base = (role: AdvanceRole) => limits[role].map((c) => c ?? 0) as [Cents, Cents]
+  const pet = allocate(sum(base('pet')), [1, 1])
+  const advances = [0, 1].map((i) => base('grocery')[i]! + base('leisure')[i]! + pet[i]!) as [Cents, Cents]
+  const advancedFor = (role: AdvanceRole) => sum(base(role))
+
+  const debitCents: [Cents, Cents] = [0, 0]
+  const charging = new Map<string, Cents>()
+  const spentOnAdvanceCard = new Map<AdvanceRole, Cents>()
+  const reserves = new Map<string, Cents>()
+  const incomplete = new Set<string>()
+
+  for (const line of input.lines) {
+    if (line.isHomeCharging) continue
+    const shares = budgetShares(line.cents, line.period, line.splitPeriods).filter((s) => inMonth(s.period))
+    if (line.method === null) {
+      if (shares.length > 0 || inMonth(line.boughtOn)) incomplete.add(line.receiptId)
+      continue
+    }
+    if (line.method === 'debit') {
+      if (inMonth(line.boughtOn)) debitCents[Number(line.boughtOn.slice(8, 10)) < 15 ? 0 : 1] += line.cents
+      continue
+    }
+    for (const share of shares) {
+      const role = line.role
+      if (role === 'charging') add(charging, `${halfOf(share.period)}|${line.cardId}`, share.cents)
+      else if (role && line.cardId === input.advanceCardId) add(spentOnAdvanceCard, role, share.cents)
+      else if (line.lenderId) add(reserves, line.lenderId, share.cents)
+      else incomplete.add(line.receiptId)
+    }
+  }
+
+  const excess = sum(ADVANCE_ROLES.map((role) => Math.max(0, (spentOnAdvanceCard.get(role) ?? 0) - advancedFor(role))))
+  const overageCents = Math.max(0, excess - input.overageReductionCents)
+  const chargingPayments = [...charging].map(([key, cents]) => ({ half: Number(key.split('|')[0]) as 1 | 2, cardId: key.split('|')[1]!, cents })).sort((a, b) => a.half - b.half || a.cardId.localeCompare(b.cardId))
+
+  const halves = ([1, 2] as const).map((half) => {
+    const end = half === 1 ? 14 : lastDay
+    const [advance, debit] = [advances[half - 1]!, debitCents[half - 1]!]
+    const raw: Omit<Entry, 'remainingCents'>[] = [
+      ...input.rows.filter((r) => r.half === half).map((r) => ({ kind: r.kind, rowId: r.id, name: r.name, day: Math.min(r.day, lastDay), cents: OUT[r.kind] * (r.cents + (r.kind === 'income' ? r.increaseCents : 0)), cardId: null })),
+      ...(advance > 0 ? [{ kind: 'advance' as const, rowId: null, name: 'Advance', day: half === 1 ? 1 : 15, cents: -advance, cardId: input.advanceCardId }] : []),
+      ...(debit !== 0 ? [{ kind: 'debit' as const, rowId: null, name: 'Debit spending', day: end, cents: -debit, cardId: null }] : []),
+      ...chargingPayments.filter((c) => c.half === half).map((c) => ({ kind: 'charging' as const, rowId: null, name: 'Away charging', day: end, cents: -c.cents, cardId: c.cardId })),
+    ]
+    let remaining = 0
+    const entries = raw.map((e, i) => ({ e, i })).sort((a, b) => a.e.day - b.e.day || a.i - b.i).map(({ e }) => ({ ...e, remainingCents: (remaining += e.cents) }))
+    return { half, entries, endCents: remaining }
+  })
+
+  const cashCents = halves[0]!.endCents + halves[1]!.endCents
+  const availableCents = cashCents - sum(reserves.values()) - overageCents
+  const { lenders: extra, ...allocation } = allocateAvailable(availableCents, input.split, input.debtSplit)
+
+  const lenderIds = [...new Set([...reserves.keys(), ...(overageCents > 0 && input.advanceLenderId ? [input.advanceLenderId] : []), ...input.debtSplit.map((d) => d.lenderId)])]
+  const lenders: LenderPayment[] = lenderIds.map((lenderId) => {
+    const purchasesCents = reserves.get(lenderId) ?? 0
+    const overage = lenderId === input.advanceLenderId ? overageCents : 0
+    const extraCents = extra.get(lenderId) ?? 0
+    return { lenderId, purchasesCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
+  })
+
+  const ofKind = (kind: RowKind) => sum(input.rows.filter((r) => r.kind === kind).map((r) => r.cents))
+  const [automatic, returned] = [ofKind('saving'), ofKind('return')]
+  const { openings } = input
+  const closes = {
+    general: openings.general === null ? null : openings.general + automatic - input.investmentCents + allocation.savings - returned,
+    investment: openings.investment === null ? null : openings.investment + input.investmentCents,
+    travel: openings.travel === null ? null : openings.travel + allocation.travel,
+  }
+  const netCents = automatic + allocation.savings + allocation.travel - returned
+  const low = input.lowCents ?? 0
+  const tone = input.goalCents === null ? null : input.goalCents <= low ? Number(netCents >= input.goalCents) : Math.min(1, Math.max(0, (netCents - low) / (input.goalCents - low)))
+
+  return {
+    halves,
+    advances,
+    debitCents,
+    chargingPayments,
+    overageCents,
+    reserves,
+    cashCents,
+    availableCents,
+    allocation,
+    lenders,
+    gapCents: Math.max(0, -availableCents),
+    savings: { netCents, closes, sumCents: closes.general === null || closes.investment === null || closes.travel === null ? null : closes.general + closes.investment + closes.travel, tone },
+    incompleteReceiptIds: [...incomplete],
+  }
+}
+
+export type Forecast = ReturnType<typeof forecast>
