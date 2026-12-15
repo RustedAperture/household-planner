@@ -108,6 +108,23 @@ export function allocateAvailable(availableCents: Cents, split: Split, debtSplit
   return { savings: savings!, travel: travel!, debt: debt!, lenders: new Map(debtSplit.map((d, i) => [d.lenderId, shares[i]!])) }
 }
 
+/** The smallest savings share that brings net savings to the goal, keeping travel's share, with extra debt payments taking the rest. Null when there is nothing to share. */
+export function splitForGoal(availableCents: Cents, otherSavingsCents: Cents, travel: number, goalCents: Cents) {
+  if (availableCents <= 0) return null
+  const most = 10000 - travel
+  const netAt = (savings: number) => {
+    const [toSavings, toTravel] = allocate(availableCents, [savings, travel, most - savings])
+    return otherSavingsCents + toSavings! + toTravel!
+  }
+  let [low, high] = [0, most]
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (netAt(mid) >= goalCents) high = mid
+    else low = mid + 1
+  }
+  return { split: { savings: low, travel, debt: most - low }, shortCents: Math.max(0, goalCents - netAt(low)) }
+}
+
 /** What goes to savings, travel and each lender at month-end. The screens call it too, to preview a change before it is saved. */
 export function settleUp(
   month: { cashCents: Cents; reserves: ReadonlyMap<string, Cents>; excessCents: Cents; advanceLenderId: string | null },

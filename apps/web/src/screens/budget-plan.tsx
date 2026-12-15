@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatMoney, formatSigned, monthName, parseMoney, settleUp, type Split } from '@planner/core/domain'
+import { formatMoney, formatSigned, monthName, parseMoney, settleUp, splitForGoal, type Split } from '@planner/core/domain'
 import { AlertTriangle, ChevronRight, Plus, ReceiptText } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useChange, useRead, type Refusal } from '@/client/api'
@@ -225,6 +225,7 @@ function SettleForm({ data }: { data: PlanData }) {
   const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId }, chosen)
   const netCents = forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel + shown.allocation.savings + shown.allocation.travel
   const extraCents = shown.lenders.reduce((sum, l) => sum + l.totalCents, 0)
+  const forGoal = plan.goalCents !== null && parts.travel !== null ? splitForGoal(shown.availableCents, forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel, parts.travel, plan.goalCents) : null
   const lenderName = (id: string) => data.lenders.find((l) => l.id === id)?.name ?? 'A removed lender'
   const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents, redemptions: savedRedemptions })
   const redeemedCents = shown.lenders.reduce((sum, l) => sum + l.redeemedCents, 0)
@@ -260,6 +261,12 @@ function SettleForm({ data }: { data: PlanData }) {
                 ))}
               </Rows>
               {!isSplitValid && <p className="text-sm text-warning-foreground">These have to add up to 100%.</p>}
+              {forGoal && (
+                <>
+                  <Button look="outline" onClick={() => setSplit({ savings: percentText(forGoal.split.savings), travel: split.travel, debt: percentText(forGoal.split.debt) })}>Reach {formatMoney(plan.goalCents!)} goal</Button>
+                  {forGoal.shortCents > 0 && <p className="text-sm text-warning-foreground">Even with all but travel in savings, it is {formatMoney(forGoal.shortCents)} short of the goal.</p>}
+                </>
+              )}
               <Field label="Overage reduction" hint="Taken off what goes to the advance card this month. Never below zero."><Input inputMode="decimal" className="money" placeholder="None" value={reduction} isMissing={reductionCents === null} onChange={(e) => setReduction(e.target.value)} /></Field>
             </Section>
           </Column>

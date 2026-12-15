@@ -1,5 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test'
-import { formatMoney, formatSigned } from '@planner/core/domain'
+import { formatMoney, formatSigned, splitForGoal } from '@planner/core/domain'
 import { expect, test } from './app'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -85,4 +85,15 @@ test('a bank correction is typed without a minus sign and saved as money out', a
   await page.getByLabel('Money').selectOption({ label: 'Into chequing' })
   await button(page, 'Save').click()
   await expect.poll(() => demo.read('budgetPlan').plan!.rows.find((r) => r.name === 'Bank fee')?.cents).toBe(24_48)
+})
+
+test('one tap sets the savings share that reaches the goal, leaving travel as it was', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  const { month, plan, forecast } = demo.read('budgetPlan')
+  const expected = splitForGoal(forecast!.availableCents, forecast!.savings.netCents - forecast!.allocation.savings - forecast!.allocation.travel, plan!.split.travel, plan!.goalCents!)!
+  await page.goto(`/budget/settle?month=${month}`)
+  await button(page, `Reach ${formatMoney(plan!.goalCents!)} goal`).click()
+  await expect(page.getByLabel('More savings, percent')).toHaveValue(String(expected.split.savings / 100))
+  await expect(page.getByLabel('Travel, percent')).toHaveValue(String(plan!.split.travel / 100))
+  await expect(page.getByLabel('Extra debt payments, percent', { exact: true })).toHaveValue(String(expected.split.debt / 100))
 })

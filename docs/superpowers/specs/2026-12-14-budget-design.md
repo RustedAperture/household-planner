@@ -103,7 +103,7 @@ Open on Month. Show alerts first only when present for unchecked bills, receipts
 
 ## 16. Settling up
 
-Either projected total opens the same breakdown. Expand each lender’s amount to see purchases, overages and extra repayment. Keep updated savings and payment totals visible while editing reductions or percentages. Preview before saving. Keep statement bills, advances and charging in their own periods outside this list.
+Either projected total opens the same breakdown. Expand each lender’s amount to see purchases, overages and extra repayment. Keep updated savings and payment totals visible while editing reductions or percentages. Preview before saving. Keep statement bills, advances and charging in their own periods outside this list. When a goal is set and there is money to share, one button fills in the smallest savings share that reaches the goal, keeps travel's share and gives the rest to extra debt payments. If even all but travel falls short, it says by how much. Nothing is saved until Save.
 
 ## 17. Keeping payments complete
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allocateAvailable, forecast, type ForecastInput, type PlanRow, type SpendLine } from './forecast'
+import { allocateAvailable, forecast, splitForGoal, type ForecastInput, type PlanRow, type SpendLine } from './forecast'
 
 const ADVANCE = 'card-a'
 
@@ -188,5 +188,19 @@ describe('missing payment details', () => {
     const missing = line(10_00, { method: null, cardId: null, lenderId: null })
     expect(forecast(plan({ lines: [missing] })).incompleteReceiptIds).toEqual([missing.receiptId])
     expect(forecast(plan({ month: '2027-08', lines: [missing] })).incompleteReceiptIds).toEqual([])
+  })
+})
+
+describe('reaching the savings goal', () => {
+  it.each([
+    ['reaches it exactly', 300_00, 1000_00, { split: { savings: 1500, travel: 500, debt: 8000 }, shortCents: 0 }],
+    ['gives everything to the cards when already over it', 600_00, 1000_00, { split: { savings: 0, travel: 500, debt: 9500 }, shortCents: 0 }],
+    ['says how short it is when even all of it is not enough', 0, 100_00, { split: { savings: 9500, travel: 500, debt: 0 }, shortCents: 400_00 }],
+  ])('%s', (_, otherSavingsCents, availableCents, expected) => {
+    expect(splitForGoal(availableCents, otherSavingsCents, 500, 500_00)).toEqual(expected)
+  })
+
+  it('leaves the percentages alone when there is nothing to share', () => {
+    expect(splitForGoal(0, 0, 500, 500_00)).toBeNull()
   })
 })
