@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { CHATGPT_FILE_HOSTS } from './file-hosts'
 
 const isProduction = process.env.NODE_ENV === 'production'
 
@@ -32,7 +33,7 @@ export const env = {
   get dataDir() { return folder('DATA_DIR', '../../data') },
   get migrationsDir() { return folder('MIGRATIONS_DIR', '../../packages/database/migrations') },
   /** Where agents keep files people attach. Photos are only downloaded from these. */
-  get agentFileHosts() { return (process.env.AGENT_FILE_HOSTS || 'oaiusercontent.com,openai.com,chatgpt.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) },
+  get agentFileHosts() { return process.env.AGENT_FILE_HOSTS ? process.env.AGENT_FILE_HOSTS.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) : CHATGPT_FILE_HOSTS },
   /** Where the receipt reader is. Null when this household does not use one. */
   get readerUrl() { return process.env.READER_URL?.replace(/\/+$/, '') || null },
   /** The header the reverse proxy puts the visitor's address in, such as cf-connecting-ip. */

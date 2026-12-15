@@ -5,6 +5,7 @@ import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextp
 import { z } from 'zod'
 import { db } from './db'
 import { env } from './env'
+import { isFileHost } from './file-hosts'
 import { apply } from './http'
 import { isAllowed } from './limits'
 import { MAX_PHOTO_BYTES, isPhotoSaved, savePhoto } from './photos'
@@ -145,13 +146,11 @@ function write(actor: Actor, tool: Write, { retryKey: key, ...input }: Record<st
 /** ChatGPT checks this exact shape before it agrees to send a file. */
 const chatFile = z.object({ download_url: z.string(), file_id: z.string(), mime_type: z.string().optional(), file_name: z.string().optional() })
 
-const isFileHost = (url: URL) => url.protocol === 'https:' && !url.port && env.agentFileHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
-
 /** Only downloads from the agent's own file service, or someone could point this server at the home network. */
 async function download(address: string): Promise<Buffer> {
   let url = URL.parse(address)
   for (let hop = 0; hop < 4; hop++) {
-    if (!url || !isFileHost(url)) throw new RuleError('bad-host', `This app does not download files from ${url?.hostname ?? 'that address'}.`)
+    if (!url || !isFileHost(url, env.agentFileHosts)) throw new RuleError('bad-host', `This app does not download files from ${url?.hostname ?? 'that address'}.`)
     const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
     const next = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null
     if (next) {
