@@ -239,7 +239,8 @@ function SettleForm({ data }: { data: PlanData }) {
                 <Row><span className="flex-1">Overage on the advance card</span><span className="money font-medium">{formatSigned(-shown.overageCents)}</span></Row>
                 <Row><span className="flex-1 font-semibold">{shown.gapCents > 0 ? 'Short' : 'To share'}</span><span className={cn('money font-semibold', shown.gapCents > 0 && 'text-warning-foreground')}>{formatMoney(shown.gapCents > 0 ? shown.gapCents : shown.availableCents)}</span></Row>
               </Rows>
-              {shown.gapCents > 0 && <Button look="outline" onClick={() => setIsReturning(true)}>Return {formatMoney(shown.gapCents)} from savings</Button>}
+              {/* Recording a return reloads the month and drops unsaved edits, so the amount must come from what is saved. */}
+              {shown.gapCents > 0 && (isChanged ? <p className="text-sm text-muted-foreground">Save first to return the shortfall from savings.</p> : <Button look="outline" onClick={() => setIsReturning(true)}>Return {formatMoney(shown.gapCents)} from savings</Button>)}
             </Section>
             <Section title="Share it">
               <Rows>
