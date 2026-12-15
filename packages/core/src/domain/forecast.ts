@@ -58,6 +58,8 @@ export interface ForecastInput {
   split: Split
   debtSplit: readonly DebtWeight[]
   overageReductionCents: Cents
+  /** Cash back redeemed this month, by lender. */
+  redemptions: readonly Redemption[]
   investmentCents: Cents
   openings: { general: Cents | null; investment: Cents | null; travel: Cents | null; pool: Cents | null }
   goalCents: Cents | null
@@ -78,9 +80,16 @@ export interface Entry {
   cardId: string | null
 }
 
+export interface Redemption {
+  lenderId: string
+  cents: Cents
+}
+
 export interface LenderPayment {
   lenderId: string
+  /** After any cash back redeemed. */
   purchasesCents: Cents
+  redeemedCents: Cents
   overageCents: Cents
   extraCents: Cents
   totalCents: Cents
@@ -102,17 +111,20 @@ export function allocateAvailable(availableCents: Cents, split: Split, debtSplit
 /** What goes to savings, travel and each lender at month-end. The screens call it too, to preview a change before it is saved. */
 export function settleUp(
   month: { cashCents: Cents; reserves: ReadonlyMap<string, Cents>; excessCents: Cents; advanceLenderId: string | null },
-  choice: { split: Split; debtSplit: readonly DebtWeight[]; overageReductionCents: Cents },
+  choice: { split: Split; debtSplit: readonly DebtWeight[]; overageReductionCents: Cents; redemptions: readonly Redemption[] },
 ) {
   const overageCents = Math.max(0, month.excessCents - choice.overageReductionCents)
-  const availableCents = month.cashCents - sum(month.reserves.values()) - overageCents
+  // Cash back pays down only what was bought on that lender's cards, so the rest of a large redemption frees nothing this month.
+  const redeemed = new Map([...month.reserves].map(([lenderId, cents]) => [lenderId, Math.min(cents, sum(choice.redemptions.filter((r) => r.lenderId === lenderId).map((r) => r.cents)))]))
+  const availableCents = month.cashCents - sum(month.reserves.values()) + sum(redeemed.values()) - overageCents
   const { lenders: extra, ...allocation } = allocateAvailable(availableCents, choice.split, choice.debtSplit)
   const lenderIds = [...new Set([...month.reserves.keys(), ...(overageCents > 0 && month.advanceLenderId ? [month.advanceLenderId] : []), ...choice.debtSplit.map((d) => d.lenderId)])]
   const lenders: LenderPayment[] = lenderIds.map((lenderId) => {
-    const purchasesCents = month.reserves.get(lenderId) ?? 0
+    const redeemedCents = redeemed.get(lenderId) ?? 0
+    const purchasesCents = (month.reserves.get(lenderId) ?? 0) - redeemedCents
     const overage = lenderId === month.advanceLenderId ? overageCents : 0
     const extraCents = extra.get(lenderId) ?? 0
-    return { lenderId, purchasesCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
+    return { lenderId, purchasesCents, redeemedCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
   })
   return { overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
 }

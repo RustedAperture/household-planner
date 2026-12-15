@@ -110,6 +110,7 @@ export function inputFor(db: Reader, householdId: string, month: string) {
     split: plan.split,
     debtSplit: plan.debtSplit,
     overageReductionCents: plan.overageReductionCents,
+    redemptions: plan.redemptions,
     investmentCents: plan.investmentCents,
     openings: { ...plan.openings, pool: plan.openings.pool ?? null },
     goalCents: plan.goalCents,

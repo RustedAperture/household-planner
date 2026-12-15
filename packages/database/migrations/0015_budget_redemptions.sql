@@ -1,0 +1,1 @@
+ALTER TABLE `budget_month` ADD `redemptions` text DEFAULT '[]' NOT NULL;

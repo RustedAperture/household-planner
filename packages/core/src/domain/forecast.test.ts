@@ -14,6 +14,7 @@ function plan(input: Partial<ForecastInput> = {}): ForecastInput {
     split: { savings: 10000, travel: 0, debt: 0 },
     debtSplit: [],
     overageReductionCents: 0,
+    redemptions: [],
     investmentCents: 0,
     openings: { general: 0, investment: 0, travel: 0, pool: null },
     goalCents: null,
@@ -42,8 +43,8 @@ describe('the month-end split', () => {
     expect(result.availableCents).toBe(740_00)
     expect(result.allocation).toEqual({ savings: 333_00, travel: 111_00, debt: 296_00 })
     expect(result.lenders).toEqual([
-      { lenderId: 'bank-a', purchasesCents: 91_00, overageCents: 32_00, extraCents: 222_00, totalCents: 345_00 },
-      { lenderId: 'bank-b', purchasesCents: 0, overageCents: 0, extraCents: 74_00, totalCents: 74_00 },
+      { lenderId: 'bank-a', purchasesCents: 91_00, redeemedCents: 0, overageCents: 32_00, extraCents: 222_00, totalCents: 345_00 },
+      { lenderId: 'bank-b', purchasesCents: 0, redeemedCents: 0, overageCents: 0, extraCents: 74_00, totalCents: 74_00 },
     ])
     expect(result.lenders.reduce((sum, l) => sum + l.totalCents, 0) + result.allocation.savings + result.allocation.travel).toBe(863_00)
   })
@@ -134,6 +135,14 @@ describe('charging', () => {
     expect(result.reserves).toEqual(new Map())
     expect(result.incompleteReceiptIds).toEqual([])
     expect(result.cashCents).toBe(-35_00)
+  })
+})
+
+describe('cash back', () => {
+  it.each([[100_00, 100_00], [500_00, 300_00]])('takes %i of cash back off the lender’s purchases, at most what was bought', (cents, applied) => {
+    const result = forecast(plan({ rows: [row('income', 1000_00)], lines: [line(300_00)], redemptions: [{ lenderId: 'bank-a', cents }] }))
+    expect(result.lenders).toEqual([expect.objectContaining({ lenderId: 'bank-a', purchasesCents: 300_00 - applied, redeemedCents: applied })])
+    expect(result.availableCents).toBe(700_00 + applied)
   })
 })
 

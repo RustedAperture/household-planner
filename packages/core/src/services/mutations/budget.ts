@@ -130,6 +130,7 @@ export const budgetMutations = {
       split: z.object({ savings: percent, travel: percent, debt: percent }).optional(),
       debtSplit: z.array(z.object({ lenderId: id, weight: percent })).max(20).optional(),
       overageReductionCents: cents.optional(),
+      redemptions: z.array(z.object({ lenderId: id, cents: cents.min(1) })).max(20).optional(),
       investmentCents: cents.optional(),
       goalCents: cents.nullable().optional(),
       lowCents: cents.nullable().optional(),
@@ -146,6 +147,7 @@ export const budgetMutations = {
       // A card that stopped being usable stays until a person picks another, so it never blocks saving something else.
       if (patch.advanceCardId && patch.advanceCardId !== plan.advanceCardId) needPayable(change, patch.advanceCardId)
       if (patch.chargingCardId && patch.chargingCardId !== plan.chargingCardId) needPayable(change, patch.chargingCardId)
+      if (patch.redemptions?.some((r) => !liveLender(change.db, change.householdId, r.lenderId))) throw new RuleError('not-found', 'That lender is no longer here.')
       const { openings, ...rest } = patch
       change.update('budgetMonth', month, { ...rest, ...(openings && { openings: { ...openings, pool: openings.pool !== undefined ? openings.pool : (plan.openings.pool ?? null) } }) })
     },

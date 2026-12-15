@@ -136,6 +136,17 @@ Some bills come only every few months or once a year, such as property tax or a 
 
 **Illustration with invented amounts.** The pool opens at $900. Setting aside $200 and taking out $80 for a tax instalment closes it at $1,020, and net savings do not change.
 
+## 21. Cash back
+
+Cash back redeemed on a card is a statement credit, so less is owed on it.
+
+- Settle up takes a cash back amount per lender for the month. It is not copied to the next month.
+- It comes off that lender's purchases to send, at most what was bought on its cards.
+- The money it frees is shared by the household's percentages, so part may still go to the cards as extra.
+- Category spending stays as bought.
+
+**Illustration with invented amounts.** A lender has $300 of purchases and $50 of cash back. It is sent $250 plus its share of the extra, and $50 more is shared.
+
 ## Design calls for the builder
 
 - Use household-scoped monthly inputs and the existing receipt and period records. Derive forecasts once in core for web and MCP. Avoid a parallel ledger of receipt copies.

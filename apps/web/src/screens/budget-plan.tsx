@@ -200,6 +200,8 @@ function SettleForm({ data }: { data: PlanData }) {
   const lenderIds = [...new Set([...plan.debtSplit.map((d) => d.lenderId), ...data.lenders.map((l) => l.id)])]
   const [weights, setWeights] = useState(Object.fromEntries(lenderIds.map((id) => [id, percentText(plan.debtSplit.find((d) => d.lenderId === id)?.weight ?? 0)])))
   const [reduction, setReduction] = useState(plan.overageReductionCents ? formatMoney(plan.overageReductionCents).replace('$', '') : '')
+  const savedRedemptions = lenderIds.flatMap((lenderId) => plan.redemptions.filter((r) => r.lenderId === lenderId))
+  const [redeemed, setRedeemed] = useState<Record<string, string>>(Object.fromEntries(savedRedemptions.map((r) => [r.lenderId, formatMoney(r.cents).replace('$', '')])))
   const [isReturning, setIsReturning] = useState(false)
   const save = useChange('saveMonthPlan')
   const giveBack = useChange('returnFromSavings')
@@ -207,17 +209,20 @@ function SettleForm({ data }: { data: PlanData }) {
   const parts = { savings: parsePercent(split.savings), travel: parsePercent(split.travel), debt: parsePercent(split.debt) }
   const debtSplit = lenderIds.map((lenderId) => ({ lenderId, weight: parsePercent(weights[lenderId] ?? '') })).filter((d) => d.weight !== 0)
   const reductionCents = reduction.trim() ? parseMoney(reduction) : 0
+  const redemptions = lenderIds.map((lenderId) => ({ lenderId, cents: redeemed[lenderId]?.trim() ? parseMoney(redeemed[lenderId]!) : 0 }))
+  const isRedeemedValid = redemptions.every((r) => r.cents !== null && r.cents >= 0)
   const isSplitValid = Object.values(parts).every((p) => p !== null) && parts.savings! + parts.travel! + parts.debt! === 10000
   const isDebtValid = debtSplit.every((d) => d.weight !== null) && (parts.debt === 0 || debtSplit.reduce((sum, d) => sum + d.weight!, 0) === 10000)
-  const isValid = isSplitValid && isDebtValid && reductionCents !== null && reductionCents >= 0
+  const isValid = isSplitValid && isDebtValid && reductionCents !== null && reductionCents >= 0 && isRedeemedValid
   // Only valid input previews; anything else keeps showing what is saved.
-  const chosen = isValid ? { split: parts as Split, debtSplit: debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents! } : plan
+  const chosen = isValid ? { split: parts as Split, debtSplit: debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents!, redemptions: redemptions.filter((r) => r.cents! > 0) as { lenderId: string; cents: number }[] } : plan
   const advanceLenderId = data.cards.find((c) => c.id === plan.advanceCardId)?.lenderId ?? null
   const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId }, chosen)
   const netCents = forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel + shown.allocation.savings + shown.allocation.travel
   const extraCents = shown.lenders.reduce((sum, l) => sum + l.totalCents, 0)
   const lenderName = (id: string) => data.lenders.find((l) => l.id === id)?.name ?? 'A removed lender'
-  const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents })
+  const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents, redemptions: savedRedemptions })
+  const redeemedCents = shown.lenders.reduce((sum, l) => sum + l.redeemedCents, 0)
   const today = new Date()
   const isThisMonth = data.month === data.current
   const returnHalf: 1 | 2 = isThisMonth && today.getDate() < 15 ? 1 : 2
@@ -236,6 +241,7 @@ function SettleForm({ data }: { data: PlanData }) {
               <Rows>
                 <Row><span className="flex-1">After bills, advances, debit and charging</span><span className="money font-medium">{formatMoney(forecast.cashCents)}</span></Row>
                 <Row><span className="flex-1">Card purchases due this month</span><span className="money font-medium">{formatSigned(-forecast.reserves.reduce((sum, r) => sum + r.cents, 0))}</span></Row>
+                {redeemedCents > 0 && <Row><span className="flex-1">Cash back redeemed</span><span className="money font-medium">{formatSigned(redeemedCents)}</span></Row>}
                 <Row><span className="flex-1">Overage on the advance card</span><span className="money font-medium">{formatSigned(-shown.overageCents)}</span></Row>
                 <Row><span className="flex-1 font-semibold">{shown.gapCents > 0 ? 'Short' : 'To share'}</span><span className={cn('money font-semibold', shown.gapCents > 0 && 'text-warning-foreground')}>{formatMoney(shown.gapCents > 0 ? shown.gapCents : shown.availableCents)}</span></Row>
               </Rows>
@@ -262,12 +268,14 @@ function SettleForm({ data }: { data: PlanData }) {
                     <details>
                       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3"><span className="flex-1 font-semibold">{lenderName(lenderId)}</span><span className="money font-semibold">{formatMoney(payment?.totalCents ?? 0)}</span></summary>
                       <div className="flex flex-col gap-1 pt-1 text-[15px]">
-                        <span className="flex"><span className="flex-1 text-muted-foreground">Purchases</span><span className="money">{formatMoney(payment?.purchasesCents ?? 0)}</span></span>
+                        <span className="flex"><span className="flex-1 text-muted-foreground">Purchases</span><span className="money">{formatMoney((payment?.purchasesCents ?? 0) + (payment?.redeemedCents ?? 0))}</span></span>
+                        {(payment?.redeemedCents ?? 0) > 0 && <span className="flex"><span className="flex-1 text-muted-foreground">Cash back redeemed</span><span className="money">{formatSigned(-payment!.redeemedCents)}</span></span>}
                         <span className="flex"><span className="flex-1 text-muted-foreground">Overage</span><span className="money">{formatMoney(payment?.overageCents ?? 0)}</span></span>
                         <span className="flex"><span className="flex-1 text-muted-foreground">Extra repayment</span><span className="money">{formatMoney(payment?.extraCents ?? 0)}</span></span>
                       </div>
                     </details>
                     <PercentRow label="Share of extra debt payments" value={weights[lenderId] ?? ''} cents={payment?.extraCents ?? 0} onChange={(value) => setWeights({ ...weights, [lenderId]: value })} />
+                    <Field label="Cash back redeemed" hint="Taken off this month’s purchases on its cards."><Input inputMode="decimal" className="money" placeholder="None" value={redeemed[lenderId] ?? ''} isMissing={!isRedeemedValid && redemptions.find((r) => r.lenderId === lenderId)!.cents === null} onChange={(e) => setRedeemed({ ...redeemed, [lenderId]: e.target.value })} /></Field>
                   </Card>
                 )
               })}
@@ -278,7 +286,7 @@ function SettleForm({ data }: { data: PlanData }) {
           </Column>
         </Columns>
       </Body>
-      <Footer><Button disabled={!isValid || !isChanged || save.isBusy} onClick={() => void save.run({ month: data.month, version: plan.version, split: chosen.split, debtSplit: [...chosen.debtSplit], overageReductionCents: chosen.overageReductionCents })}>Save</Button></Footer>
+      <Footer><Button disabled={!isValid || !isChanged || save.isBusy} onClick={() => void save.run({ month: data.month, version: plan.version, split: chosen.split, debtSplit: [...chosen.debtSplit], overageReductionCents: chosen.overageReductionCents, redemptions: [...chosen.redemptions] })}>Save</Button></Footer>
       {isReturning && (
         <Confirm title={`Return ${formatMoney(shown.gapCents)} from savings?`} text="Only once you have moved it. It goes back into chequing and out of general savings." action="I moved it" isOpen isBusy={giveBack.isBusy} onClose={() => setIsReturning(false)}
           onConfirm={async () => { if (await giveBack.run({ month: data.month, version: plan.version, rowId: crypto.randomUUID(), half: returnHalf, day: isThisMonth ? today.getDate() : 15, cents: shown.gapCents })) { setIsReturning(false); toast('Back in chequing') } }} />

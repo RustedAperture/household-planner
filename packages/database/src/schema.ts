@@ -251,6 +251,8 @@ export const budgetMonth = sqliteTable(
     split: json<MonthSplit>('split').notNull(),
     debtSplit: json<{ lenderId: string; weight: number }[]>('debt_split').notNull(),
     overageReductionCents: integer('overage_reduction_cents').notNull().default(0),
+    /** Cash back redeemed on each lender's cards this month, taken off the purchases sent to it. */
+    redemptions: json<{ lenderId: string; cents: number }[]>('redemptions').notNull().default([]),
     investmentCents: integer('investment_cents').notNull().default(0),
     goalCents: integer('goal_cents'),
     /** Net savings at or below this show fully red. */
