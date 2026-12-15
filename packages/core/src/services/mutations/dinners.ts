@@ -23,7 +23,7 @@ import { today } from '../periods'
 import { mutation } from '../runner'
 import { allSauces, batchesAtHome, sauceIdsOn, toSauce } from '../sauces'
 import { addBatch, batchMovement, cookMovement, findByFood, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
-import { bakesOn, nextTrip, peopleOf } from '../trips'
+import { bakesOn, latestBake, nextTrip, peopleOf } from '../trips'
 
 const { plannedDinner, pantryMovement, changeLog, mutationLog } = schema
 
@@ -316,6 +316,31 @@ export const dinnerMutations = {
       if (batch.removedAt !== null) return
       change.update('sauceBatch', batchId, { removedAt: change.now })
       takeBack(change, batchMovement(batchId, ''))
+    },
+  }),
+
+  /** Takes one off each counted food of the recipe on its latest trip, as making a sauce batch does. */
+  markBaked: mutation({
+    area: 'dinners',
+    input: z.object({ dinnerId: id }),
+    run(change, { dinnerId }) {
+      const baking = needBaking(change, dinnerId)
+      const latest = latestBake(change.db, change.householdId, dinnerId)
+      if (!latest || latest.bakedAt !== null) throw new RuleError('not-on-trip', 'Put it on a shopping trip first.')
+      const foods = [...new Set(baking.recipe.ingredients.map((i) => foodKey(i.food)))]
+      change.update('tripBake', latest.id, { bakedAt: change.now, bakedBy: change.actor.userId, foods })
+      takeBatch(change, { id: latest.id, foods, madeAt: change.now }, pantryItems(change.db, change.householdId))
+      return { bakeId: latest.id }
+    },
+  }),
+
+  undoBaked: mutation({
+    area: 'dinners',
+    input: z.object({ bakeId: id }),
+    run(change, { bakeId }) {
+      if (change.need('tripBake', bakeId).bakedAt === null) return
+      change.update('tripBake', bakeId, { bakedAt: null, bakedBy: null, foods: [] })
+      takeBack(change, batchMovement(bakeId, ''))
     },
   }),
 

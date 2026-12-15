@@ -9,7 +9,7 @@ import { liveMarks } from './marks'
 import { householdOf } from './periods'
 import { askOf, linesOf } from './receipts'
 
-const { plannedDinner, sauceBatch, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+const { plannedDinner, sauceBatch, tripBake, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
 export type PantryRow = Row<'pantryItem'>
 type MovementRow = typeof pantryMovement.$inferInsert
@@ -154,8 +154,8 @@ export function addBatch(change: Change, movementId: string, name: string, makes
   return item
 }
 
-/** Takes one dinner off each counted item a batch was made from, the same as cooking does. */
-export function takeBatch(change: Change, batch: Row<'sauceBatch'>, items: readonly PantryRow[]) {
+/** Takes one dinner off each counted item a batch was made from, the same as cooking does. A baked recipe counts the same, under its trip bake's id. */
+export function takeBatch(change: Change, batch: { id: string; foods: readonly string[]; madeAt: number }, items: readonly PantryRow[]) {
   for (const item of new Set(batch.foods.flatMap((f) => findByFood(items, f) ?? []))) {
     if (item.trackBy === 'dinners') setMovement(change, batchMovement(batch.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: batch.madeAt })
   }
@@ -176,6 +176,7 @@ function takeCookedSince(change: Change, pantryItemId: string, at: number) {
     takeCooked(change, planned, [item])
   }
   for (const batch of db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), isNull(sauceBatch.removedAt), gte(sauceBatch.madeAt, at))).all()) takeBatch(change, batch, [item])
+  for (const bake of db.select().from(tripBake).where(and(eq(tripBake.householdId, householdId), isNull(tripBake.removedAt), gte(tripBake.bakedAt, at))).all()) takeBatch(change, { id: bake.id, foods: bake.foods, madeAt: bake.bakedAt! }, [item])
 }
 
 function noon(db: Reader, householdId: string, day: string): number {
