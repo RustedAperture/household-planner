@@ -143,7 +143,7 @@ function Category({ category: c, isFolded, children }: { category: Pick<BudgetDa
     <div className="contents wide:block wide:break-inside-avoid wide:pb-4">
       <Card className="gap-2.5 p-4">
         <div className="flex items-center gap-3">
-          <h2 className="flex-1 text-[17px] font-semibold">{isFolded && c.stores.length > 0 ? <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="flex min-h-11 items-center gap-1.5 text-left">{c.name}<ChevronDown aria-hidden size={16} className={cn('text-muted-foreground wide:hidden', isOpen && 'rotate-180')} /></button> : c.name}</h2>
+          <h2 className="flex-1 text-[17px] font-semibold">{isFolded && c.stores.length > 0 ? <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="-my-2.5 flex min-h-11 items-center gap-1.5 text-left">{c.name}<ChevronDown aria-hidden size={16} className={cn('text-muted-foreground wide:hidden', isOpen && 'rotate-180')} /></button> : c.name}</h2>
           <span className="money text-[15px] font-medium">{formatMoney(c.spentCents)}{limit !== null && ` of ${formatMoney(Math.max(0, limit))}`}</span>
         </div>
         {limit !== null && <Bar parts={[{ share: limit > 0 ? c.spentCents / limit : c.spentCents > 0 ? 1 : 0, tone: c.spentCents > limit ? 'over' : 'fill' }]} />}
