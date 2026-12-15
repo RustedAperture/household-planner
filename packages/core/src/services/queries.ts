@@ -31,6 +31,7 @@ import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { knownFoods, openReadings } from './reading'
+import { forecastFor } from './forecast'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
@@ -566,6 +567,35 @@ export const queries = {
             return { id: c.id, name: c.name, isRemoved: c.removedAt !== null, limitCents: monthLimitCents, leftCents: monthLeftCents, spentCents: sumOf(halves.flat()), halfCents: halves.map(sumOf), stores: byStore(halves.flat()) }
           })
           .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null)),
+      }
+    },
+  }),
+
+  /** A month's money plan for the household's own screens. Never sent to an agent without the budget grant. */
+  budgetPlan: query({
+    input: z.object({ month: month.optional() }),
+    run(db, { householdId }, input, now) {
+      const current = loadPeriods(db, householdId).containing(dayIn(householdOf(db, householdId).timeZone, now)).slice(0, 7)
+      const shown = input.month ?? current
+      const found = forecastFor(db, householdId, shown)
+      const cards = db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()
+      const lenders = db.select().from(lender).where(eq(lender.householdId, householdId)).orderBy(lender.position).all()
+      const started = db.select({ id: schema.budgetMonth.id }).from(schema.budgetMonth).where(eq(schema.budgetMonth.householdId, householdId)).all().map((m) => m.id).sort()
+      return {
+        month: shown,
+        label: monthName(`${shown}-01`),
+        current,
+        previous: shiftPeriod(`${shown}-1`, -1).slice(0, 7),
+        next: shiftPeriod(`${shown}-2`, 1).slice(0, 7),
+        isStarted: found !== null,
+        /** The month a new start copies from. */
+        copiesFrom: started.filter((m) => m < shown).at(-1) ?? null,
+        toReview: toReview(db, householdId),
+        plan: found && { ...found.plan, rows: found.rows, rowsToReview: found.rows.filter((r) => r.isToReview).length },
+        forecast: found && { ...found.forecast, reserves: [...found.forecast.reserves].map(([lenderId, cents]) => ({ lenderId, cents })) },
+        incomplete: found?.incomplete ?? [],
+        cards: cards.filter((c) => c.removedAt === null || found?.plan.advanceCardId === c.id || found?.plan.chargingCardId === c.id).map((c) => ({ id: c.id, name: c.name, kind: c.kind, lenderId: c.lenderId })),
+        lenders: lenders.filter((l) => l.removedAt === null || found?.forecast.lenders.some((p) => p.lenderId === l.id)).map((l) => ({ id: l.id, name: l.name })),
       }
     },
   }),

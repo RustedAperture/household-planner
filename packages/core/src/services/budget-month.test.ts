@@ -3,9 +3,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { migrateDatabase, openDatabase } from '@planner/database'
+import { migrateDatabase, openDatabase, schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
-import { read } from '../index'
+import { changeForImport, read } from '../index'
 import { NOON, testHousehold } from './household.testing'
 
 const MIGRATIONS = fileURLToPath(new URL('../../../database/migrations', import.meta.url))
@@ -63,7 +63,7 @@ describe('paying and lenders', () => {
     const cardId = randomUUID()
     home.run(home.alex, 'saveLender', { lenderId, name: 'Blue bank' })
     home.run(home.alex, 'saveCard', { cardId, name: 'Blue card', kind: 'credit', lenderId })
-    expect(read(home.db, home.alex, 'settings', {}, home.now)).toMatchObject({ lenders: [{ id: lenderId, name: 'Blue bank' }], cards: expect.arrayContaining([{ id: cardId, name: 'Blue card', isUsual: false, kind: 'credit', lenderId }]) })
+    expect(read(home.db, home.alex, 'settings', {}, home.now)).toMatchObject({ lenders: expect.arrayContaining([{ id: lenderId, name: 'Blue bank' }]), cards: expect.arrayContaining([{ id: cardId, name: 'Blue card', isUsual: false, kind: 'credit', lenderId }]) })
   })
 
   it('refuses a lender named with a card number', () => {
@@ -91,5 +91,79 @@ describe('paying and lenders', () => {
     const home = testHousehold()
     home.run(home.alex, 'setAgentAccess', { access: { dinners: true, shopping: true, receipts: true, pantry: true, settings: true } })
     expect(home.tryRun({ ...home.alex, agentId: 'chat' }, name, input as never)).toMatchObject({ ok: false, code: 'not-allowed' })
+  })
+})
+
+type Home = ReturnType<typeof testHousehold>
+
+/** A started month without the start change, for the forecast's own tests. */
+function startedMonth(home: Home, month: string) {
+  home.db.insert(schema.budgetMonth).values({ householdId: home.householdId, id: month, advanceCardId: null, split: { savings: 10000, travel: 0, debt: 0 }, debtSplit: [], openings: { general: 0, investment: 0, travel: 0 }, startedAt: home.now, startedBy: home.alex.userId }).run()
+}
+
+const planOf = (home: Home, month: string) => read(home.db, home.alex, 'budgetPlan', { month }, home.now)
+
+function debitCard(home: Home) {
+  const cardId = randomUUID()
+  home.run(home.alex, 'saveCard', { cardId, name: 'Bank card', kind: 'debit' })
+  return cardId
+}
+
+describe('the forecast from receipts', () => {
+  it('says a month is not started and leaves the spending views alone', () => {
+    const home = testHousehold()
+    home.confirm(home.addReceipt({ boughtOn: '2026-12-03', lines: [{ name: 'Milk', cents: 500 }] }))
+    expect(planOf(home, '2026-12')).toMatchObject({ isStarted: false, forecast: null })
+    expect(read(home.db, home.alex, 'budgetMonth', { month: '2026-12' }, home.now).categories).toMatchObject([{ spentCents: 500 }])
+  })
+
+  it('counts an old receipt without a method in spending and marks the month incomplete', () => {
+    const home = testHousehold()
+    startedMonth(home, '2026-12')
+    const receiptId = home.addReceipt({ boughtOn: '2026-12-03', cardId: null, lines: [{ name: 'Milk', cents: 500 }] })
+    changeForImport(home.db, home.alex, { id: randomUUID(), name: 'importConfirmReceipt', input: { receiptId, version: read(home.db, home.alex, 'receipt', { receiptId }, home.now).version } }, home.now)
+    expect(read(home.db, home.alex, 'budgetMonth', { month: '2026-12' }, home.now).categories).toMatchObject([{ spentCents: 500 }])
+    expect(planOf(home, '2026-12').incomplete).toEqual([{ receiptId, title: 'Corner Market, December 3' }])
+  })
+
+  it('moves spending and credit with the assigned period, but leaves debit on the purchase date', () => {
+    const home = testHousehold()
+    for (const month of ['2027-05', '2027-06']) startedMonth(home, month)
+    const cardId = debitCard(home)
+    const debit = home.addReceipt({ boughtOn: '2027-05-30', cardId, lines: [{ name: 'Freezer', cents: 300_00 }] })
+    const credit = home.addReceipt({ boughtOn: '2027-05-30', store: 'Hardware', lines: [{ name: 'Drill', cents: 80_00 }] })
+    for (const receiptId of [debit, credit]) {
+      home.run(home.alex, 'updateReceipt', { receiptId, period: '2027-06-1' })
+      home.confirm(receiptId)
+    }
+    expect(planOf(home, '2027-05').forecast!.debitCents).toEqual([0, 300_00])
+    expect(planOf(home, '2027-06').forecast!.debitCents).toEqual([0, 0])
+    expect(planOf(home, '2027-06').forecast!.reserves).toEqual([{ lenderId: home.lenderId, cents: 80_00 }])
+    expect(planOf(home, '2027-05').forecast!.reserves).toEqual([])
+  })
+
+  it('moves debit when the purchase date is corrected', () => {
+    const home = testHousehold()
+    for (const month of ['2027-05', '2027-06']) startedMonth(home, month)
+    const cardId = debitCard(home)
+    const receiptId = home.addReceipt({ boughtOn: '2027-05-30', cardId, lines: [{ name: 'Freezer', cents: 300_00 }] })
+    home.confirm(receiptId)
+    const saved = read(home.db, home.alex, 'receipt', { receiptId }, home.now)
+    home.run(home.alex, 'saveReceipt', { receiptId, version: saved.version, store: saved.store, boughtOn: '2027-06-02', totalCents: 300_00, cardId, lines: saved.lines.map((l) => ({ id: l.id, name: l.name, cents: l.cents })) })
+    expect(planOf(home, '2027-05').forecast!.debitCents).toEqual([0, 0])
+    expect(planOf(home, '2027-06').forecast!.debitCents).toEqual([300_00, 0])
+  })
+
+  it('works the figures out again after a receipt is removed and the removal undone', () => {
+    const home = testHousehold()
+    startedMonth(home, '2026-12')
+    const receiptId = home.addReceipt({ boughtOn: '2026-12-03', lines: [{ name: 'Milk', cents: 500 }] })
+    home.confirm(receiptId)
+    const reserved = () => planOf(home, '2026-12').forecast!.reserves
+    expect(reserved()).toEqual([{ lenderId: home.lenderId, cents: 500 }])
+    const removal = home.run(home.alex, 'removeReceipt', { receiptId })
+    expect(reserved()).toEqual([])
+    home.run(home.alex, 'undo', { mutationId: removal.id })
+    expect(reserved()).toEqual([{ lenderId: home.lenderId, cents: 500 }])
   })
 })
