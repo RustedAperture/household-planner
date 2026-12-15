@@ -88,7 +88,7 @@ export interface LenderPayment {
 
 const OUT: Record<RowKind, 1 | -1> = { income: 1, reimbursement: 1, correction: 1, return: 1, bill: -1, saving: -1 }
 
-const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+export const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
 const sum = (values: Iterable<Cents>) => [...values].reduce((a, b) => a + b, 0)
 const add = <K>(map: Map<K, Cents>, key: K, cents: Cents) => map.set(key, (map.get(key) ?? 0) + cents)
 
@@ -102,7 +102,7 @@ export function allocateAvailable(availableCents: Cents, split: Split, debtSplit
 /** Every figure of a month's plan, worked out from its rows and the confirmed receipts. Nothing here is stored. */
 export function forecast(input: ForecastInput) {
   const { month, limits } = input
-  const lastDay = daysIn(month)
+  const lastDay = daysInMonth(month)
   const inMonth = (day: string) => day.slice(0, 7) === month
   const halfOf = (period: PeriodKey): 1 | 2 => (period.endsWith('-1') ? 1 : 2)
 

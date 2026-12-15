@@ -167,3 +167,77 @@ describe('the forecast from receipts', () => {
     expect(reserved()).toEqual([{ lenderId: home.lenderId, cents: 500 }])
   })
 })
+
+function addRow(home: Home, month: string, row: Partial<typeof schema.budgetRow.$inferInsert> & Pick<typeof schema.budgetRow.$inferInsert, 'kind' | 'cents'>) {
+  home.db.insert(schema.budgetRow).values({ householdId: home.householdId, id: randomUUID(), month, half: 1, name: row.kind, day: 2, position: 0, ...row }).run()
+}
+
+const rowsIn = (home: Home, month: string) => planOf(home, month).plan!.rows.map((r) => ({ kind: r.kind, name: r.name, day: r.day, cents: r.cents, increaseCents: r.increaseCents, isToReview: r.isToReview }))
+
+describe('starting a month', () => {
+  it('copies the last plan and starts its reviews fresh', () => {
+    const home = testHousehold()
+    startedMonth(home, '2027-01')
+    home.db.update(schema.budgetMonth).set({ split: { savings: 4000, travel: 1000, debt: 5000 }, debtSplit: [{ lenderId: home.lenderId, weight: 1 }], advanceCardId: home.cardId, overageReductionCents: 17_00, investmentCents: 50_00, goalCents: 500_00 }).run()
+    addRow(home, '2027-01', { kind: 'income', name: 'Pay', cents: 3000_00, increaseCents: 200_00 })
+    addRow(home, '2027-01', { kind: 'bill', name: 'Phone', cents: 60_00, day: 31, half: 2, isReviewedMonthly: true })
+    addRow(home, '2027-01', { kind: 'bill', name: 'Rent', cents: 1500_00, day: 1 })
+    addRow(home, '2027-01', { kind: 'correction', name: 'Bank fee', cents: -5_00 })
+    addRow(home, '2027-01', { kind: 'return', name: 'From savings', cents: 100_00 })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    expect(planOf(home, '2027-02').plan).toMatchObject({ split: { savings: 4000, travel: 1000, debt: 5000 }, debtSplit: [{ lenderId: home.lenderId, weight: 1 }], advanceCardId: home.cardId, overageReductionCents: 0, investmentCents: 50_00, goalCents: 500_00, rowsToReview: 1 })
+    expect(rowsIn(home, '2027-02')).toEqual([
+      { kind: 'income', name: 'Pay', day: 2, cents: 3000_00, increaseCents: 200_00, isToReview: false },
+      { kind: 'bill', name: 'Rent', day: 1, cents: 1500_00, increaseCents: 0, isToReview: false },
+      { kind: 'bill', name: 'Phone', day: 28, cents: 60_00, increaseCents: 0, isToReview: true },
+    ].sort((a, b) => a.day - b.day))
+  })
+
+  it('starts January with usual pay', () => {
+    const home = testHousehold()
+    startedMonth(home, '2026-12')
+    addRow(home, '2026-12', { kind: 'income', name: 'Pay', cents: 3000_00, increaseCents: 200_00 })
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    expect(rowsIn(home, '2027-01')).toMatchObject([{ cents: 3000_00, increaseCents: 0 }])
+  })
+
+  it('starts the first month empty, with openings to type', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    expect(planOf(home, '2027-01').plan).toMatchObject({ rows: [], openings: { general: null, investment: null, travel: null }, split: { savings: 10000, travel: 0, debt: 0 } })
+  })
+
+  it('leaves the first plan alone when started twice', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.db.update(schema.budgetMonth).set({ goalCents: 300_00 }).run()
+    home.run(home.sam, 'startMonth', { month: '2027-01' })
+    expect(planOf(home, '2027-01').plan).toMatchObject({ goalCents: 300_00, startedBy: home.alex.userId })
+  })
+
+  it('keeps its openings and limits when the month before is edited later', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    startedMonth(home, '2027-01')
+    home.db.update(schema.budgetMonth).set({ openings: { general: 1000_00, investment: 0, travel: 0 } }).run()
+    addRow(home, '2027-01', { kind: 'saving', name: 'Savings', cents: 200_00 })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    addRow(home, '2027-01', { kind: 'saving', name: 'More savings', cents: 50_00 })
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 400_00 }] })
+    expect(planOf(home, '2027-02').plan!.openings).toEqual({ general: 1200_00, investment: 0, travel: 0 })
+    expect(read(home.db, home.alex, 'budget', { period: '2027-02-1' }, home.now).categories[0]).toMatchObject({ limitCents: 300_00 })
+    expect(read(home.db, home.alex, 'budget', { period: '2027-01-2' }, home.now).categories[0]).toMatchObject({ limitCents: 400_00 + 400_00 })
+  })
+
+  it('counts receipts already in the month at once', () => {
+    const home = testHousehold()
+    home.confirm(home.addReceipt({ boughtOn: '2027-01-05', lines: [{ name: 'Milk', cents: 500 }] }))
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    expect(planOf(home, '2027-01').forecast!.reserves).toEqual([{ lenderId: home.lenderId, cents: 500 }])
+  })
+
+  it('is refused to an agent', () => {
+    const home = testHousehold()
+    expect(home.tryRun({ ...home.alex, agentId: 'chat' }, 'startMonth', { month: '2027-01' })).toMatchObject({ ok: false, code: 'not-allowed' })
+  })
+})
