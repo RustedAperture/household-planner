@@ -236,6 +236,7 @@ function LenderSheet({ lender, onClose }: { lender?: SettingsData['lenders'][num
 }
 
 const MODES: readonly ModeName[] = ['Match phone', 'Light', 'Dark']
+const WEEK_STARTS = ['Shopping day', 'Sunday', 'Monday'] as const
 
 function OwnColour({ value, isBusy, onPick }: { value: string | null; isBusy: boolean; onPick: (hex: string) => void }) {
   const [text, setText] = useState(value ?? '')
@@ -256,6 +257,7 @@ function OwnColour({ value, isBusy, onPick }: { value: string | null; isBusy: bo
 export function Appearance() {
   const { data: me, error, refetch } = useSession()
   const save = useChange('setAppearance')
+  const saveWeekStart = useChange('setWeekStart')
   if (!me) return <Screen><Top title="Appearance" parent="/settings" /><Waiting error={error} onRetry={refetch} /></Screen>
   const look = { theme: me.theme, mode: me.mode as ModeName }
   const own = look.theme.startsWith('#') ? look.theme : null
@@ -267,6 +269,10 @@ export function Appearance() {
       queryClient.setQueryData(['session', {}], me)
       showLook(look)
     }
+  }
+  const pickWeekStart = async (weekStart: (typeof WEEK_STARTS)[number]) => {
+    queryClient.setQueryData(['session', {}], { ...me, weekStart })
+    if (!(await saveWeekStart.run({ weekStart }))) queryClient.setQueryData(['session', {}], me)
   }
   return (
     <Screen>
@@ -285,6 +291,9 @@ export function Appearance() {
                 ))}
               </div>
               <OwnColour key={own} value={own} isBusy={save.isBusy} onPick={(theme) => void pick({ theme })} />
+            </Section>
+            <Section title="Week starts on">
+              <Segments label="Week starts on" options={WEEK_STARTS} value={me.weekStart as (typeof WEEK_STARTS)[number]} onChange={(weekStart) => void pickWeekStart(weekStart)} />
             </Section>
           </Column>
           <Column className="wide:sticky wide:top-4">
