@@ -113,6 +113,13 @@
       "when": 1797312217279,
       "tag": "0015_budget_redemptions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797370243957,
+      "tag": "0016_member_week_start",
+      "breakpoints": true
     }
   ]
 }

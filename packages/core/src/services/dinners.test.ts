@@ -174,6 +174,27 @@ describe('the 14-day plan', () => {
     expect(plan.days.map((d) => d.day)).toContain(day)
   })
 
+  // 2026-12-15 is a Tuesday and 2026-12-13 a Sunday.
+  it.each([
+    ['Sunday', 14, '2026-12-13'],
+    ['Monday', 14, '2026-12-14'],
+    ['Sunday', 12, '2026-12-13'],
+  ] as const)('starts on the last %s when the person picks it', (weekStart, days, first) => {
+    const home = testHousehold()
+    home.addTrip('2026-12-12')
+    home.setNow(NOON + days * DAY)
+    home.run(home.alex, 'setWeekStart', { weekStart })
+    expect(read(home.db, home.alex, 'home', {}, home.now).days[0]!.day).toBe(first)
+  })
+
+  it('opens the weeks that hold a day when the person picks their own start', () => {
+    const home = testHousehold()
+    home.setNow(NOON + 14 * DAY)
+    home.run(home.alex, 'setWeekStart', { weekStart: 'Monday' })
+    const plan = read(home.db, home.alex, 'home', { day: '2026-12-28' }, home.now)
+    expect([plan.page, plan.days[0]!.day]).toEqual([1, '2026-12-28'])
+  })
+
   it('puts a new dinner straight on the day it was made for', () => {
     const { home, first } = plannedTwice()
     const dinnerId = randomUUID()

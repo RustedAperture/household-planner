@@ -14,6 +14,8 @@ const { budgetAmount, payPeriodStart, paymentCard, receipt, preferredItem, store
 
 export const THEMES = ['Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Grey'] as const
 export const MODES = ['Match phone', 'Light', 'Dark'] as const
+/** Where Home's 14 days start. Shopping day makes each page one trip. */
+export const WEEK_STARTS = ['Shopping day', 'Sunday', 'Monday'] as const
 
 /**
  * Checks new period dates against the receipts already entered. If any would move, the person sees
@@ -249,6 +251,12 @@ export const settingsMutations = {
   setAppearance: mutation({
     area: 'personal',
     input: z.object({ theme: z.union([z.enum(THEMES), z.string().regex(/^#[0-9a-f]{6}$/)]), mode: z.enum(MODES) }),
+    run: (change, input) => change.update('member', change.actor.memberId, input),
+  }),
+
+  setWeekStart: mutation({
+    area: 'personal',
+    input: z.object({ weekStart: z.enum(WEEK_STARTS) }),
     run: (change, input) => change.update('member', change.actor.memberId, input),
   }),
 }

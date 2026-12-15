@@ -67,6 +67,7 @@ export const member = sqliteTable(
     position: integer('position').notNull(),
     theme: text('theme').notNull().default('Green'),
     mode: text('mode').notNull().default('Match phone'),
+    weekStart: text('week_start').notNull().default('Shopping day'),
     joinedAt: time('joined_at').notNull(),
     removedAt: time('removed_at'),
   },

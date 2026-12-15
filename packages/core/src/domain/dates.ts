@@ -21,6 +21,8 @@ const utc = (day: Day) => Date.parse(`${day}T00:00:00Z`)
 export const addDays = (day: Day, count: number): Day => toDay(utc(day) + count * DAY_MS)
 export const daysBetween = (from: Day, to: Day): number => Math.round((utc(to) - utc(from)) / DAY_MS)
 export const weekday = (day: Day): Weekday => WEEKDAYS[new Date(utc(day)).getUTCDay()]!
+/** The latest `day` or earlier that falls on `on`. */
+export const lastWeekday = (day: Day, on: Weekday): Day => addDays(day, -((WEEKDAYS.indexOf(weekday(day)) - WEEKDAYS.indexOf(on) + 7) % 7))
 export const dayOfMonth = (day: Day): number => Number(day.slice(8))
 export const monthName = (day: Day): string => MONTHS[Number(day.slice(5, 7)) - 1]!
 

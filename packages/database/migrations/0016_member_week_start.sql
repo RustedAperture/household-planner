@@ -1,0 +1,1 @@
+ALTER TABLE `member` ADD `week_start` text DEFAULT 'Shopping day' NOT NULL;

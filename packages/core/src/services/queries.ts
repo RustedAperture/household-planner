@@ -8,6 +8,7 @@ import {
   dayRange,
   daysBetween,
   daysFrom,
+  lastWeekday,
   foodKey,
   formatAmount,
   monthName,
@@ -157,7 +158,7 @@ export const queries = {
     input: z.object({}),
     run(db, actor) {
       const me = db.select().from(member).where(and(eq(member.householdId, actor.householdId), eq(member.id, actor.memberId))).get()!
-      return { memberId: me.id, userId: me.userId, name: me.name, position: me.position, theme: me.theme, mode: me.mode, householdId: actor.householdId, household: householdOf(db, actor.householdId).name, people: people(db, actor.householdId) }
+      return { memberId: me.id, userId: me.userId, name: me.name, position: me.position, theme: me.theme, mode: me.mode, weekStart: me.weekStart, householdId: actor.householdId, household: householdOf(db, actor.householdId).name, people: people(db, actor.householdId) }
     },
   }),
 
@@ -170,8 +171,10 @@ export const queries = {
       const today = dayIn(home.timeZone, now)
       const trips = tripsOf(db, householdId)
       const last = trips.find((t) => t.shopOn <= today)
-      // The 14 days start on shopping day. With no trip for a while, they still always hold today.
-      const start = last ? addDays(last.shopOn, Math.floor(daysBetween(last.shopOn, today) / PLAN_DAYS) * PLAN_DAYS) : today
+      const { weekStart } = db.select({ weekStart: member.weekStart }).from(member).where(and(eq(member.householdId, householdId), eq(member.id, actor.memberId))).get()!
+      // Unless the person picked a weekday, the 14 days start on shopping day. With no trip for a while, they still always hold today.
+      const start = weekStart === 'Sunday' || weekStart === 'Monday' ? lastWeekday(today, weekStart)
+        : last ? addDays(last.shopOn, Math.floor(daysBetween(last.shopOn, today) / PLAN_DAYS) * PLAN_DAYS) : today
       const page = input.day ? Math.floor(daysBetween(start, input.day) / PLAN_DAYS) : input.page
       const first = addDays(start, page * PLAN_DAYS)
       const end = addDays(first, PLAN_DAYS - 1)

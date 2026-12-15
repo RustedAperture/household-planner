@@ -59,5 +59,5 @@ export { actorFor, cleanCode, createHousehold, findInvite, isAgentConnected, isM
 export { nextReading } from './services/reading'
 export { hasBudgetGrant } from './services/grants'
 export { previewInput } from './services/preview'
-export { MODES, THEMES } from './services/mutations/settings'
+export { MODES, THEMES, WEEK_STARTS } from './services/mutations/settings'
 export type { QueryName, QueryResult } from './services/queries'
