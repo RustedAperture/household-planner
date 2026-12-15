@@ -215,7 +215,7 @@ function Review({ data }: { data: ReceiptData }) {
                 <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
                 {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.kind ? `${c.name}, ${c.kind}` : c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
               </Rows>
-              {data.unpaidAfterMonthCents > 0 && <p className="text-sm text-muted-foreground">{formatMoney(data.unpaidAfterMonthCents)} stays unpaid after {monthName(`${data.period.key.slice(0, 7)}-01`)}, for the later pay periods it is split over.</p>}
+              {(data.unpaidAfterMonthCents ?? 0) > 0 && <p className="text-sm text-muted-foreground">{formatMoney(data.unpaidAfterMonthCents!)} stays unpaid after {monthName(`${data.period.key.slice(0, 7)}-01`)}, for the later pay periods it is split over.</p>}
               {used.map((categoryId, i) => (
                 <Field key={categoryId} label={isMixed ? `Note for ${data.categories.find((c) => c.id === categoryId)!.name}` : 'Note'} hint={i === used.length - 1 ? 'Shows under the store in your budget.' : undefined}>
                   <Input maxLength={120} placeholder={notesIn(categoryId).length > 1 ? 'Mixed' : 'Such as Christmas'} value={notes[categoryId] ?? savedNote(categoryId)} onChange={(e) => setNotes({ ...notes, [categoryId]: e.target.value })} onBlur={() => void saveNotes()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />

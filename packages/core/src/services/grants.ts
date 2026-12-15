@@ -17,6 +17,11 @@ export function hasBudgetGrant(db: Reader, actor: Actor): boolean {
   return liveGrant(db, actor.householdId, actor.userId, actor.agentId) !== undefined
 }
 
+/** Income, balances and debt stay hidden from a chat unless the person who connected it turned on Full budget access. */
+export function needBudgetAccess(db: Reader, actor: Actor) {
+  if (actor.agentId && !hasBudgetGrant(db, actor)) throw new RuleError('no-budget-access', 'This chat cannot see the money plan. The person who connected it can turn on Full budget access in Settings, Agent.')
+}
+
 export const grantMutations = {
   /** Only the person who connected a chat can let it see income, balances and debt. Either adult can take it away. */
   setAgentBudgetAccess: mutation({

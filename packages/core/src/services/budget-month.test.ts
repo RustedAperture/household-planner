@@ -7,6 +7,7 @@ import { migrateDatabase, openDatabase, schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
 import { changeForImport, read, type MutationInputs } from '../index'
 import { NOON, testHousehold } from './household.testing'
+import { budgetFor } from './periods'
 
 const MIGRATIONS = fileURLToPath(new URL('../../../database/migrations', import.meta.url))
 
@@ -351,5 +352,127 @@ describe('car charging', () => {
     home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: null, pet: null, charging: charge, homeChargerStoreId: homeCharger })
     home.confirm(home.addReceipt({ store: 'Home charger', boughtOn: '2027-01-08', categoryId: charge, cardId: home.cardId, lines: [{ name: 'Charging', cents: 9_00 }] }))
     expect(planOf(home, '2027-01').forecast!.chargingPayments).toEqual([])
+  })
+
+  it('puts a blank receipt on the charging card once it becomes charging, but keeps a card someone chose', () => {
+    const home = testHousehold()
+    const { charge, chargingCard } = charging(home)
+    const blank = home.addReceipt({ store: 'Fast Charge', boughtOn: '2027-01-08', lines: [{ name: 'Charging', cents: 12_00 }] })
+    expect(read(home.db, home.alex, 'receipt', { receiptId: blank }, home.now).cardId).toBe(home.cardId)
+    home.run(home.alex, 'setReceiptCategory', { receiptId: blank, categoryId: charge })
+    expect(read(home.db, home.alex, 'receipt', { receiptId: blank }, home.now).cardId).toBe(chargingCard)
+
+    const chosen = home.addReceipt({ store: 'Fast Charge', boughtOn: '2027-01-09', lines: [{ name: 'Charging', cents: 8_00 }] })
+    home.run(home.alex, 'updateReceipt', { receiptId: chosen, cardId: home.cardId })
+    home.run(home.alex, 'setReceiptCategory', { receiptId: chosen, categoryId: charge })
+    expect(read(home.db, home.alex, 'receipt', { receiptId: chosen }, home.now).cardId).toBe(home.cardId)
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId: chosen, version: read(home.db, home.alex, 'receipt', { receiptId: chosen }, home.now).version })).toMatchObject({ ok: false, code: 'check-method' })
+  })
+
+  it('pays for anything but the charging bought at the home charger', () => {
+    const home = testHousehold()
+    const { charge } = charging(home)
+    const homeCharger = randomUUID()
+    home.run(home.alex, 'saveStore', { storeId: homeCharger, name: 'Home charger' })
+    home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: null, pet: null, charging: charge, homeChargerStoreId: homeCharger })
+    home.confirm(home.addReceipt({ store: 'Home charger', boughtOn: '2027-01-08', categoryId: charge, lines: [{ name: 'Charging', cents: 9_00 }, { name: 'Cable', cents: 4_00, categoryId: home.groceries }] }))
+    expect(planOf(home, '2027-01').forecast).toMatchObject({ chargingPayments: [], reserves: [{ lenderId: home.lenderId, cents: 4_00 }] })
+  })
+})
+
+describe('debit in the cash flow', () => {
+  it('leaves chequing on the day it was bought, in that day’s half', () => {
+    const home = testHousehold()
+    startedMonth(home, '2026-12')
+    addRow(home, '2026-12', { kind: 'income', name: 'Pay', cents: 1000_00, day: 10 })
+    const cardId = debitCard(home)
+    for (const [boughtOn, cents] of [['2026-12-03', 10_00], ['2026-12-03', 5_00], ['2026-12-20', 7_00]] as const) home.confirm(home.addReceipt({ boughtOn, cardId, lines: [{ name: 'Milk', cents }] }))
+    const { halves, debitCents } = planOf(home, '2026-12').forecast!
+    expect(debitCents).toEqual([15_00, 7_00])
+    expect(halves.map((h) => h.entries.map((e) => [e.kind, e.day, e.cents, e.remainingCents]))).toEqual([
+      [['debit', 3, -15_00, -15_00], ['income', 10, 1000_00, 985_00]],
+      [['debit', 20, -7_00, -7_00]],
+    ])
+  })
+})
+
+const limit = (home: Home, period: string) => budgetFor(home.db, home.householdId, home.groceries, period)
+
+describe('each half’s limits in a new month', () => {
+  it('copies each half’s own limit, and shows where an edit from the first half stops', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-2', amounts: [{ categoryId: home.groceries, cents: 400_00 }] })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    expect([limit(home, '2027-02-1'), limit(home, '2027-02-2')]).toEqual([300_00, 400_00])
+
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 350_00 }] })
+    expect([limit(home, '2027-01-1'), limit(home, '2027-01-2')]).toEqual([350_00, 400_00])
+    const { savedFrom } = read(home.db, home.alex, 'settings', {}, home.now).budgets[0]!
+    expect(savedFrom.find((p) => p > '2027-01-1')).toBe('2027-01-2')
+  })
+
+  it('keeps an amount set to start after the copied month', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-2', amounts: [{ categoryId: home.groceries, cents: 400_00 }] })
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-02-1', amounts: [{ categoryId: home.groceries, cents: 500_00 }] })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    expect([limit(home, '2027-02-1'), limit(home, '2027-02-2')]).toEqual([500_00, 500_00])
+  })
+})
+
+describe('where advances and extra payments go', () => {
+  function lender(home: Home, name: string) {
+    const lenderId = randomUUID()
+    home.run(home.alex, 'saveLender', { lenderId, name })
+    return lenderId
+  }
+
+  it('keeps reserving advances without a card, but says the month is not final until one is chosen', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 300_00 }] })
+    home.run(home.alex, 'setBudgetRoles', { grocery: home.groceries, leisure: null, pet: null, charging: null, homeChargerStoreId: null })
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    expect(planOf(home, '2027-01')).toMatchObject({ setupIssues: ['no-advance-card'], isFinal: false, forecast: { advances: [300_00, 300_00], lenders: [] } })
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), advanceCardId: home.cardId })
+    expect(planOf(home, '2027-01')).toMatchObject({ setupIssues: [], isFinal: true })
+  })
+
+  it('keeps the advance card a credit card while this or a later month uses it', () => {
+    const home = testHousehold()
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), advanceCardId: home.cardId })
+    expect(home.tryRun(home.alex, 'removeCard', { cardId: home.cardId })).toMatchObject({ ok: false, code: 'needed' })
+    expect(home.tryRun(home.alex, 'saveCard', { cardId: home.cardId, name: 'Card', kind: 'debit' })).toMatchObject({ ok: false, code: 'needed' })
+    const bank = debitCard(home)
+    expect(home.tryRun(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), chargingCardId: bank })).toMatchObject({ ok: false, code: 'needs-credit' })
+  })
+
+  it('leaves a past month’s card and lenders as they were, and copies only what can still be paid', () => {
+    const home = testHousehold()
+    const other = lender(home, 'Other bank')
+    home.run(home.alex, 'startMonth', { month: '2026-11' })
+    home.run(home.alex, 'saveMonthPlan', { month: '2026-11', version: versionOf(home, '2026-11'), advanceCardId: home.cardId, split: { savings: 5000, travel: 0, debt: 5000 }, debtSplit: [{ lenderId: home.lenderId, weight: 6000 }, { lenderId: other, weight: 4000 }] })
+    home.run(home.alex, 'saveCard', { cardId: home.cardId, name: 'Card', kind: 'debit' })
+    home.run(home.alex, 'removeLender', { lenderId: other })
+    expect(planOf(home, '2026-11')).toMatchObject({ plan: { debtSplit: [{ lenderId: home.lenderId }, { lenderId: other }] }, setupIssues: ['advance-card-unusable', 'debt-split'] })
+
+    home.run(home.alex, 'startMonth', { month: '2026-12' })
+    expect(planOf(home, '2026-12')).toMatchObject({ plan: { advanceCardId: null, debtSplit: [{ lenderId: home.lenderId, weight: 6000 }] }, setupIssues: ['no-advance-card', 'debt-split'], isFinal: false })
+  })
+
+  it('keeps a lender with a share of this or a later month until it is given to another', () => {
+    const home = testHousehold()
+    const other = lender(home, 'Other bank')
+    home.run(home.alex, 'startMonth', { month: '2027-01' })
+    const share = (debtSplit: { lenderId: string; weight: number }[]) => home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), split: { savings: 5000, travel: 0, debt: 5000 }, debtSplit })
+    share([{ lenderId: other, weight: 10000 }])
+    expect(home.tryRun(home.alex, 'removeLender', { lenderId: other })).toMatchObject({ ok: false, code: 'needed' })
+    share([{ lenderId: home.lenderId, weight: 10000 }])
+    expect(home.tryRun(home.alex, 'removeLender', { lenderId: other })).toMatchObject({ ok: true })
+    expect(home.tryRun(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), debtSplit: [{ lenderId: other, weight: 10000 }] })).toMatchObject({ ok: false, code: 'bad-split' })
   })
 })

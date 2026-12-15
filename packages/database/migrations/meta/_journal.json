@@ -99,6 +99,13 @@
       "when": 1797305209487,
       "tag": "0013_budget_v3",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797307444251,
+      "tag": "0014_receipt_card_chosen",
+      "breakpoints": true
     }
   ]
 }

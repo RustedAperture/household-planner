@@ -2,9 +2,9 @@ import { schema } from '@planner/database'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { daysInMonth } from '../../domain'
+import { daysInMonth, monthName } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
-import { forecastFor, monthOf, rowsOf } from '../forecast'
+import { forecastFor, liveLender, monthOf, openPlans, payableCard, planLine, rowsOf, splitProblem } from '../forecast'
 import { cents, id, month, name, signedCents } from '../inputs'
 import { budgetFor } from '../periods'
 import { mutation } from '../runner'
@@ -38,8 +38,12 @@ export const budgetMutations = {
     area: 'budget',
     input: z.object({ lenderId: id }),
     run(change, { lenderId }) {
+      const lender = change.need('lender', lenderId)
       const card = change.db.select().from(paymentCard).where(and(eq(paymentCard.householdId, change.householdId), eq(paymentCard.lenderId, lenderId), isNull(paymentCard.removedAt))).get()
       if (card) throw new RuleError('needed', `${card.name} is paid back to this lender. Change that first.`)
+      // Months that are over keep the share they had, so their history still adds up.
+      const plan = openPlans(change.db, change.householdId, change.now).find((m) => m.debtSplit.some((d) => d.lenderId === lenderId && d.weight > 0))
+      if (plan) throw new RuleError('needed', `${lender.name} has a share of extra debt payments in ${monthName(`${plan.id}-01`)}. Give it to another lender in Settle up first.`)
       change.update('lender', lenderId, { removedAt: change.now })
     },
   }),
@@ -78,11 +82,10 @@ export const budgetMutations = {
     }),
     run(change, { month, version, rowId, ...row }) {
       planToEdit(change, month, version)
-      if (row.cents < 0 && row.kind !== 'correction') throw new RuleError('bad-input', 'Only a bank correction can be below zero.')
       const before = change.find('budgetRow', rowId)
-      const values = { ...row, increaseCents: row.kind === 'income' ? row.increaseCents : 0, isToReview: false }
+      if (before && (before.month !== month || before.removedAt !== null)) throw new RuleError('not-found', 'That line is no longer here.')
+      const values = { ...planLine(row, before), isToReview: false }
       if (before) {
-        if (before.month !== month || before.removedAt !== null) throw new RuleError('not-found', 'That line is no longer here.')
         change.update('budgetRow', rowId, values)
       } else change.insert('budgetRow', { id: rowId, month, position: rowsOf(change.db, change.householdId, month).length, ...values, isReviewedMonthly: row.isReviewedMonthly ?? false })
     },
@@ -136,14 +139,13 @@ export const budgetMutations = {
     }),
     run(change, { month, version, ...patch }) {
       const plan = planToEdit(change, month, version)
-      const split = patch.split ?? plan.split
-      const debtSplit = patch.debtSplit ?? plan.debtSplit
-      const total = (values: number[]) => values.reduce((a, b) => a + b, 0)
-      if (total([split.savings, split.travel, split.debt]) !== 10000) throw new RuleError('bad-split', 'Savings, travel and debt have to add up to 100%.')
-      if (split.debt > 0 && total(debtSplit.map((d) => d.weight)) !== 10000) throw new RuleError('bad-split', 'The lenders have to add up to 100%.')
-      if (new Set(debtSplit.map((d) => d.lenderId)).size !== debtSplit.length) throw new RuleError('bad-split', 'Give each lender one share.')
-      for (const { lenderId } of debtSplit) change.need('lender', lenderId)
-      for (const cardId of [patch.advanceCardId, patch.chargingCardId]) if (cardId) needCredit(change, cardId)
+      if (patch.split || patch.debtSplit) {
+        const problem = splitProblem(change.db, change.householdId, patch.split ?? plan.split, patch.debtSplit ?? plan.debtSplit)
+        if (problem) throw new RuleError('bad-split', problem)
+      }
+      // A card that stopped being usable stays until a person picks another, so it never blocks saving something else.
+      if (patch.advanceCardId && patch.advanceCardId !== plan.advanceCardId) needPayable(change, patch.advanceCardId)
+      if (patch.chargingCardId && patch.chargingCardId !== plan.chargingCardId) needPayable(change, patch.chargingCardId)
       change.update('budgetMonth', month, patch)
     },
   }),
@@ -167,12 +169,14 @@ function startMonth(change: Change, month: string) {
   const earlier = db.select().from(budgetMonth).where(eq(budgetMonth.householdId, householdId)).all().filter((m) => m.id < month).sort((a, b) => a.id.localeCompare(b.id)).at(-1)
   // Worked out now and stored, so later edits to the earlier month never reach this one.
   const closes = earlier ? forecastFor(db, householdId, earlier.id)!.forecast.savings.closes : { general: null, investment: null, travel: null }
+  // A card or lender removed since is left for a person to replace, never carried into a new month.
+  const usable = (cardId: string | null | undefined) => (cardId && payableCard(db, householdId, cardId) ? cardId : null)
   change.insert('budgetMonth', {
     id: month,
-    advanceCardId: earlier?.advanceCardId ?? null,
-    chargingCardId: earlier?.chargingCardId ?? null,
+    advanceCardId: usable(earlier?.advanceCardId),
+    chargingCardId: usable(earlier?.chargingCardId),
     split: earlier?.split ?? { savings: 10000, travel: 0, debt: 0 },
-    debtSplit: earlier?.debtSplit ?? [],
+    debtSplit: (earlier?.debtSplit ?? []).filter((d) => d.weight > 0 && liveLender(db, householdId, d.lenderId)),
     investmentCents: earlier?.investmentCents ?? 0,
     goalCents: earlier?.goalCents ?? null,
     lowCents: earlier?.lowCents ?? null,
@@ -197,11 +201,17 @@ function startMonth(change: Change, month: string) {
       position: row.position,
     })
   }
-  // An edit "from" an earlier period stops here, so a started plan cannot change under the household.
+  // Each half gets its own saved amount, so an edit "from" an earlier period stops here and a started plan cannot change under the household.
+  const saved = db.select().from(budgetAmount).where(eq(budgetAmount.householdId, householdId)).all()
   for (const category of db.select().from(budgetCategory).where(and(eq(budgetCategory.householdId, householdId), isNull(budgetCategory.removedAt))).all()) {
-    for (const period of [`${month}-1`, `${month}-2`]) {
-      const isSet = db.select().from(budgetAmount).where(and(eq(budgetAmount.householdId, householdId), eq(budgetAmount.categoryId, category.id), eq(budgetAmount.fromPeriod, period))).get()
-      if (!isSet) change.insert('budgetAmount', { id: randomUUID(), categoryId: category.id, fromPeriod: period, cents: budgetFor(db, householdId, category.id, period) })
+    const amounts = saved.filter((a) => a.categoryId === category.id)
+    for (const half of [1, 2]) {
+      const period = `${month}-${half}`
+      if (amounts.some((a) => a.fromPeriod === period)) continue
+      // An amount someone set to start after the copied month is their plan for this one. Otherwise each half copies the same half of that month.
+      const isScheduled = amounts.some((a) => earlier && a.fromPeriod > `${earlier.id}-2` && a.fromPeriod <= period)
+      const copyFrom = earlier && !isScheduled ? `${earlier.id}-${half}` : period
+      change.insert('budgetAmount', { id: randomUUID(), categoryId: category.id, fromPeriod: period, cents: budgetFor(db, householdId, category.id, copyFrom) })
     }
   }
 }
@@ -227,7 +237,18 @@ function rowToEdit(change: Change, month: string, rowId: string) {
   return row
 }
 
-function needCredit(change: Change, cardId: string) {
+function needPayable(change: Change, cardId: string) {
   const card = change.need('paymentCard', cardId)
+  if (payableCard(change.db, change.householdId, cardId)) return
+  if (card.removedAt !== null) throw new RuleError('not-found', `${card.name} was removed. Choose another card.`)
   if (card.kind !== 'credit') throw new RuleError('needs-credit', `Advances and charging payments go to a credit card. Say ${card.name} is credit in Settings, Paid with, or choose another.`)
+  throw new RuleError('needs-lender', `${card.name} is paid back to a lender that was removed. Choose its lender in Settings, Paid with.`)
+}
+
+/** A card that takes this or a later month's advances or charging payments has to stay a credit card until a person picks another. */
+export function refuseIfPlanned(change: Change, cardId: string) {
+  const plan = openPlans(change.db, change.householdId, change.now).find((m) => m.advanceCardId === cardId || m.chargingCardId === cardId)
+  if (!plan) return
+  const card = change.need('paymentCard', cardId)
+  throw new RuleError('needed', `${card.name} takes the ${plan.advanceCardId === cardId ? 'advances' : 'charging payments'} in ${monthName(`${plan.id}-01`)}. Choose another card in that month’s set-up first.`)
 }

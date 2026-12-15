@@ -121,14 +121,15 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 ## Money plan
 
 - A month has a plan once someone starts it (`budget_month`, id `YYYY-MM`). Starting copies the last started month: income, reimbursements, bills and savings, cards, percentages and goals. Bills marked "check each month" start flagged. January starts without temporary pay increases. Openings are the earlier month's worked-out closing balances, stored then, so later edits never reach back.
-- A started month also keeps its own copy of each budget's amounts for its two halves, so changing a budget from a later period on never changes it.
-- Each line (`budget_row`) belongs to a half and a day. Only a bank correction can be below zero. A "back from savings" line is made only by returning money in Settle up.
+- A started month also keeps its own amount for each budget in each of its two halves, so changing a budget from an earlier period stops at it, even at its own second half. Settings shows where. Each half copies the same half of the month before, unless someone set an amount to start after that month.
+- Each line (`budget_row`) belongs to a half and a day. Only a bank correction can be below zero. A "back from savings" line is made only by returning money in Settle up, and can be removed but not changed. A chat's preview follows the same rules as saving.
 - Every change to a month takes the version the person saw, and is refused if someone else changed it since. The version goes up outside `change_log`, so undo still works on lines.
 - The figures come from one pure function, `domain/forecast.ts`, given the plan, the month's limits and the confirmed receipts. Nothing it works out is stored.
-- Each payment method is debit or credit. A credit card is paid back to a lender. Debit spending counts in the calendar month it was bought, in its half by day. Credit spending counts when its share falls in the month: on the advance card for a budget tagged grocery, leisure or pet, it is overage; otherwise it is kept aside for that card's lender.
+- Each payment method is debit or credit. A credit card is paid back to a lender. Debit spending counts in the calendar month it was bought, and leaves chequing in the cash flow on that day. Credit spending counts when its share falls in the month: on the advance card for a budget tagged grocery, leisure or pet, it is overage; otherwise it is kept aside for that card's lender.
 - Advances go out on the 1st and 15th from the tagged budgets' limits. A budget's role (grocery, leisure, pet, charging) is a tag on a budget the household already has.
-- Charging at the home charger store is left out. Away charging is paid on the month's charging card. Confirming a charging receipt on another card asks once.
+- Only the charging bought at the home charger store is left out; anything else bought there is paid as usual. Away charging is paid on the month's charging card: a draft goes on it once its category becomes charging, unless someone already chose how it was paid. Confirming a charging receipt on another card asks once.
 - A receipt without a classified card, or a credit card without a lender, does not guess: the month lists it and says the payments are incomplete.
+- A month without a usable advance card, or whose lenders' shares no longer add up, still reserves its advances and says its totals are not final. A card or lender that this or a later month uses cannot be removed or made debit until a person picks another, and a new month never copies one that was. Past months keep theirs.
 - What is left after bills, advances, debit, charging, card purchases and overage is shared by percentage between more savings, travel and extra debt payments, with largest remainder. Extra debt payments are shared between lenders the same way.
 - Budget changes are a separate area that no agent can ever be allowed. A chat can read the plan and preview a change only with Full budget access, which only the person who connected it can turn on, and either adult can turn off. Disconnecting turns it off too. The preview runs the same function on a copy and saves nothing.
 
@@ -170,7 +171,7 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 - `POST /mcp` answers Streamable HTTP requests with no session. Write tools are made from the same Zod inputs as the app's own changes, and go through the same runner.
 - A tool for people, permissions, confirming a receipt or undo is not registered at all, and the runner refuses those for an agent anyway.
 - An agent can tick an item as bought. It cannot untick, skip or undo.
-- No chat can change budgets. `get_money_plan` and `preview_budget_change` check Full budget access on every call.
+- No chat can change budgets. `get_money_plan` and `preview_budget_change` check Full budget access on every call, in core. Without it `get_receipt` answers as before v3, with no debit or credit and no debt left after the month.
 - Every write tool needs a `retryKey`. The same key gives the same change id, so a repeated call counts once.
 - Photos arrive as ChatGPT file parameters. The server only downloads them over https from `AGENT_FILE_HOSTS`, then draws them again as plain JPEGs.
 

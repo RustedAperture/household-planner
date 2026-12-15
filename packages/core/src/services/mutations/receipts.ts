@@ -10,7 +10,7 @@ import { aliasesFor, differenceOf, duplicatesOf, isTaxToCheck, linesOf, rawKey, 
 import { itemsOnList, type TripItemRow } from '../items'
 import { originalPlan } from '../marks'
 import { rememberStore, startingCategory, workOutNames } from '../reading'
-import { monthOf } from '../forecast'
+import { monthOf, payableCard } from '../forecast'
 import { mutation } from '../runner'
 import { refreshReceiptStock, rowFor } from '../stock'
 
@@ -166,7 +166,7 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   if (!categoryId) throw new RuleError('no-budget', 'Add a budget in Settings first.')
 
   const period = before && (before.isPeriodChosen || before.boughtOn === input.boughtOn) ? before.period : loadPeriods(db, householdId).containing(input.boughtOn)
-  const cardId = input.cardId !== undefined ? input.cardId : before ? before.cardId : (chargingCardFor(change, categoryId, period) ?? usualCard?.id ?? null)
+  const cardId = input.cardId !== undefined ? input.cardId : before ? before.cardId : (usualCard?.id ?? null)
   const fields = {
     storeId,
     boughtOn: input.boughtOn,
@@ -178,6 +178,7 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
     period,
     cardId,
     ...(before && cardId !== before.cardId && { isMethodChecked: false }),
+    ...(input.cardId !== undefined && { isCardChosen: true }),
     ...(input.note !== undefined && { note: input.note }),
     ...(input.photoId !== undefined && { photoId: input.photoId }),
     ...(input.photoProblem !== undefined && { photoProblem: input.photoProblem }),
@@ -235,6 +236,7 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
     if (!isMoneySame) change.update('receipt', row.id, { isTaxAccepted: false })
   }
   for (const line of linesOf(db, householdId, row.id)) matchLine(change, line, row)
+  putOnChargingCard(change, row.id)
   if (before) bump(change, row)
   if (row.status === 'confirmed') {
     if (before?.cardId !== row.cardId) requireMethod(db, householdId, row.cardId)
@@ -288,8 +290,9 @@ export const receiptMutations = {
       const row = draft(change, receiptId)
       if (row.status === 'confirmed' && patch.cardId !== undefined) requireMethod(change.db, change.householdId, patch.cardId)
       const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
-      change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }), ...(patch.categoryId && { isCategoryChosen: true }), ...(patch.cardId !== undefined && patch.cardId !== row.cardId && { isMethodChecked: false }) })
+      change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }), ...(patch.categoryId && { isCategoryChosen: true }), ...(patch.cardId !== undefined && { isCardChosen: true, ...(patch.cardId !== row.cardId && { isMethodChecked: false }) }) })
       if (patch.categoryId || patch.tripId !== undefined) nameAgain(change, receiptId)
+      if (patch.categoryId) putOnChargingCard(change, receiptId)
       if (patch.tripId !== undefined) {
         for (const line of linesOf(change.db, change.householdId, receiptId)) {
           change.update('receiptLine', line.id, { isMatchChosen: false })
@@ -324,6 +327,7 @@ export const receiptMutations = {
       change.update('receipt', receiptId, { categoryId, isCategoryChosen: true })
       for (const line of linesOf(change.db, change.householdId, receiptId)) if (line.categoryId) change.update('receiptLine', line.id, { categoryId: null })
       nameAgain(change, receiptId)
+      putOnChargingCard(change, receiptId)
       bump(change, row)
       refreshReceiptStock(change, receiptId, touched)
     },
@@ -370,7 +374,10 @@ export const receiptMutations = {
       })
       if (patch.name && row.isRead && !change.actor.agentId) nameLine(change, change.need('receiptLine', lineId), row, patch.name)
       else if (patch.name) matchLine(change, change.need('receiptLine', lineId), row)
-      if (patch.categoryId !== undefined) nameAgain(change, row.id)
+      if (patch.categoryId !== undefined) {
+        nameAgain(change, row.id)
+        putOnChargingCard(change, row.id)
+      }
       bump(change, row)
       refreshReceiptStock(change, row.id, line.tripItemId ? [line.tripItemId] : [])
     },
@@ -435,17 +442,30 @@ export const receiptMutations = {
 
 const isCharging = (change: Change, categoryId: string) => change.find('budgetCategory', categoryId)?.role === 'charging'
 
-/** Away charging goes on the month's charging card, whichever provider it was. */
-function chargingCardFor(change: Change, categoryId: string, period: string): string | null {
-  if (!isCharging(change, categoryId)) return null
-  return monthOf(change.db, change.householdId, period.slice(0, 7))?.chargingCardId ?? null
+function isAwayCharging(change: Change, row: ReceiptRow) {
+  if (change.need('store', row.storeId).isHomeCharger) return false
+  const lines = linesOf(change.db, change.householdId, row.id)
+  return lines.length === 0 ? isCharging(change, row.categoryId) : lines.some((l) => isCharging(change, l.categoryId ?? row.categoryId))
+}
+
+/** The card the month of a pay period puts away charging on, while it can still be paid. */
+function chargingCardFor(change: Change, period: string): string | null {
+  const cardId = monthOf(change.db, change.householdId, period.slice(0, 7))?.chargingCardId
+  return cardId && payableCard(change.db, change.householdId, cardId) ? cardId : null
+}
+
+/** Away charging goes on the month's charging card, whichever provider it was, unless someone already said how it was paid. */
+function putOnChargingCard(change: Change, receiptId: string) {
+  const row = change.need('receipt', receiptId)
+  if (row.status !== 'draft' || row.isCardChosen || !isAwayCharging(change, row)) return
+  const cardId = chargingCardFor(change, row.period)
+  if (cardId && cardId !== row.cardId) change.update('receipt', receiptId, { cardId, isMethodChecked: false })
 }
 
 /** Charging away from home on another method is unusual, so a person says once that it is right. */
 function checkCharging(change: Change, row: ReceiptRow) {
-  if (row.isMethodChecked || change.need('store', row.storeId).isHomeCharger) return
-  if (!linesOf(change.db, change.householdId, row.id).some((l) => isCharging(change, l.categoryId ?? row.categoryId))) return
-  const expected = monthOf(change.db, change.householdId, row.period.slice(0, 7))?.chargingCardId
+  if (row.isMethodChecked || !isAwayCharging(change, row)) return
+  const expected = chargingCardFor(change, row.period)
   if (!expected || !row.cardId || row.cardId === expected) return
   const [paid, usual] = [change.need('paymentCard', row.cardId), change.need('paymentCard', expected)]
   throw new RuleError('check-method', `Was this charging really paid with ${paid.name}? The month’s charging card is ${usual.name}.`, { cardId: row.cardId, chargingCardId: expected })

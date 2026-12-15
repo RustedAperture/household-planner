@@ -8,7 +8,7 @@ import { cents, day, department, id, name, note, periodKey } from '../inputs'
 import { departmentsOf, hiddenDepartments } from '../departments'
 import { householdOf, loadPeriods } from '../periods'
 import { mutation } from '../runner'
-import { refuseNumber } from './budget'
+import { refuseIfPlanned, refuseNumber } from './budget'
 
 const { budgetAmount, payPeriodStart, paymentCard, receipt, preferredItem, store } = schema
 
@@ -135,6 +135,7 @@ export const settingsMutations = {
       const lenderId = kind === 'credit' ? (input.lenderId !== undefined ? input.lenderId : (before?.lenderId ?? null)) : null
       if (kind === 'credit' && !lenderId) throw new RuleError('needs-lender', 'Choose who a credit card is paid back to.')
       if (lenderId && change.need('lender', lenderId).removedAt !== null) throw new RuleError('not-found', 'That lender was removed.')
+      if (before?.kind === 'credit' && kind !== 'credit') refuseIfPlanned(change, input.cardId)
       if (before) change.update('paymentCard', input.cardId, { name: input.name, kind, lenderId })
       else change.insert('paymentCard', { id: input.cardId, name: input.name, kind, lenderId, position: nextPosition(db, householdId, 'paymentCard') })
       const cards = db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).all()
@@ -147,6 +148,7 @@ export const settingsMutations = {
     area: 'budget',
     input: z.object({ cardId: id }),
     run(change, { cardId }) {
+      refuseIfPlanned(change, cardId)
       change.update('paymentCard', cardId, { removedAt: change.now, isUsual: false })
     },
   }),

@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatMoney, monthName, parseMoney } from '@planner/core/domain'
+import { formatMoney, parseMoney, periodLabel } from '@planner/core/domain'
 import { Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
@@ -77,7 +77,8 @@ function BudgetsForm({ data }: { data: SettingsData }) {
   const remove = useChange('removeBudget')
   const moving = useMovingReceipts()
   const shown = (b: SettingsData['budgets'][number]) => typed[b.id] ?? asText(b.amounts[from])
-  const stopsAt = data.startedMonths.find((m) => `${m}-1` > from)
+  // A change from the chosen period stops at the next one with its own saved amount, such as a started month's second half.
+  const stopsAt = (b: SettingsData['budgets'][number]) => b.savedFrom.find((p) => p > from)
   const isReadable = (text: string) => text.trim() === '' || (parseMoney(text) ?? -1) >= 0
 
   const save = async (ids: string[] = []) => {
@@ -98,7 +99,7 @@ function BudgetsForm({ data }: { data: SettingsData }) {
               <Rows>
                 {data.budgets.map((b) => (
                   <Row key={b.id} className="min-h-[58px] gap-2">
-                    <span className="flex-1 font-medium">{b.name}</span>
+                    <Words className="flex-1" title={b.name} sub={stopsAt(b) && `Until ${periodLabel(stopsAt(b)!)}, which has its own amount`} />
                     <Input inputMode="decimal" aria-label={`${b.name} per pay period`} placeholder="No limit" value={shown(b)} isMissing={!isReadable(shown(b))} onChange={(e) => setTyped({ ...typed, [b.id]: e.target.value })} className="money h-11 w-28 text-right" />
                     {b.isFood ? <span className="w-8.5" /> : <IconButton icon={X} label={`Remove ${b.name}`} className="-mr-2.5 text-muted-foreground" onClick={() => setRemoving(b)} />}
                   </Row>
@@ -109,7 +110,6 @@ function BudgetsForm({ data }: { data: SettingsData }) {
           </Column>
           <Column>
             <Rows><ChooseRow label="Use from" value={from} options={data.periods.map((p) => ({ value: p.key, label: p.label }))} onChange={(next) => { setFrom(next); setTyped({}) }} /></Rows>
-            {stopsAt && <p className="text-sm text-muted-foreground">Until {monthName(`${stopsAt}-01`)}, which has its own amounts. Choose it to change them there too.</p>}
             <Section title="In the money plan">
               <Rows>
                 {ROLE_NAMES.map(([role, label]) => <ChooseRow key={role} label={label} value={roles[role] ?? ''} options={[{ value: '', label: 'None' }, ...data.budgets.map((b) => ({ value: b.id, label: b.name }))]} onChange={(next) => setRoles({ ...roles, [role]: next || null })} />)}

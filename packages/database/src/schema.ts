@@ -628,6 +628,8 @@ export const receipt = sqliteTable(
     isTaxAccepted: bool('is_tax_accepted').notNull().default(false),
     /** A person said this charging really was paid with another method than the month's charging card. */
     isMethodChecked: bool('is_method_checked').notNull().default(false),
+    /** A person or chat said how this was paid, so a later category never swaps in the month's charging card. */
+    isCardChosen: bool('is_card_chosen').notNull().default(false),
     /** A person chose the budget, so another store does not change it. */
     isCategoryChosen: bool('is_category_chosen').notNull().default(false),
     /** Goes up with every edit, so nobody confirms numbers they have not seen. */

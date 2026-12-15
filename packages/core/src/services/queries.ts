@@ -31,8 +31,8 @@ import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { knownFoods, openReadings } from './reading'
-import { forecastFor } from './forecast'
-import { hasBudgetGrant } from './grants'
+import { currentMonth, forecastFor, payableCard } from './forecast'
+import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
@@ -439,7 +439,10 @@ export const queries = {
 
   receipt: query({
     input: z.object({ receiptId: id }),
-    run(db, { householdId }, { receiptId }) {
+    run(db, actor, { receiptId }) {
+      const { householdId } = actor
+      // A chat without full budget access gets the receipt as it was before the money plan: no debit or credit, no debt left after the month.
+      const isMoneyShown = !actor.agentId || hasBudgetGrant(db, actor)
       const r = db.select().from(receipt).where(and(eq(receipt.householdId, householdId), eq(receipt.id, receiptId), isNull(receipt.removedAt))).get()
       if (!r) throw new RuleError('not-found', 'That receipt is no longer here.')
       const stores = storeNames(db, householdId)
@@ -472,7 +475,7 @@ export const queries = {
         periodChoices: [-2, -1, 0, 1, 2].map((n) => periods.get(shiftPeriod(r.period, n))),
         cardId: r.cardId,
         /** Credit shares that fall in a later month than the receipt's, so its month's payment leaves them owing. */
-        unpaidAfterMonthCents: methodOf(db, householdId, r.cardId)?.kind === 'credit' ? lines.flatMap((l) => budgetShares(l.cost.totalCents, r.period, l.splitPeriods)).filter((s) => s.period.slice(0, 7) > r.period.slice(0, 7)).reduce((sum, s) => sum + s.cents, 0) : 0,
+        ...(isMoneyShown && { unpaidAfterMonthCents: methodOf(db, householdId, r.cardId)?.kind === 'credit' ? lines.flatMap((l) => budgetShares(l.cost.totalCents, r.period, l.splitPeriods)).filter((s) => s.period.slice(0, 7) > r.period.slice(0, 7)).reduce((sum, s) => sum + s.cents, 0) : 0 }),
         photoId: r.photoId,
         photoProblem: r.photoProblem,
         note: r.note,
@@ -489,7 +492,7 @@ export const queries = {
         items: items.map((i) => ({ id: i.id, name: i.name, store: i.storeId ? stores.get(i.storeId)! : null, text: formatAmount(i) })),
         /** A removed budget stays here while this receipt uses it. */
         categories: db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all().filter((c) => c.removedAt === null || usedCategories.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
-        cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
+        cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name, ...(isMoneyShown && { kind: c.kind }) })),
       }
     },
   }),
@@ -576,8 +579,10 @@ export const queries = {
   /** A month's money plan for the household's own screens. Never sent to an agent without the budget grant. */
   budgetPlan: query({
     input: z.object({ month: month.optional() }),
-    run(db, { householdId }, input, now) {
-      const current = loadPeriods(db, householdId).containing(dayIn(householdOf(db, householdId).timeZone, now)).slice(0, 7)
+    run(db, actor, input, now) {
+      needBudgetAccess(db, actor)
+      const { householdId } = actor
+      const current = currentMonth(db, householdId, now)
       const shown = input.month ?? current
       const found = forecastFor(db, householdId, shown)
       const cards = db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()
@@ -596,7 +601,10 @@ export const queries = {
         plan: found && { ...found.plan, rows: found.rows, rowsToReview: found.rows.filter((r) => r.isToReview).length },
         forecast: found && { ...found.forecast, reserves: [...found.forecast.reserves].map(([lenderId, cents]) => ({ lenderId, cents })) },
         incomplete: found?.incomplete ?? [],
-        cards: cards.filter((c) => c.removedAt === null || found?.plan.advanceCardId === c.id || found?.plan.chargingCardId === c.id).map((c) => ({ id: c.id, name: c.name, kind: c.kind, lenderId: c.lenderId })),
+        setupIssues: found?.setupIssues ?? [],
+        /** False while a receipt lacks its payment or the set-up leaves a figure counted twice or unpaid. */
+        isFinal: found?.isFinal ?? true,
+        cards: cards.filter((c) => c.removedAt === null || found?.plan.advanceCardId === c.id || found?.plan.chargingCardId === c.id).map((c) => ({ id: c.id, name: c.name, kind: c.kind, lenderId: c.lenderId, isPayable: payableCard(db, householdId, c.id) !== undefined })),
         lenders: lenders.filter((l) => l.removedAt === null || found?.forecast.lenders.some((p) => p.lenderId === l.id)).map((l) => ({ id: l.id, name: l.name })),
       }
     },
@@ -605,7 +613,10 @@ export const queries = {
   /** Old and new values of a change nobody has made yet. */
   budgetPreview: query({
     input: previewInput,
-    run: (db, { householdId }, input) => previewChange(db, householdId, input),
+    run(db, actor, input) {
+      needBudgetAccess(db, actor)
+      return previewChange(db, actor.householdId, input)
+    },
   }),
 
   settings: query({
@@ -618,6 +629,7 @@ export const queries = {
       const offered = (current.endsWith('-2') ? [-1, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4]).map((n) => shiftPeriod(current, n))
       const live = <T extends { removedAt: number | null }>(rows: T[]) => rows.filter((r) => r.removedAt === null)
       const categories = live(db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all())
+      const saved = db.select().from(schema.budgetAmount).where(eq(schema.budgetAmount.householdId, householdId)).all()
       return {
         household: home.name,
         timeZone: home.timeZone,
@@ -632,9 +644,8 @@ export const queries = {
         periodDays: { first: home.firstPeriodDay, second: home.secondPeriodDay },
         currentPeriod: current,
         periods: offered.map((key) => periods.get(key)),
-        /** Started months keep their own amounts, so an edit from an earlier period stops at the first of them. */
-        startedMonths: db.select({ id: schema.budgetMonth.id }).from(schema.budgetMonth).where(eq(schema.budgetMonth.householdId, householdId)).all().map((m) => m.id).sort(),
-        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, role: c.role, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])) })),
+        /** Each budget's amounts are saved from these periods, so an edit from an earlier one stops at the next, such as each half of a started month. */
+        budgets: categories.map((c) => ({ id: c.id, name: c.name, isFood: c.isFood, role: c.role, amounts: Object.fromEntries(offered.map((key) => [key, budgetFor(db, householdId, c.id, key)])), savedFrom: saved.filter((a) => a.categoryId === c.id).map((a) => a.fromPeriod).sort() })),
         cards: live(db.select().from(paymentCard).where(eq(paymentCard.householdId, householdId)).orderBy(paymentCard.position).all()).map((c) => ({ id: c.id, name: c.name, isUsual: c.isUsual, kind: c.kind, lenderId: c.lenderId })),
         lenders: live(db.select().from(lender).where(eq(lender.householdId, householdId)).orderBy(lender.position).all()).map((l) => ({ id: l.id, name: l.name })),
         homeChargerStoreId: db.select().from(store).where(and(eq(store.householdId, householdId), eq(store.isHomeCharger, true))).get()?.id ?? null,

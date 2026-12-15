@@ -4,7 +4,7 @@ import type { QueryResult } from '@planner/core'
 import { formatMoney, formatSigned, monthName, parseMoney, settleUp, type Split } from '@planner/core/domain'
 import { AlertTriangle, ChevronRight, Plus, ReceiptText } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { useChange, useRead } from '@/client/api'
+import { useChange, useRead, type Refusal } from '@/client/api'
 import { Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Empty, Footer, Screen, Top, Waiting } from '@/components/parts'
@@ -34,6 +34,13 @@ function Alert({ href, icon: Icon = AlertTriangle, children, side }: { href: str
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
+const SETUP_ALERTS: Record<PlanData['setupIssues'][number], string> = {
+  'no-advance-card': 'Choose the card for advances',
+  'advance-card-unusable': 'Choose another card for advances',
+  'charging-card-unusable': 'Choose another card for away charging',
+  'debt-split': 'Fix the lenders’ shares of extra debt payments',
+}
+
 /** Only what needs someone, and only when there is any. */
 export function Alerts({ data }: { data: PlanData }) {
   const { plan, forecast, toReview, incomplete, month } = data
@@ -43,7 +50,7 @@ export function Alerts({ data }: { data: PlanData }) {
       {plan && plan.rowsToReview > 0 && <Alert href={cashHref(month)}>{plural(plan.rowsToReview, 'bill')} to check</Alert>}
       {toReview.count > 0 && <Alert href="/receipts" icon={ReceiptText} side={<span className="money text-[15px] font-medium">{formatMoney(toReview.totalCents)}</span>}>{plural(toReview.count, 'receipt')} to review</Alert>}
       {forecast && forecast.gapCents > 0 && <Alert href={settleHref(month)}>{formatMoney(forecast.gapCents)} short this month</Alert>}
-      {plan && !plan.advanceCardId && <Alert href={setupHref(month)}>Choose the card for advances</Alert>}
+      {data.setupIssues.map((issue) => <Alert key={issue} href={issue === 'debt-split' ? settleHref(month) : setupHref(month)}>{SETUP_ALERTS[issue]}</Alert>)}
       {incomplete.length > 0 && (
         <div role="status" className="flex flex-col gap-1 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
           <span className="font-semibold">{plural(incomplete.length, 'receipt')} without how {incomplete.length === 1 ? 'it was' : 'they were'} paid. The payments below are not complete.</span>
@@ -61,14 +68,16 @@ export function Totals({ data }: { data: PlanData }) {
   const tone = forecast.savings.tone
   const extra = forecast.lenders.reduce((sum, l) => sum + l.totalCents, 0)
   const tile = 'flex min-h-18 flex-col justify-center gap-0.5 rounded-[14px] border bg-card px-4 py-2.5 text-inherit no-underline'
+  // Until the alerts above are dealt with, a figure may be counted twice or have no lender yet.
+  const notFinal = data.isFinal ? '' : ', not final'
   return (
     <div className="grid grid-cols-2 gap-2.5">
       <Link href={settleHref(data.month)} className={tile}>
-        <span className="text-sm text-muted-foreground">Savings</span>
+        <span className="text-sm text-muted-foreground">Savings{notFinal}</span>
         <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: tone === null ? 'transparent' : toneColour(tone) }} /><span className="money text-[19px] font-semibold">{formatMoney(forecast.savings.netCents)}</span></span>
       </Link>
       <Link href={settleHref(data.month)} className={tile}>
-        <span className="text-sm text-muted-foreground">Extra payments</span>
+        <span className="text-sm text-muted-foreground">Extra payments{notFinal}</span>
         <span className="money text-[19px] font-semibold">{formatMoney(extra)}</span>
       </Link>
     </div>
@@ -116,7 +125,8 @@ export function CashFlow({ month }: { month: string }) {
 }
 
 function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow; half: 1 | 2; onClose: () => void }) {
-  const [rowId] = useState(() => row?.id ?? crypto.randomUUID())
+  // Bound when the sheet opens: a save after the other adult changed the month is refused, never written over what they saved.
+  const [base] = useState(() => ({ month: data.month, version: data.plan!.version, rowId: row?.id ?? crypto.randomUUID() }))
   const [kind, setKind] = useState<EditableKind>((row?.kind as EditableKind) ?? 'bill')
   const [name, setName] = useState(row?.name ?? '')
   const [day, setDay] = useState(String(row?.day ?? (half === 1 ? 1 : 15)))
@@ -126,15 +136,16 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
   const save = useChange('saveBudgetRow')
   const remove = useChange('removeBudgetRow')
   const confirm = useChange('confirmBudgetRow')
+  // The month is loaded again behind the sheet, so opening the line again shows what is saved now.
+  const closeIfStale = { onRefused: (refusal: Refusal) => void ((refusal.code === 'changed-since' || refusal.code === 'not-found') && onClose()) }
   const cents = parseMoney(amount)
   const increaseCents = increase.trim() ? parseMoney(increase) : 0
   const isValid = name.trim() !== '' && cents !== null && (kind === 'correction' || cents >= 0) && increaseCents !== null && increaseCents >= 0 && Number(day) >= 1 && Number(day) <= 31
-  const base = { month: data.month, version: data.plan!.version, rowId }
   return (
     <Sheet title={row ? row.name : 'Add a line'} isOpen onClose={onClose}>
       <form className="flex flex-col gap-[18px]" onSubmit={async (event) => {
         event.preventDefault()
-        if (isValid && (await save.run({ ...base, half: row ? (row.half as 1 | 2) : half, kind, name, day: Number(day), cents: cents!, increaseCents: kind === 'income' ? increaseCents! : 0, isReviewedMonthly }))) onClose()
+        if (isValid && (await save.run({ ...base, half: row ? (row.half as 1 | 2) : half, kind, name, day: Number(day), cents: cents!, increaseCents: kind === 'income' ? increaseCents! : 0, isReviewedMonthly }, closeIfStale))) onClose()
       }}>
         <Rows><ChooseRow label="What it is" value={kind} options={EDITABLE.map((k) => ({ value: k, label: KIND_NAMES[k] }))} onChange={setKind} /></Rows>
         <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -145,8 +156,8 @@ function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow;
         {kind === 'income' && <Field label="Temporary increase" hint="Kept apart from usual pay. January starts without it."><Input inputMode="decimal" className="money" placeholder="None" value={increase} onChange={(e) => setIncrease(e.target.value)} /></Field>}
         {kind === 'bill' && <SwitchRow label="Check it each month" isOn={isReviewedMonthly} onChange={setIsReviewedMonthly} />}
         <Button type="submit" disabled={save.isBusy || !isValid}>Save</Button>
-        {row?.isToReview && <Button look="outline" disabled={confirm.isBusy} onClick={async () => { if (await confirm.run(base)) onClose() }}>Same as last month</Button>}
-        {row && <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run(base)) onClose() }}>Remove</Button>}
+        {row?.isToReview && <Button look="outline" disabled={confirm.isBusy} onClick={async () => { if (await confirm.run(base, closeIfStale)) onClose() }}>Same as last month</Button>}
+        {row && <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run(base, closeIfStale)) onClose() }}>Remove</Button>}
       </form>
     </Sheet>
   )
@@ -205,6 +216,7 @@ function SettleForm({ data }: { data: PlanData }) {
   return (
     <>
       <Body className="gap-4">
+        {!data.isFinal && <p role="status" className="rounded-xl bg-warning px-4 py-3 font-medium text-warning-foreground">Not final yet: {[...data.setupIssues.map((issue) => SETUP_ALERTS[issue].toLowerCase()), ...(data.incomplete.length > 0 ? [`say how ${plural(data.incomplete.length, 'receipt')} ${data.incomplete.length === 1 ? 'was' : 'were'} paid`] : [])].join(', ')}.</p>}
         <div className="sticky top-0 z-10 -mx-1 grid grid-cols-2 gap-2.5 bg-background px-1 pb-1">
           <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Savings</span><span className="money text-[19px] font-semibold">{formatMoney(netCents)}</span></Card>
           <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Extra payments</span><span className="money text-[19px] font-semibold">{formatMoney(extraCents)}</span></Card>
@@ -321,7 +333,9 @@ function StartMonth({ data }: { data: PlanData }) {
 
 function SetUpForm({ data }: { data: PlanData }) {
   const plan = data.plan!
-  const credit = data.cards.filter((c) => c.kind === 'credit')
+  // A card that can no longer be paid stays shown, so the choice is visible until a person picks another.
+  const cardOptions = (saved: string | null) => [{ value: '', label: 'Not chosen' }, ...data.cards.filter((c) => c.isPayable || c.id === saved).map((c) => ({ value: c.id, label: c.isPayable ? c.name : `${c.name}, choose another` }))]
+  const credit = data.cards.filter((c) => c.isPayable)
   const text = (cents: number | null) => (cents === null ? '' : formatMoney(cents).replace('$', ''))
   const [advanceCardId, setAdvanceCardId] = useState(plan.advanceCardId ?? '')
   const [chargingCardId, setChargingCardId] = useState(plan.chargingCardId ?? '')
@@ -337,8 +351,8 @@ function SetUpForm({ data }: { data: PlanData }) {
           <Column>
             <Section title="Cards">
               <Rows>
-                <ChooseRow label="Advances on the 1st and 15th" value={advanceCardId} options={[{ value: '', label: 'Not chosen' }, ...credit.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdvanceCardId} />
-                <ChooseRow label="Away charging" value={chargingCardId} options={[{ value: '', label: 'Not chosen' }, ...credit.map((c) => ({ value: c.id, label: c.name }))]} onChange={setChargingCardId} />
+                <ChooseRow label="Advances on the 1st and 15th" value={advanceCardId} options={cardOptions(plan.advanceCardId)} onChange={setAdvanceCardId} />
+                <ChooseRow label="Away charging" value={chargingCardId} options={cardOptions(plan.chargingCardId)} onChange={setChargingCardId} />
               </Rows>
               {credit.length === 0 && <p className="text-sm text-muted-foreground">Say which cards are credit in Settings, Paid with.</p>}
             </Section>

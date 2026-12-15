@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { describe, expect, it } from 'vitest'
-import { hasBudgetGrant, read } from '../index'
+import { hasBudgetGrant, read, type RuleError } from '../index'
 import { testHousehold } from './household.testing'
 
 type Home = ReturnType<typeof testHousehold>
@@ -48,20 +48,79 @@ describe('full budget access for a chat', () => {
   })
 })
 
+describe('what a chat without full budget access sees', () => {
+  it('gets a receipt as it was before the money plan, and no plan at all', () => {
+    const home = testHousehold()
+    const chat = connect(home)
+    const receiptId = home.addReceipt({ lines: [{ name: 'Milk', cents: 500 }] })
+    home.run(home.alex, 'startMonth', { month: '2026-12' })
+    const receipt = read(home.db, chat, 'receipt', { receiptId }, home.now)
+    expect(receipt).not.toHaveProperty('unpaidAfterMonthCents')
+    expect(receipt.cards).toEqual([{ id: home.cardId, name: expect.any(String) }])
+    expect(() => read(home.db, chat, 'budgetPlan', {}, home.now)).toThrow('Full budget access')
+    expect(() => read(home.db, chat, 'budgetPreview', { month: '2026-12' }, home.now)).toThrow('Full budget access')
+
+    home.run(home.alex, 'setAgentBudgetAccess', { userId: home.alex.userId, clientId: chat.agentId, isGranted: true })
+    expect(read(home.db, chat, 'receipt', { receiptId }, home.now)).toMatchObject({ unpaidAfterMonthCents: 0, cards: [{ id: home.cardId, kind: 'credit' }] })
+    expect(read(home.db, chat, 'budgetPlan', {}, home.now).month).toBe('2026-12')
+  })
+})
+
+
+function january() {
+  const home = testHousehold()
+  home.run(home.alex, 'startMonth', { month: '2027-01' })
+  const version = read(home.db, home.alex, 'budgetPlan', { month: '2027-01' }, home.now).plan!.version
+  const rowId = randomUUID()
+  home.run(home.alex, 'saveBudgetRow', { month: '2027-01', version, rowId, half: 1, kind: 'income', name: 'Pay', day: 1, cents: 1000_00, increaseCents: 50_00 })
+  return { home, version: version + 1, rowId }
+}
+
+const preview = (home: Home, input: Record<string, unknown>) => read(home.db, home.alex, 'budgetPreview', { month: '2027-01', ...input }, home.now)
+const refusalOf = (run: () => unknown) => {
+  try {
+    run()
+  } catch (error) {
+    return (error as RuleError).code
+  }
+}
+
 describe('previewing a budget change', () => {
   it('shows old and new values and totals, and changes nothing', () => {
-    const home = testHousehold()
-    home.run(home.alex, 'startMonth', { month: '2027-01' })
-    const version = read(home.db, home.alex, 'budgetPlan', { month: '2027-01' }, home.now).plan!.version
-    const rowId = randomUUID()
-    home.run(home.alex, 'saveBudgetRow', { month: '2027-01', version, rowId, half: 1, kind: 'income', name: 'Pay', day: 1, cents: 1000_00 })
+    const { home, rowId } = january()
     const before = read(home.db, home.alex, 'budgetPlan', { month: '2027-01' }, home.now)
-    const preview = read(home.db, home.alex, 'budgetPreview', { month: '2027-01', rows: [{ rowId, cents: 1200_00 }], split: { savings: 5000, travel: 5000, debt: 0 } }, home.now)
-    expect(preview.changes).toEqual([
-      { what: 'Pay', before: 1000_00, after: 1200_00 },
+    const shown = preview(home, { rows: [{ rowId, cents: 1200_00 }], split: { savings: 5000, travel: 5000, debt: 0 } })
+    expect(shown.changes).toEqual([
+      { what: 'Pay', before: { cents: 1000_00 }, after: { cents: 1200_00 } },
       { what: 'Savings, travel and debt', before: '100% / 0% / 0%', after: '50% / 50% / 0%' },
     ])
-    expect(preview.totals).toMatchObject({ savings: { before: 1000_00, after: 600_00 }, travel: { before: 0, after: 600_00 } })
+    expect(shown.totals).toMatchObject({ savings: { before: 1050_00, after: 625_00 }, travel: { before: 0, after: 625_00 } })
     expect(read(home.db, home.alex, 'budgetPlan', { month: '2027-01' }, home.now)).toEqual(before)
+  })
+
+  it('shows every field that changes, as saving would leave it', () => {
+    const { home, rowId } = january()
+    expect(preview(home, { rows: [{ rowId, half: 2, kind: 'bill', day: 20 }] }).changes).toEqual([
+      { what: 'Pay', before: { half: 1, kind: 'income', day: 1, increaseCents: 50_00 }, after: { half: 2, kind: 'bill', day: 20, increaseCents: 0 } },
+    ])
+  })
+
+  it.each([
+    ['a new bill below zero', 'bad-input', (_rowId: string, _lenderId: string) => ({ rows: [{ half: 1, kind: 'bill', name: 'Phone', day: 3, cents: -60_00 }] })],
+    ['an edited line below zero', 'bad-input', (rowId: string, _lenderId: string) => ({ rows: [{ rowId, cents: -1_00 }] })],
+    ['a split over 100%', 'bad-split', (_rowId: string, _lenderId: string) => ({ split: { savings: 6000, travel: 3000, debt: 2000 } })],
+    ['lenders under 100%', 'bad-split', (_rowId: string, lenderId: string) => ({ split: { savings: 5000, travel: 0, debt: 5000 }, debtSplit: [{ lenderId, weight: 9000 }] })],
+    ['a lender the household does not have', 'bad-split', (_rowId: string, _lenderId: string) => ({ split: { savings: 5000, travel: 0, debt: 5000 }, debtSplit: [{ lenderId: randomUUID(), weight: 10000 }] })],
+  ] as const)('refuses %s, as saving would', (_, code, input) => {
+    const { home, rowId } = january()
+    expect(refusalOf(() => preview(home, input(rowId, home.lenderId)))).toBe(code)
+  })
+
+  it('refuses to change money back from savings, which can only be removed', () => {
+    const { home, version } = january()
+    const returned = randomUUID()
+    home.run(home.alex, 'returnFromSavings', { month: '2027-01', version, rowId: returned, half: 1, day: 10, cents: 20_00 })
+    expect(refusalOf(() => preview(home, { rows: [{ rowId: returned, cents: 30_00 }] }))).toBe('bad-input')
+    expect(preview(home, { rows: [{ rowId: returned, isRemoved: true }] }).changes).toMatchObject([{ what: 'Back from savings', after: null }])
   })
 })

@@ -1,5 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test'
-import { formatMoney } from '@planner/core/domain'
+import { formatMoney, formatSigned } from '@planner/core/domain'
 import { expect, test } from './app'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -47,3 +47,24 @@ for (const [size, device] of SIZES) {
     expect(demo.read('budgetPlan', { month: next }).plan!.rows.map((r) => r.name)).toEqual(plan!.rows.map((r) => r.name))
   })
 }
+
+test('a line left open on one phone never writes over what the other adult saved since', async ({ demo, browser }) => {
+  const { month } = demo.read('budgetPlan')
+  const internet = () => demo.read('budgetPlan').plan!.rows.find((r) => r.name === 'Internet')!.cents
+  const [alex, sam] = await Promise.all((['alex', 'sam'] as const).map(async (name) => (await demo.phone(browser, name)).page))
+  for (const page of [alex, sam]) {
+    await page.goto(`/budget?month=${month}&view=cash`)
+    await page.getByRole('button', { name: /Internet/ }).click()
+  }
+  await sam.getByLabel('Amount', { exact: true }).fill('75')
+  await button(sam, 'Save').click()
+  await expect.poll(internet).toBe(75_00)
+  // Alex's screen has loaded Sam's change behind the open sheet before Alex saves.
+  await expect(alex.getByText(formatSigned(-75_00), { exact: true })).toBeAttached()
+  await alex.getByLabel('Amount', { exact: true }).fill('80')
+  await button(alex, 'Save').click()
+  await expect(alex.getByText('This month changed after you opened it. Look again.')).toBeVisible()
+  expect(internet()).toBe(75_00)
+  await alex.getByRole('button', { name: /Internet/ }).click()
+  await expect(alex.getByLabel('Amount', { exact: true })).toHaveValue('75.00')
+})

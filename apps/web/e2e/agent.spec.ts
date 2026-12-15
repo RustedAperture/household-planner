@@ -93,7 +93,7 @@ test('an approved agent works within the household’s rules until it is disconn
   expect(plan.isStarted).toBe(true)
   const bill = plan.plan.rows.find((r: any) => r.kind === 'bill')
   const preview = await agent.call('preview_budget_change', { month: plan.month, rows: [{ rowId: bill.id, cents: bill.cents + 100_00 }] })
-  expect(preview.value).toMatchObject({ saved: false, changes: [{ what: bill.name, before: bill.cents, after: bill.cents + 100_00 }] })
+  expect(preview.value).toMatchObject({ saved: false, changes: [{ what: bill.name, before: { cents: bill.cents }, after: { cents: bill.cents + 100_00 } }] })
   expect((await agent.call('get_money_plan')).value.plan.rows.find((r: any) => r.id === bill.id).cents).toBe(bill.cents)
 
   await page.goto('/settings/agent')

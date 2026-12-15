@@ -130,6 +130,7 @@ export function forecast(input: ForecastInput) {
   const advancedFor = (role: AdvanceRole) => sum(base(role))
 
   const debitCents: [Cents, Cents] = [0, 0]
+  const debitByDay = new Map<number, Cents>()
   const charging = new Map<string, Cents>()
   const spentOnAdvanceCard = new Map<AdvanceRole, Cents>()
   const reserves = new Map<string, Cents>()
@@ -143,7 +144,10 @@ export function forecast(input: ForecastInput) {
       continue
     }
     if (line.method === 'debit') {
-      if (inMonth(line.boughtOn)) debitCents[Number(line.boughtOn.slice(8, 10)) < 15 ? 0 : 1] += line.cents
+      if (!inMonth(line.boughtOn)) continue
+      const day = Number(line.boughtOn.slice(8, 10))
+      debitCents[day < 15 ? 0 : 1] += line.cents
+      add(debitByDay, day, line.cents)
       continue
     }
     for (const share of shares) {
@@ -160,11 +164,11 @@ export function forecast(input: ForecastInput) {
 
   const halves = ([1, 2] as const).map((half) => {
     const end = half === 1 ? 14 : lastDay
-    const [advance, debit] = [advances[half - 1]!, debitCents[half - 1]!]
+    const advance = advances[half - 1]!
     const raw: Omit<Entry, 'remainingCents'>[] = [
       ...input.rows.filter((r) => r.half === half).map((r) => ({ kind: r.kind, rowId: r.id, name: r.name, day: Math.min(r.day, lastDay), cents: OUT[r.kind] * (r.cents + (r.kind === 'income' ? r.increaseCents : 0)), cardId: null })),
       ...(advance > 0 ? [{ kind: 'advance' as const, rowId: null, name: 'Advance', day: half === 1 ? 1 : 15, cents: -advance, cardId: input.advanceCardId }] : []),
-      ...(debit !== 0 ? [{ kind: 'debit' as const, rowId: null, name: 'Debit spending', day: end, cents: -debit, cardId: null }] : []),
+      ...[...debitByDay].filter(([day, cents]) => (day < 15) === (half === 1) && cents !== 0).sort(([a], [b]) => a - b).map(([day, cents]) => ({ kind: 'debit' as const, rowId: null, name: 'Debit spending', day, cents: -cents, cardId: null })),
       ...chargingPayments.filter((c) => c.half === half).map((c) => ({ kind: 'charging' as const, rowId: null, name: 'Away charging', day: end, cents: -c.cents, cardId: c.cardId })),
     ]
     let remaining = 0
