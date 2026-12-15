@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { actorFor, change, read, RuleError, type Actor, type MutationInputs, type MutationName } from '@planner/core'
+import { actorFor, change, changeForImport, read, RuleError, type Actor, type MutationInputs, type MutationName } from '@planner/core'
 import { savePhoto } from '@planner/core/photos'
 import { addDays, dayIn, foodKey, formatMoney, isCountable, isSameFood, isStaple, longDate, Periods, PLACES, type Day } from '@planner/core/domain'
 import { migrateDatabase, openDatabase, schema, type Database } from '@planner/database'
@@ -292,7 +292,7 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
 
     const { version } = read(db, actor, 'receipt', { receiptId: page.id }, now)
     const isPartlyOther = /\bexcluded\b/i.test(noted)
-    const result = items.length > 0 && !isPartlyOther ? attempt('confirmReceipt', { receiptId: page.id, version }, timeOn(boughtOn, 21)) : null
+    const result = items.length > 0 && !isPartlyOther ? changeForImport(db, actor, { id: randomUUID(), name: 'importConfirmReceipt', input: { receiptId: page.id, version } }, Math.min(timeOn(boughtOn, 21), now)) : null
     if (result?.ok) {
       receiptTotals.confirmed += totalCents
       for (const item of priced) onReceipt.add(item.id)

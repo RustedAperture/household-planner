@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { budgetShares, formatAmount, formatMoney, monthDay, periodLabel, type LineKind } from '@planner/core/domain'
+import { budgetShares, formatAmount, formatMoney, monthDay, monthName, periodLabel, type LineKind } from '@planner/core/domain'
 import { ChevronRight, Plus, ReceiptText } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { undo, useChange, useRead, useReader } from '@/client/api'
@@ -115,6 +115,7 @@ function Review({ data }: { data: ReceiptData }) {
   const [names, setNames] = useState<Record<string, string>>({})
   const confirm = useChange('confirmReceipt')
   const [isConfirming, setIsConfirming] = useState(false)
+  const [classifying, setClassifying] = useState<{ cardId: string | null }>()
   const remove = useChange('removeReceipt')
   const acceptTax = useChange('acceptTax')
   const isConfirmed = data.status === 'confirmed'
@@ -210,8 +211,9 @@ function Review({ data }: { data: ReceiptData }) {
               <Rows>
                 <ChooseRow label="Category for all items" value={isMixed ? '' : (used[0] ?? data.categoryId)} options={[...(isMixed ? [{ value: '', label: 'Mixed' }] : []), ...data.categories.map((c) => ({ value: c.id, label: c.name }))]} onChange={(categoryId) => void setCategory(categoryId)} />
                 <ChooseRow label="Pay period" value={data.period.key} options={data.periodChoices.map((p) => ({ value: p.key, label: p.label }))} onChange={(period) => set({ period })} />
-                {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
+                {data.cards.length > 0 && <ChooseRow label="Paid with" value={data.cardId ?? ''} options={[{ value: '', label: 'Not set' }, ...data.cards.map((c) => ({ value: c.id, label: c.kind ? `${c.name}, ${c.kind}` : c.name }))]} onChange={(cardId) => set({ cardId: cardId || null })} />}
               </Rows>
+              {data.unpaidAfterMonthCents > 0 && <p className="text-sm text-muted-foreground">{formatMoney(data.unpaidAfterMonthCents)} stays unpaid after {monthName(`${data.period.key.slice(0, 7)}-01`)}, for the later pay periods it is split over.</p>}
               {used.map((categoryId, i) => (
                 <Field key={categoryId} label={isMixed ? `Note for ${data.categories.find((c) => c.id === categoryId)!.name}` : 'Note'} hint={i === used.length - 1 ? 'Shows under the store in your budget.' : undefined}>
                   <Input maxLength={120} placeholder={notesIn(categoryId).length > 1 ? 'Mixed' : 'Such as Christmas'} value={notes[categoryId] ?? savedNote(categoryId)} onChange={(e) => setNotes({ ...notes, [categoryId]: e.target.value })} onBlur={() => void saveNotes()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
@@ -228,12 +230,13 @@ function Review({ data }: { data: ReceiptData }) {
           {!isConfirmed && <Button className="flex-1" disabled={isConfirming || setLineNames.isBusy || data.differenceCents !== 0 || data.isTaxToCheck || data.duplicates.length > 0} onClick={async () => {
             setIsConfirming(true)
             const version = (await saveNotes()) ? await saveNames() : null
-            if (version !== null && (await confirm.run({ receiptId: data.id, version }))) back('/receipts')
+            if (version !== null && (await confirm.run({ receiptId: data.id, version }, { onRefused: (r) => r.code === 'classify-method' && (setClassifying(r.details as { cardId: string | null }), true) }))) back('/receipts')
             setIsConfirming(false)
           }}>Confirm</Button>}
         </div>
       </Footer>
       {open && <LineSheet key={open.id} line={open} receipt={data} onClose={() => setOpenLine(undefined)} />}
+      {classifying && <ClassifyMethod receipt={data} cardId={classifying.cardId} onClose={() => setClassifying(undefined)} />}
       {isPhotoOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsPhotoOpen(false)}><img src={`/api/photos/${data.photoId}`} alt={`Receipt from ${data.store}`} className="w-full rounded-[10px]" /></Sheet>}
       {isRemoving && <Confirm title="Remove this receipt?" text={isConfirmed ? 'Its costs leave your budget.' : undefined} action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setIsRemoving(false)} onConfirm={async () => { if (await remove.run({ receiptId: data.id })) back('/receipts') }} />}
     </Screen>
@@ -376,3 +379,38 @@ export function SplitSheet({ line, firstPeriod, onClose }: { line: { lineId: str
 }
 
 export const openReceipt = (receiptId: string) => go(`/receipt?id=${receiptId}`, { isReplacing: true })
+
+/** New spending needs to know debit or credit. The person says which, or picks a method that is already known. */
+function ClassifyMethod({ receipt, cardId, onClose }: { receipt: ReceiptData; cardId: string | null; onClose: () => void }) {
+  const settings = useRead('settings')
+  const method = receipt.cards.find((c) => c.id === cardId)
+  const known = receipt.cards.filter((c) => c.kind !== null)
+  const [lenderId, setLenderId] = useState('')
+  const save = useChange('saveCard')
+  const update = useChange('updateReceipt')
+  const lenders = settings.data?.lenders ?? []
+  const classify = async (kind: 'debit' | 'credit') => {
+    const card = settings.data?.cards.find((c) => c.id === cardId)
+    if (!card) return
+    if (await save.run({ cardId: card.id, name: card.name, isUsual: card.isUsual, kind, lenderId: kind === 'credit' ? lenderId || lenders[0]?.id || null : null })) {
+      toast(`${card.name} is ${kind}. Tap Confirm again.`)
+      onClose()
+    }
+  }
+  return (
+    <Sheet title={method ? `Is ${method.name} debit or credit?` : 'How was this paid?'} isOpen onClose={onClose}>
+      {method && (
+        <div className="flex flex-col gap-2.5">
+          <Button look="outline" disabled={save.isBusy} onClick={() => void classify('debit')}>Debit, from chequing</Button>
+          {lenders.length > 1 && <Rows><ChooseRow label="Credit, paid back to" value={lenderId || lenders[0]!.id} options={lenders.map((l) => ({ value: l.id, label: l.name }))} onChange={setLenderId} /></Rows>}
+          {lenders.length > 0 ? <Button look="outline" disabled={save.isBusy} onClick={() => void classify('credit')}>Credit{lenders.length === 1 && `, paid back to ${lenders[0]!.name}`}</Button> : <p className="text-sm text-muted-foreground">For credit, add who it is paid back to in Settings, Paid with.</p>}
+        </div>
+      )}
+      {known.length > 0 && (
+        <Section title={method ? 'Or choose another' : 'Paid with'}>
+          <Rows>{known.map((c) => <Row key={c.id} onClick={async () => { if (await update.run({ receiptId: receipt.id, cardId: c.id })) { toast('Tap Confirm again.'); onClose() } }}><Words title={c.name} sub={c.kind === 'debit' ? 'Debit' : 'Credit'} /><Forward /></Row>)}</Rows>
+        </Section>
+      )}
+    </Sheet>
+  )
+}

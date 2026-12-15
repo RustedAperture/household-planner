@@ -6,7 +6,7 @@ import { daysBetween, foodKey, formatMoney, normalUnit, isSameKind, isSameShelf,
 import { nextPosition, RuleError, type Change } from '../change'
 import { amount, cents, day, id, name, note, periodKey, signedCents, unit } from '../inputs'
 import { foodCategory, loadPeriods } from '../periods'
-import { aliasesFor, differenceOf, duplicatesOf, isTaxToCheck, linesOf, rawKey, rememberName, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
+import { aliasesFor, differenceOf, duplicatesOf, isTaxToCheck, linesOf, rawKey, rememberName, requireMethod, storeNamed, type LineRow, type ReceiptRow } from '../receipts'
 import { itemsOnList, type TripItemRow } from '../items'
 import { originalPlan } from '../marks'
 import { rememberStore, startingCategory, workOutNames } from '../reading'
@@ -233,6 +233,7 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   for (const line of linesOf(db, householdId, row.id)) matchLine(change, line, row)
   if (before) bump(change, row)
   if (row.status === 'confirmed') {
+    if (before?.cardId !== row.cardId) requireMethod(db, householdId, row.cardId)
     checkReceipt(change, row)
     keepPeriod(change, row.period)
   }
@@ -240,6 +241,31 @@ export function writeReceipt(change: Change, input: z.output<typeof receiptInput
   const atOldStore = before?.tripId && (isStoreChanged || before.tripId !== row.tripId) ? itemsOnList(db, householdId, before.tripId).filter((i) => i.storeId === before.storeId).map((i) => i.id) : []
   refreshReceiptStock(change, row.id, [...touched, ...atOldStore])
   return { receiptId: row.id, differenceCents: differenceOf(db, row), possibleDuplicates: duplicatesOf(db, row).map((d) => d.id), isPhotoMissing: !row.photoId }
+}
+
+const confirmInput = z.object({ receiptId: id, version: z.int() })
+
+function confirm(change: Change, { receiptId, version }: z.output<typeof confirmInput>, isMethodRequired: boolean) {
+  if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to confirm a receipt before it counts.')
+  const row = draft(change, receiptId, version)
+  if (row.status === 'confirmed') return
+  if (isMethodRequired) requireMethod(change.db, change.householdId, row.cardId)
+  checkReceipt(change, row)
+  if (isTaxToCheck(change.db, row)) throw new RuleError('check-tax', 'Check the tax and items first.')
+  // An item or a tick can come after the receipt was typed in, from a phone that had no signal.
+  for (const line of linesOf(change.db, change.householdId, receiptId)) matchLine(change, line, row)
+  change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })
+  keepPeriod(change, row.period)
+  refreshReceiptStock(change, receiptId)
+}
+
+/** Receipts from before the app asked how they were paid. Only the Notion import can use it, so the method stays missing and the forecast says so. */
+export const importMutations = {
+  importConfirmReceipt: mutation({
+    area: 'receipts',
+    input: confirmInput,
+    run: (change, input) => confirm(change, input, false),
+  }),
 }
 
 export const receiptMutations = {
@@ -255,6 +281,7 @@ export const receiptMutations = {
     input: z.object({ receiptId: id, categoryId: id.optional(), period: periodKey.optional(), cardId: id.nullable().optional(), note: note.optional(), photoId: id.optional(), photoProblem: z.string().trim().max(300).optional(), tripId: id.nullable().optional() }),
     run(change, { receiptId, ...patch }) {
       const row = draft(change, receiptId)
+      if (row.status === 'confirmed' && patch.cardId !== undefined) requireMethod(change.db, change.householdId, patch.cardId)
       const touched = linesOf(change.db, change.householdId, receiptId).flatMap((l) => l.tripItemId ?? [])
       change.update('receipt', receiptId, { ...patch, ...(patch.period && { isPeriodChosen: true }), ...(patch.photoId && { photoProblem: '' }), ...(patch.categoryId && { isCategoryChosen: true }) })
       if (patch.categoryId || patch.tripId !== undefined) nameAgain(change, receiptId)
@@ -360,19 +387,8 @@ export const receiptMutations = {
 
   confirmReceipt: mutation({
     area: 'receipts',
-    input: z.object({ receiptId: id, version: z.int() }),
-    run(change, { receiptId, version }) {
-      if (change.actor.agentId) throw new RuleError('not-allowed', 'A person has to confirm a receipt before it counts.')
-      const row = draft(change, receiptId, version)
-      if (row.status === 'confirmed') return
-      checkReceipt(change, row)
-      if (isTaxToCheck(change.db, row)) throw new RuleError('check-tax', 'Check the tax and items first.')
-      // An item or a tick can come after the receipt was typed in, from a phone that had no signal.
-      for (const line of linesOf(change.db, change.householdId, receiptId)) matchLine(change, line, row)
-      change.update('receipt', receiptId, { status: 'confirmed', confirmedAt: change.now, confirmedBy: change.actor.userId })
-      keepPeriod(change, row.period)
-      refreshReceiptStock(change, receiptId)
-    },
+    input: confirmInput,
+    run: (change, input) => confirm(change, input, true),
   }),
 
   removeReceipt: mutation({

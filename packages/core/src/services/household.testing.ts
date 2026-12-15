@@ -35,8 +35,13 @@ export function testHousehold() {
 
   const sam = join(run(alex, 'createInvite', {}).value.code, 'Sam')
   const groceries = db.select().from(schema.budgetCategory).get()!.id
+  // An invented credit card, so receipts can be confirmed the way the app now asks.
+  const lenderId = randomUUID()
+  const card = db.select().from(schema.paymentCard).get()!
+  run(alex, 'saveLender', { lenderId, name: 'Test bank' })
+  run(alex, 'saveCard', { cardId: card.id, name: card.name, isUsual: true, kind: 'credit', lenderId })
   return {
-    db, householdId, alex, sam, groceries, run, tryRun, join,
+    db, householdId, alex, sam, groceries, cardId: card.id, lenderId, run, tryRun, join,
     get now() { return now },
     setNow(time: number) { now = time },
     shopping: (tripId: string, actor = alex) => read(db, actor, 'shopping', { tripId }, now),

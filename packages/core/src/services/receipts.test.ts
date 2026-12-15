@@ -495,3 +495,48 @@ describe('budget totals', () => {
     expect(budgetOf(home, '2026-12-2')[0]!.spentCents).toBe(900)
   })
 })
+
+describe('how a receipt was paid', () => {
+  it.each([
+    ['not set', null],
+    ['not yet debit or credit', 'unclassified'],
+  ] as const)('refuses to confirm while the method is %s', (_, method) => {
+    const home = testHousehold()
+    const cardId = randomUUID()
+    if (method) home.run(home.alex, 'saveCard', { cardId, name: 'Green card' })
+    const receiptId = home.addReceipt({ cardId: method ? cardId : null, lines: [{ name: 'Milk', cents: 500 }] })
+    expect(home.tryRun(home.alex, 'confirmReceipt', { receiptId, version: 1 })).toMatchObject({ ok: false, code: 'classify-method', details: { cardId: method ? cardId : null } })
+    home.run(home.alex, 'saveCard', { cardId, name: 'Green card', kind: 'debit' })
+    home.run(home.alex, 'updateReceipt', { receiptId, cardId })
+    home.confirm(receiptId)
+  })
+
+  it('moves a confirmed receipt only to a method that is debit or credit', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ lines: [{ name: 'Milk', cents: 500 }] })
+    home.confirm(receiptId)
+    const cardId = randomUUID()
+    home.run(home.alex, 'saveCard', { cardId, name: 'Green card' })
+    expect(home.tryRun(home.alex, 'updateReceipt', { receiptId, cardId })).toMatchObject({ ok: false, code: 'classify-method' })
+    expect(home.tryRun(home.alex, 'updateReceipt', { receiptId, cardId: null })).toMatchObject({ ok: false, code: 'classify-method' })
+  })
+
+  it('shows what stays unpaid after the month for a split credit line', () => {
+    const home = testHousehold()
+    const receiptId = home.addReceipt({ boughtOn: '2027-05-30', lines: [{ name: 'Freezer', cents: 300_00 }] })
+    home.run(home.alex, 'updateReceipt', { receiptId, period: '2027-06-1' })
+    const [line] = read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines
+    home.run(home.alex, 'updateReceiptLine', { lineId: line!.id, splitPeriods: 3 })
+    expect(read(home.db, home.alex, 'receipt', { receiptId }, home.now).unpaidAfterMonthCents).toBe(100_00)
+  })
+
+  it('leaves nothing unpaid after the month for debit', () => {
+    const home = testHousehold()
+    const cardId = randomUUID()
+    home.run(home.alex, 'saveCard', { cardId, name: 'Bank card', kind: 'debit' })
+    const receiptId = home.addReceipt({ cardId, lines: [{ name: 'Freezer', cents: 300_00 }] })
+    const [line] = read(home.db, home.alex, 'receipt', { receiptId }, home.now).lines
+    home.run(home.alex, 'updateReceiptLine', { lineId: line!.id, splitPeriods: 4 })
+    expect(read(home.db, home.alex, 'receipt', { receiptId }, home.now).unpaidAfterMonthCents).toBe(0)
+  })
+})

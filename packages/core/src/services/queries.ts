@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
+  budgetShares,
   dayIn,
   dayRange,
   daysBetween,
@@ -30,7 +31,7 @@ import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
 import { pricesFor } from './prices'
 import { knownFoods, openReadings } from './reading'
-import { askOf, costedLines, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
+import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
@@ -467,6 +468,8 @@ export const queries = {
         periodsToAsk: r.status === 'draft' && !r.isPeriodChosen && byDate !== byTrip ? [periods.get(byDate), periods.get(byTrip)] : null,
         periodChoices: [-2, -1, 0, 1, 2].map((n) => periods.get(shiftPeriod(r.period, n))),
         cardId: r.cardId,
+        /** Credit shares that fall in a later month than the receipt's, so its month's payment leaves them owing. */
+        unpaidAfterMonthCents: methodOf(db, householdId, r.cardId)?.kind === 'credit' ? lines.flatMap((l) => budgetShares(l.cost.totalCents, r.period, l.splitPeriods)).filter((s) => s.period.slice(0, 7) > r.period.slice(0, 7)).reduce((sum, s) => sum + s.cents, 0) : 0,
         photoId: r.photoId,
         photoProblem: r.photoProblem,
         note: r.note,
@@ -483,7 +486,7 @@ export const queries = {
         items: items.map((i) => ({ id: i.id, name: i.name, store: i.storeId ? stores.get(i.storeId)! : null, text: formatAmount(i) })),
         /** A removed budget stays here while this receipt uses it. */
         categories: db.select().from(budgetCategory).where(eq(budgetCategory.householdId, householdId)).orderBy(budgetCategory.position).all().filter((c) => c.removedAt === null || usedCategories.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
-        cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name })),
+        cards: db.select().from(paymentCard).where(and(eq(paymentCard.householdId, householdId), isNull(paymentCard.removedAt))).orderBy(paymentCard.position).all().map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
       }
     },
   }),

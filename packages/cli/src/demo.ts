@@ -48,6 +48,10 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('setBudgets', { fromPeriod: '2000-01-1', amounts: [{ categoryId: groceries, cents: 250_00 }] })
   run('addBudget', { categoryId: leisure, name: 'Leisure', cents: 60_00, fromPeriod: '2000-01-1' })
   run('addBudget', { categoryId: pets, name: 'Pets', cents: 40_00, fromPeriod: '2000-01-1' })
+  const lenderId = randomUUID()
+  run('saveLender', { lenderId, name: 'Example Bank' })
+  const card = db.select().from(schema.paymentCard).get()!
+  run('saveCard', { cardId: card.id, name: 'Everyday card', isUsual: true, kind: 'credit', lenderId })
   const stores = ['Corner Market', 'Green Grocer', 'Value Foods'].map((name, i) => {
     const storeId = randomUUID()
     run('saveStore', { storeId, name, bestFor: ['Fresh produce', 'First choice for meat', 'Sales'][i]!, loyalty: i === 0 ? 'Points card' : '' })

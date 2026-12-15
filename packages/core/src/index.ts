@@ -4,7 +4,7 @@ import { undoMutations } from './services/mutations/undo'
 import { dinnerMutations } from './services/mutations/dinners'
 import { pantryMutations } from './services/mutations/pantry'
 import { readingMutations } from './services/mutations/reading'
-import { receiptMutations } from './services/mutations/receipts'
+import { importMutations, receiptMutations } from './services/mutations/receipts'
 import { settingsMutations } from './services/mutations/settings'
 import { budgetMutations } from './services/mutations/budget'
 import { peopleMutations } from './services/people'
@@ -31,6 +31,11 @@ export type MutationInputs = { [N in MutationName]: InputOf<(typeof mutations)[N
 /** The only way anything in a household changes, from any screen or agent. */
 export function change(db: Database, actor: Actor, request: MutationRequest, now?: number): MutationResult {
   return runMutation(db, mutations as unknown as Record<string, Mutation<any, unknown>>, actor, request, now)
+}
+
+/** The Notion import's own changes, which neither the app nor an agent can send. */
+export function changeForImport(db: Database, actor: Actor, request: MutationRequest, now?: number): MutationResult {
+  return runMutation(db, { ...mutations, ...importMutations } as unknown as Record<string, Mutation<any, unknown>>, actor, request, now)
 }
 
 /** The only way anything in a household is read. */

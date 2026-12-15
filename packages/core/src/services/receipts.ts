@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, asc, eq, isNull, ne } from 'drizzle-orm'
 import { foodKey, isSubtotalOff, lineCosts, receiptDifference, type LineCost } from '../domain'
-import type { Change, Reader, Row } from './change'
+import { findRow, RuleError, type Change, type Reader, type Row } from './change'
 
 const { receipt, receiptLine, productAlias, store } = schema
 
@@ -86,4 +86,12 @@ export function rememberName(change: Change, storeId: string, printed: string, n
 export function storeNamed(db: Reader, householdId: string, name: string) {
   const key = foodKey(name)
   return db.select().from(store).where(eq(store.householdId, householdId)).all().find((s) => foodKey(s.name) === key)
+}
+
+export const methodOf = (db: Reader, householdId: string, cardId: string | null) => (cardId ? findRow(db, householdId, 'paymentCard', cardId) : undefined)
+
+/** New spending needs a method that is known to be debit or credit. The usual card is never assumed. */
+export function requireMethod(db: Reader, householdId: string, cardId: string | null) {
+  const method = methodOf(db, householdId, cardId)
+  if (!method?.kind) throw new RuleError('classify-method', method ? `Say whether ${method.name} is debit or credit, or choose another.` : 'Choose how this was paid.', { cardId })
 }
