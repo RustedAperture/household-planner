@@ -9,6 +9,7 @@ import { go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Empty, Nav, Screen, TabLinks, Waiting } from '@/components/parts'
 import { Bar, Button, Card, cn, IconButton, Row, Rows, Sheet } from '@/components/ui'
+import { Alerts, CashFlow, Totals } from './budget-plan'
 import { DatePick } from './trips'
 
 type BudgetData = QueryResult<'budget'>
@@ -21,7 +22,7 @@ export function Budget() {
   return (
     <Screen>
       <h1 className="sr-only">Budget</h1>
-      {period === undefined ? <MonthView month={route.get('month')} /> : <PeriodView period={period} />}
+      {period !== undefined ? <PeriodView period={period} /> : route.get('view') === 'cash' ? <CashView month={route.get('month')} /> : <MonthView month={route.get('month')} />}
       <Nav at="Budget" />
     </Screen>
   )
@@ -36,7 +37,7 @@ function PeriodView({ period }: { period: string }) {
   const isSecondHalf = data.period.key.endsWith('-2')
   return (
     <Body className="gap-4 pt-4">
-      <TabLinks tabs={VIEWS} at="Pay period" onPick={(name) => name === 'Month' && open(`/budget?month=${data.period.key.slice(0, 7)}`)} />
+      <TabLinks tabs={VIEWS} at="Pay period" onPick={(name) => pickView(name, data.period.key)} />
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous pay period" className="border" onClick={() => open(`/budget?period=${data.previous}`)} />
         <button type="button" aria-label={`${data.period.label}, ${data.period.range}. Change the start dates`} onClick={() => setIsChangingDates(true)} className="flex min-h-11 flex-1 flex-col items-center justify-center">
@@ -67,11 +68,12 @@ function PeriodView({ period }: { period: string }) {
 
 function MonthView({ month }: { month: string | undefined }) {
   const { data, error, refetch } = useRead('budgetMonth', { month })
-  if (!data) return <Waiting error={error} onRetry={refetch} />
+  const plan = useRead('budgetPlan', { month })
+  if (!data || !plan.data) return <Waiting error={error ?? plan.error} onRetry={() => { void refetch(); void plan.refetch() }} />
   const hrefOf = (period: string) => `/budget?period=${period}`
   return (
     <Body className="gap-4 pt-4">
-      <TabLinks tabs={VIEWS} at="Month" onPick={(name) => name === 'Pay period' && open(hrefOf(data.halves.find((h) => h === data.currentPeriod) ?? data.halves[0]!))} />
+      <TabLinks tabs={VIEWS} at="Month" onPick={(name) => pickView(name, data.halves.find((h) => h === data.currentPeriod) ?? data.halves[0]!)} />
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous month" className="border" onClick={() => open(`/budget?month=${data.previous}`)} />
         <div className="flex min-h-11 flex-1 flex-col items-center justify-center">
@@ -80,10 +82,11 @@ function MonthView({ month }: { month: string | undefined }) {
         </div>
         <IconButton icon={ChevronRight} label="Next month" className="border" onClick={() => open(`/budget?month=${data.next}`)} />
       </div>
-      <ToReview toReview={data.toReview} />
+      <Alerts data={plan.data} />
+      <Totals data={plan.data} />
       <Categories>
         {data.categories.map((c) => (
-          <Category key={c.id} category={c}>
+          <Category key={c.id} category={c} isFolded>
             {c.leftCents !== null && <span className="text-sm"><Left cents={c.leftCents} isWholeMonth /></span>}
             <div className="grid grid-cols-2 gap-2.5">
               {data.halves.map((period, i) => (
@@ -100,7 +103,15 @@ function MonthView({ month }: { month: string | undefined }) {
   )
 }
 
-const VIEWS = [['Pay period', ''], ['Month', '']] as const
+const VIEWS = [['Month', ''], ['Pay period', ''], ['Cash flow', '']] as const
+
+/** `period` is the pay period to show, which also says the month. */
+function pickView(name: string, period: string) {
+  const month = period.slice(0, 7)
+  if (name === 'Month') open(`/budget?month=${month}`)
+  if (name === 'Pay period') open(`/budget?period=${period}`)
+  if (name === 'Cash flow') open(`/budget?month=${month}&view=cash`)
+}
 
 const leftText = (cents: number) => `${formatMoney(Math.abs(cents))} ${cents < 0 ? 'over' : 'left'}`
 
@@ -124,19 +135,21 @@ function Categories({ children }: { children: ReactNode[] }) {
 }
 
 /** `children` go under the bar. */
-function Category({ category: c, children }: { category: Pick<BudgetData['categories'][number], 'name' | 'spentCents' | 'limitCents' | 'stores'>; children: ReactNode }) {
+/** Folded, the stores open on a tap. A wide screen always shows them. */
+function Category({ category: c, isFolded, children }: { category: Pick<BudgetData['categories'][number], 'name' | 'spentCents' | 'limitCents' | 'stores'>; isFolded?: boolean; children: ReactNode }) {
+  const [isOpen, setIsOpen] = useState(!isFolded)
   const limit = c.limitCents
   return (
     <div className="contents wide:block wide:break-inside-avoid wide:pb-4">
       <Card className="gap-2.5 p-4">
         <div className="flex items-center gap-3">
-          <h2 className="flex-1 text-[17px] font-semibold">{c.name}</h2>
+          <h2 className="flex-1 text-[17px] font-semibold">{isFolded && c.stores.length > 0 ? <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="flex min-h-11 items-center gap-1.5 text-left">{c.name}<ChevronDown aria-hidden size={16} className={cn('text-muted-foreground wide:hidden', isOpen && 'rotate-180')} /></button> : c.name}</h2>
           <span className="money text-[15px] font-medium">{formatMoney(c.spentCents)}{limit !== null && ` of ${formatMoney(Math.max(0, limit))}`}</span>
         </div>
         {limit !== null && <Bar parts={[{ share: limit > 0 ? c.spentCents / limit : c.spentCents > 0 ? 1 : 0, tone: c.spentCents > limit ? 'over' : 'fill' }]} />}
         {children}
         {c.stores.length > 0 && (
-          <div className="mt-1">
+          <div className={cn('mt-1', !isOpen && 'hidden wide:block')}>
             {c.stores.map((s) => (
               <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
                 <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
@@ -216,5 +229,23 @@ function StartDates({ data, onClose }: { data: BudgetData; onClose: () => void }
       </Sheet>
       {moving.dialog}
     </>
+  )
+}
+
+function CashView({ month }: { month: string | undefined }) {
+  const { data } = useRead('budgetPlan', { month })
+  const shown = month ?? data?.month
+  return (
+    <Body className="gap-4 pt-4">
+      <TabLinks tabs={VIEWS} at="Cash flow" onPick={(name) => shown && pickView(name, `${shown}-1`)} />
+      {data && (
+        <div className="flex items-center gap-3">
+          <IconButton icon={ChevronLeft} label="Previous month" className="border" onClick={() => open(`/budget?month=${data.previous}&view=cash`)} />
+          <h2 className="flex min-h-11 flex-1 items-center justify-center text-[17px] font-semibold">{data.label}</h2>
+          <IconButton icon={ChevronRight} label="Next month" className="border" onClick={() => open(`/budget?month=${data.next}&view=cash`)} />
+        </div>
+      )}
+      {shown ? <CashFlow month={shown} /> : <Waiting error={null} />}
+    </Body>
   )
 }

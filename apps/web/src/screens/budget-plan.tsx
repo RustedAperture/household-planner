@@ -1,0 +1,369 @@
+'use client'
+
+import type { QueryResult } from '@planner/core'
+import { formatMoney, formatSigned, monthName, parseMoney, settleUp, type Split } from '@planner/core/domain'
+import { AlertTriangle, ChevronRight, Plus, ReceiptText } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useChange, useRead } from '@/client/api'
+import { Link, useRoute } from '@/client/router'
+import { toast } from '@/client/toast'
+import { Body, Column, Columns, Empty, Footer, Screen, Top, Waiting } from '@/components/parts'
+import { Badge, Button, Card, ChooseRow, cn, Confirm, Field, Forward, Input, Row, Rows, Section, Sheet, SwitchRow, Words } from '@/components/ui'
+
+export type PlanData = QueryResult<'budgetPlan'>
+type PlanRow = NonNullable<PlanData['plan']>['rows'][number]
+
+const monthLabel = (month: string) => monthName(`${month}-01`)
+export const settleHref = (month: string) => `/budget/settle?month=${month}`
+export const setupHref = (month: string) => `/budget/setup?month=${month}`
+const cashHref = (month: string) => `/budget?month=${month}&view=cash`
+
+/** Red at the household's low amount, through yellow, to green at its goal. */
+const toneColour = (tone: number) => `hsl(${Math.round(tone * 120)} 70% 42%)`
+
+function Alert({ href, icon: Icon = AlertTriangle, children, side }: { href: string; icon?: typeof AlertTriangle; children: ReactNode; side?: ReactNode }) {
+  return (
+    <Link href={href} className="flex min-h-13 items-center gap-2.5 rounded-[14px] border border-warning-border bg-warning px-4 text-warning-foreground no-underline">
+      <Icon aria-hidden size={18} />
+      <span className="flex-1 py-2 font-semibold">{children}</span>
+      {side}
+      <ChevronRight aria-hidden size={18} />
+    </Link>
+  )
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** Only what needs someone, and only when there is any. */
+export function Alerts({ data }: { data: PlanData }) {
+  const { plan, forecast, toReview, incomplete, month } = data
+  return (
+    <>
+      {!plan && <Alert href={setupHref(month)}>Plan {data.label}{data.copiesFrom ? `, from ${monthLabel(data.copiesFrom)}` : ''}</Alert>}
+      {plan && plan.rowsToReview > 0 && <Alert href={cashHref(month)}>{plural(plan.rowsToReview, 'bill')} to check</Alert>}
+      {toReview.count > 0 && <Alert href="/receipts" icon={ReceiptText} side={<span className="money text-[15px] font-medium">{formatMoney(toReview.totalCents)}</span>}>{plural(toReview.count, 'receipt')} to review</Alert>}
+      {forecast && forecast.gapCents > 0 && <Alert href={settleHref(month)}>{formatMoney(forecast.gapCents)} short this month</Alert>}
+      {plan && !plan.advanceCardId && <Alert href={setupHref(month)}>Choose the card for advances</Alert>}
+      {incomplete.length > 0 && (
+        <div role="status" className="flex flex-col gap-1 rounded-[14px] border border-warning-border bg-warning px-4 py-3 text-warning-foreground">
+          <span className="font-semibold">{plural(incomplete.length, 'receipt')} without how {incomplete.length === 1 ? 'it was' : 'they were'} paid. The payments below are not complete.</span>
+          {incomplete.map((r) => <Link key={r.receiptId} href={`/receipt?id=${r.receiptId}`} className="flex min-h-11 items-center gap-2 text-inherit">{r.title}<Forward /></Link>)}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Side by side, as the first thing after alerts: what the month saves and what it pays off. */
+export function Totals({ data }: { data: PlanData }) {
+  const { forecast } = data
+  if (!forecast) return null
+  const tone = forecast.savings.tone
+  const extra = forecast.lenders.reduce((sum, l) => sum + l.totalCents, 0)
+  const tile = 'flex min-h-18 flex-col justify-center gap-0.5 rounded-[14px] border bg-card px-4 py-2.5 text-inherit no-underline'
+  return (
+    <div className="grid grid-cols-2 gap-2.5">
+      <Link href={settleHref(data.month)} className={tile}>
+        <span className="text-sm text-muted-foreground">Savings</span>
+        <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: tone === null ? 'transparent' : toneColour(tone) }} /><span className="money text-[19px] font-semibold">{formatMoney(forecast.savings.netCents)}</span></span>
+      </Link>
+      <Link href={settleHref(data.month)} className={tile}>
+        <span className="text-sm text-muted-foreground">Extra payments</span>
+        <span className="money text-[19px] font-semibold">{formatMoney(extra)}</span>
+      </Link>
+    </div>
+  )
+}
+
+const KIND_NAMES = { income: 'Income', reimbursement: 'Reimbursement', bill: 'Bill', saving: 'Automatic saving', correction: 'Bank correction', return: 'Back from savings', advance: 'Advance', debit: 'Debit spending', charging: 'Away charging' } as const
+type EditableKind = Exclude<PlanRow['kind'], 'return'>
+const EDITABLE: EditableKind[] = ['income', 'reimbursement', 'bill', 'saving', 'correction']
+
+/** Each half's dated money in and out, with what remains after each line. */
+export function CashFlow({ month }: { month: string }) {
+  const { data, error, refetch } = useRead('budgetPlan', { month })
+  const [editing, setEditing] = useState<{ row?: PlanRow; half: 1 | 2 }>()
+  if (!data) return <Waiting error={error} onRetry={refetch} />
+  const { plan, forecast } = data
+  if (!plan || !forecast) return <Empty>{data.label} has no plan yet. <Link href={setupHref(month)} className="font-medium text-link">Start it</Link></Empty>
+  const cards = new Map(data.cards.map((c) => [c.id, c.name]))
+  return (
+    <>
+      {plan.rowsToReview > 0 && <p role="status" className="rounded-xl bg-warning px-4 py-3 font-medium text-warning-foreground">{plural(plan.rowsToReview, 'bill')} to check. Tap one to change it or say it’s the same.</p>}
+      <div className="contents wide:grid wide:grid-cols-2 wide:items-start wide:gap-4">
+        {forecast.halves.map((h) => (
+          <Section key={h.half} title={h.half === 1 ? 'First half' : 'Second half'} side={<span className="money text-[15px] font-medium">{formatMoney(h.endCents)} left</span>}>
+            <Rows>
+              {h.entries.map((e, i) => {
+                const row = e.rowId ? plan.rows.find((r) => r.id === e.rowId) : undefined
+                const content = (
+                  <>
+                    <span className="w-7 shrink-0 text-sm text-muted-foreground">{e.day}</span>
+                    <Words title={<>{e.name}{row?.isToReview && <> <Badge look="warning">Check</Badge></>}</>} sub={[KIND_NAMES[e.kind], e.cardId && cards.get(e.cardId)].filter(Boolean).join(', ')} />
+                    <span className="flex flex-col items-end"><span className="money font-medium">{formatSigned(e.cents)}</span><span className="money text-sm text-muted-foreground">{formatMoney(e.remainingCents)}</span></span>
+                  </>
+                )
+                return row && row.kind !== 'return' ? <Row key={i} onClick={() => setEditing({ row, half: h.half })} className="gap-2">{content}<Forward /></Row> : <Row key={i} className="gap-2">{content}</Row>
+              })}
+            </Rows>
+            <Button look="outline" icon={Plus} onClick={() => setEditing({ half: h.half })}>Add to the {h.half === 1 ? 'first' : 'second'} half</Button>
+          </Section>
+        ))}
+      </div>
+      {editing && <RowSheet key={editing.row?.id ?? 'new'} data={data} row={editing.row} half={editing.half} onClose={() => setEditing(undefined)} />}
+    </>
+  )
+}
+
+function RowSheet({ data, row, half, onClose }: { data: PlanData; row?: PlanRow; half: 1 | 2; onClose: () => void }) {
+  const [rowId] = useState(() => row?.id ?? crypto.randomUUID())
+  const [kind, setKind] = useState<EditableKind>((row?.kind as EditableKind) ?? 'bill')
+  const [name, setName] = useState(row?.name ?? '')
+  const [day, setDay] = useState(String(row?.day ?? (half === 1 ? 1 : 15)))
+  const [amount, setAmount] = useState(row ? formatMoney(row.cents).replace('$', '') : '')
+  const [increase, setIncrease] = useState(row?.increaseCents ? formatMoney(row.increaseCents).replace('$', '') : '')
+  const [isReviewedMonthly, setIsReviewedMonthly] = useState(row?.isReviewedMonthly ?? false)
+  const save = useChange('saveBudgetRow')
+  const remove = useChange('removeBudgetRow')
+  const confirm = useChange('confirmBudgetRow')
+  const cents = parseMoney(amount)
+  const increaseCents = increase.trim() ? parseMoney(increase) : 0
+  const isValid = name.trim() !== '' && cents !== null && (kind === 'correction' || cents >= 0) && increaseCents !== null && increaseCents >= 0 && Number(day) >= 1 && Number(day) <= 31
+  const base = { month: data.month, version: data.plan!.version, rowId }
+  return (
+    <Sheet title={row ? row.name : 'Add a line'} isOpen onClose={onClose}>
+      <form className="flex flex-col gap-[18px]" onSubmit={async (event) => {
+        event.preventDefault()
+        if (isValid && (await save.run({ ...base, half: row ? (row.half as 1 | 2) : half, kind, name, day: Number(day), cents: cents!, increaseCents: kind === 'income' ? increaseCents! : 0, isReviewedMonthly }))) onClose()
+      }}>
+        <Rows><ChooseRow label="What it is" value={kind} options={EDITABLE.map((k) => ({ value: k, label: KIND_NAMES[k] }))} onChange={setKind} /></Rows>
+        <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <div className="grid grid-cols-[1fr_2fr] gap-2.5">
+          <Field label="Day"><Input inputMode="numeric" value={day} isMissing={!(Number(day) >= 1 && Number(day) <= 31)} onChange={(e) => setDay(e.target.value)} /></Field>
+          <Field label={kind === 'income' ? 'Usual take-home' : kind === 'correction' ? 'Amount, minus for money out' : 'Amount'}><Input inputMode="decimal" className="money" value={amount} isMissing={amount !== '' && cents === null} onChange={(e) => setAmount(e.target.value)} /></Field>
+        </div>
+        {kind === 'income' && <Field label="Temporary increase" hint="Kept apart from usual pay. January starts without it."><Input inputMode="decimal" className="money" placeholder="None" value={increase} onChange={(e) => setIncrease(e.target.value)} /></Field>}
+        {kind === 'bill' && <SwitchRow label="Check it each month" isOn={isReviewedMonthly} onChange={setIsReviewedMonthly} />}
+        <Button type="submit" disabled={save.isBusy || !isValid}>Save</Button>
+        {row?.isToReview && <Button look="outline" disabled={confirm.isBusy} onClick={async () => { if (await confirm.run(base)) onClose() }}>Same as last month</Button>}
+        {row && <Button look="danger" disabled={remove.isBusy} onClick={async () => { if (await remove.run(base)) onClose() }}>Remove</Button>}
+      </form>
+    </Sheet>
+  )
+}
+
+const percentText = (hundredths: number) => String(hundredths / 100)
+const parsePercent = (text: string): number | null => (/^\s*\d{1,3}(\.\d{1,2})?\s*%?\s*$/.test(text) ? Math.round(Number(text.replace('%', '')) * 100) : null)
+
+function useMonth() {
+  const route = useRoute()
+  const month = route.get('month')
+  return useRead('budgetPlan', month ? { month } : {})
+}
+
+/** Savings, travel and each lender's month-end payment, previewed while percentages are typed and saved only once they add up. */
+export function SettleUp() {
+  const { data, error, refetch } = useMonth()
+  useEffect(() => void (document.title = 'Settle up'), [])
+  return (
+    <Screen>
+      <Top title="Settle up" parent={data ? `/budget?month=${data.month}` : '/budget'} sub={data?.label} />
+      {data ? data.plan ? <SettleForm key={data.plan.version} data={data} /> : <Body><Empty>{data.label} has no plan yet. <Link href={setupHref(data.month)} className="font-medium text-link">Start it</Link></Empty></Body> : <Waiting error={error} onRetry={refetch} />}
+    </Screen>
+  )
+}
+
+function SettleForm({ data }: { data: PlanData }) {
+  const plan = data.plan!
+  const forecast = data.forecast!
+  const [split, setSplit] = useState({ savings: percentText(plan.split.savings), travel: percentText(plan.split.travel), debt: percentText(plan.split.debt) })
+  const lenderIds = [...new Set([...plan.debtSplit.map((d) => d.lenderId), ...data.lenders.map((l) => l.id)])]
+  const [weights, setWeights] = useState(Object.fromEntries(lenderIds.map((id) => [id, percentText(plan.debtSplit.find((d) => d.lenderId === id)?.weight ?? 0)])))
+  const [reduction, setReduction] = useState(plan.overageReductionCents ? formatMoney(plan.overageReductionCents).replace('$', '') : '')
+  const [isReturning, setIsReturning] = useState(false)
+  const save = useChange('saveMonthPlan')
+  const giveBack = useChange('returnFromSavings')
+
+  const parts = { savings: parsePercent(split.savings), travel: parsePercent(split.travel), debt: parsePercent(split.debt) }
+  const debtSplit = lenderIds.map((lenderId) => ({ lenderId, weight: parsePercent(weights[lenderId] ?? '') })).filter((d) => d.weight !== 0)
+  const reductionCents = reduction.trim() ? parseMoney(reduction) : 0
+  const isSplitValid = Object.values(parts).every((p) => p !== null) && parts.savings! + parts.travel! + parts.debt! === 10000
+  const isDebtValid = debtSplit.every((d) => d.weight !== null) && (parts.debt === 0 || debtSplit.reduce((sum, d) => sum + d.weight!, 0) === 10000)
+  const isValid = isSplitValid && isDebtValid && reductionCents !== null && reductionCents >= 0
+  // Only valid input previews; anything else keeps showing what is saved.
+  const chosen = isValid ? { split: parts as Split, debtSplit: debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents! } : plan
+  const advanceLenderId = data.cards.find((c) => c.id === plan.advanceCardId)?.lenderId ?? null
+  const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId }, chosen)
+  const netCents = forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel + shown.allocation.savings + shown.allocation.travel
+  const extraCents = shown.lenders.reduce((sum, l) => sum + l.totalCents, 0)
+  const lenderName = (id: string) => data.lenders.find((l) => l.id === id)?.name ?? 'A removed lender'
+  const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents })
+  const today = new Date()
+  const isThisMonth = data.month === data.current
+  const returnHalf: 1 | 2 = isThisMonth && today.getDate() < 15 ? 1 : 2
+
+  return (
+    <>
+      <Body className="gap-4">
+        <div className="sticky top-0 z-10 -mx-1 grid grid-cols-2 gap-2.5 bg-background px-1 pb-1">
+          <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Savings</span><span className="money text-[19px] font-semibold">{formatMoney(netCents)}</span></Card>
+          <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Extra payments</span><span className="money text-[19px] font-semibold">{formatMoney(extraCents)}</span></Card>
+        </div>
+        <Columns>
+          <Column>
+            <Section title="What’s left">
+              <Rows>
+                <Row><span className="flex-1">After bills, advances, debit and charging</span><span className="money font-medium">{formatMoney(forecast.cashCents)}</span></Row>
+                <Row><span className="flex-1">Card purchases due this month</span><span className="money font-medium">{formatSigned(-forecast.reserves.reduce((sum, r) => sum + r.cents, 0))}</span></Row>
+                <Row><span className="flex-1">Overage on the advance card</span><span className="money font-medium">{formatSigned(-shown.overageCents)}</span></Row>
+                <Row><span className="flex-1 font-semibold">{shown.gapCents > 0 ? 'Short' : 'To share'}</span><span className={cn('money font-semibold', shown.gapCents > 0 && 'text-warning-foreground')}>{formatMoney(shown.gapCents > 0 ? shown.gapCents : shown.availableCents)}</span></Row>
+              </Rows>
+              {shown.gapCents > 0 && <Button look="outline" onClick={() => setIsReturning(true)}>Return {formatMoney(shown.gapCents)} from savings</Button>}
+            </Section>
+            <Section title="Share it">
+              <Rows>
+                {(['savings', 'travel', 'debt'] as const).map((part) => (
+                  <PercentRow key={part} label={{ savings: 'More savings', travel: 'Travel', debt: 'Extra debt payments' }[part]} value={split[part]} cents={shown.allocation[part]} onChange={(value) => setSplit({ ...split, [part]: value })} />
+                ))}
+              </Rows>
+              {!isSplitValid && <p className="text-sm text-warning-foreground">These have to add up to 100%.</p>}
+              <Field label="Overage reduction" hint="Taken off what goes to the advance card this month. Never below zero."><Input inputMode="decimal" className="money" placeholder="None" value={reduction} isMissing={reductionCents === null} onChange={(e) => setReduction(e.target.value)} /></Field>
+            </Section>
+          </Column>
+          <Column>
+            <Section title="Each lender">
+              {lenderIds.length === 0 && <p className="text-sm text-muted-foreground">Add lenders in Settings, Paid with.</p>}
+              {lenderIds.map((lenderId) => {
+                const payment = shown.lenders.find((l) => l.lenderId === lenderId)
+                return (
+                  <Card key={lenderId} className="gap-2 p-4">
+                    <details>
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3"><span className="flex-1 font-semibold">{lenderName(lenderId)}</span><span className="money font-semibold">{formatMoney(payment?.totalCents ?? 0)}</span></summary>
+                      <div className="flex flex-col gap-1 pt-1 text-[15px]">
+                        <span className="flex"><span className="flex-1 text-muted-foreground">Purchases</span><span className="money">{formatMoney(payment?.purchasesCents ?? 0)}</span></span>
+                        <span className="flex"><span className="flex-1 text-muted-foreground">Overage</span><span className="money">{formatMoney(payment?.overageCents ?? 0)}</span></span>
+                        <span className="flex"><span className="flex-1 text-muted-foreground">Extra repayment</span><span className="money">{formatMoney(payment?.extraCents ?? 0)}</span></span>
+                      </div>
+                    </details>
+                    <PercentRow label="Share of extra debt payments" value={weights[lenderId] ?? ''} cents={payment?.extraCents ?? 0} onChange={(value) => setWeights({ ...weights, [lenderId]: value })} />
+                  </Card>
+                )
+              })}
+              {parts.debt !== 0 && !isDebtValid && <p className="text-sm text-warning-foreground">The lenders’ shares have to add up to 100%.</p>}
+              <p className="text-sm text-muted-foreground">Statement bills, advances and charging are paid in their own pay periods, under Cash flow.</p>
+            </Section>
+            <Savings data={data} allocation={shown.allocation} />
+          </Column>
+        </Columns>
+      </Body>
+      <Footer><Button disabled={!isValid || !isChanged || save.isBusy} onClick={() => void save.run({ month: data.month, version: plan.version, split: chosen.split, debtSplit: [...chosen.debtSplit], overageReductionCents: chosen.overageReductionCents })}>Save</Button></Footer>
+      {isReturning && (
+        <Confirm title={`Return ${formatMoney(shown.gapCents)} from savings?`} text="Only once you have moved it. It goes back into chequing and out of general savings." action="I moved it" isOpen isBusy={giveBack.isBusy} onClose={() => setIsReturning(false)}
+          onConfirm={async () => { if (await giveBack.run({ month: data.month, version: plan.version, rowId: crypto.randomUUID(), half: returnHalf, day: isThisMonth ? today.getDate() : 15, cents: shown.gapCents })) { setIsReturning(false); toast('Back in chequing') } }} />
+      )}
+    </>
+  )
+}
+
+function PercentRow({ label, value, cents, onChange }: { label: string; value: string; cents: number; onChange: (value: string) => void }) {
+  return (
+    <div className="flex min-h-14 items-center gap-2">
+      <span className="flex flex-1 flex-col"><span className="font-medium">{label}</span><span className="money text-sm text-muted-foreground">{formatMoney(cents)}</span></span>
+      <Input inputMode="decimal" aria-label={`${label}, percent`} className="money h-11 w-20 text-right" value={value} isMissing={parsePercent(value) === null} onChange={(e) => onChange(e.target.value)} />
+      <span className="text-muted-foreground">%</span>
+    </div>
+  )
+}
+
+function Savings({ data, allocation }: { data: PlanData; allocation: { savings: number; travel: number } }) {
+  const { forecast, plan } = data
+  const before = forecast!.allocation
+  const closes = forecast!.savings.closes
+  const shift = (value: number | null, by: number) => (value === null ? null : value + by)
+  const shown = { general: shift(closes.general, allocation.savings - before.savings), investment: closes.investment, travel: shift(closes.travel, allocation.travel - before.travel) }
+  const sum = shown.general === null || shown.investment === null || shown.travel === null ? null : shown.general + shown.investment + shown.travel
+  const money = (cents: number | null) => (cents === null ? 'Opening not set' : formatMoney(cents))
+  return (
+    <Section title="Savings at month-end" side={<Link href={setupHref(data.month)} className="text-[15px] font-medium text-link">Openings</Link>}>
+      <Rows>
+        <Row><span className="flex-1">General savings</span><span className="money font-medium">{money(shown.general)}</span></Row>
+        <Row><span className="flex-1">Investments</span><span className="money font-medium">{money(shown.investment)}</span></Row>
+        <Row><span className="flex-1">Travel</span><span className="money font-medium">{money(shown.travel)}</span></Row>
+        <Row><span className="flex-1 font-semibold">All together</span><span className="money font-semibold">{money(sum)}</span></Row>
+      </Rows>
+      {plan!.goalCents !== null && <p className="text-sm text-muted-foreground">Usual monthly goal {formatMoney(plan!.goalCents)}. A guide, never a limit.</p>}
+    </Section>
+  )
+}
+
+/** Starting a month, and the settings each month copies: cards, openings, investment and the savings goal. */
+export function SetUpMonth() {
+  const { data, error, refetch } = useMonth()
+  useEffect(() => void (document.title = 'Set up the month'), [])
+  return (
+    <Screen>
+      <Top title="Set up the month" parent={data ? `/budget?month=${data.month}` : '/budget'} sub={data?.label} />
+      {data ? data.plan ? <SetUpForm key={data.plan.version} data={data} /> : <StartMonth data={data} /> : <Waiting error={error} onRetry={refetch} />}
+    </Screen>
+  )
+}
+
+function StartMonth({ data }: { data: PlanData }) {
+  const start = useChange('startMonth')
+  return (
+    <Body className="gap-4">
+      <p>{data.copiesFrom ? `Copies ${monthLabel(data.copiesFrom)}’s pay, bills, savings, cards and percentages. Bills you check each month start flagged.` : 'Starts empty. Add pay, bills and savings, then type each account’s opening balance.'}</p>
+      <p className="text-sm text-muted-foreground">Receipts already in {data.label} count straight away. Until then, spending works as it does now.</p>
+      <Button disabled={start.isBusy} onClick={() => void start.run({ month: data.month })}>Start {data.label}</Button>
+    </Body>
+  )
+}
+
+function SetUpForm({ data }: { data: PlanData }) {
+  const plan = data.plan!
+  const credit = data.cards.filter((c) => c.kind === 'credit')
+  const text = (cents: number | null) => (cents === null ? '' : formatMoney(cents).replace('$', ''))
+  const [advanceCardId, setAdvanceCardId] = useState(plan.advanceCardId ?? '')
+  const [chargingCardId, setChargingCardId] = useState(plan.chargingCardId ?? '')
+  const [typed, setTyped] = useState({ general: text(plan.openings.general), investment: text(plan.openings.investment), travel: text(plan.openings.travel), invest: text(plan.investmentCents), goal: text(plan.goalCents), low: text(plan.lowCents) })
+  const save = useChange('saveMonthPlan')
+  const read = (value: string) => (value.trim() === '' ? null : parseMoney(value))
+  const isReadable = Object.values(typed).every((v) => v.trim() === '' || (parseMoney(v) ?? -1) >= 0)
+  const money = (key: keyof typeof typed, label: string, hint?: string) => <Field key={key} label={label} hint={hint}><Input inputMode="decimal" className="money" placeholder="Not set" value={typed[key]} isMissing={typed[key].trim() !== '' && (parseMoney(typed[key]) ?? -1) < 0} onChange={(e) => setTyped({ ...typed, [key]: e.target.value })} /></Field>
+  return (
+    <>
+      <Body>
+        <Columns>
+          <Column>
+            <Section title="Cards">
+              <Rows>
+                <ChooseRow label="Advances on the 1st and 15th" value={advanceCardId} options={[{ value: '', label: 'Not chosen' }, ...credit.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdvanceCardId} />
+                <ChooseRow label="Away charging" value={chargingCardId} options={[{ value: '', label: 'Not chosen' }, ...credit.map((c) => ({ value: c.id, label: c.name }))]} onChange={setChargingCardId} />
+              </Rows>
+              {credit.length === 0 && <p className="text-sm text-muted-foreground">Say which cards are credit in Settings, Paid with.</p>}
+            </Section>
+            <Section title="Savings goal">
+              {money('goal', 'Usual monthly goal', 'Green at or above it.')}
+              {money('low', 'Red at or below', 'Yellow in between.')}
+              {money('invest', 'Investment contribution', 'The part of automatic savings that goes to investments.')}
+            </Section>
+          </Column>
+          <Column>
+            <Section title="Opening balances">
+              <p className="text-sm text-muted-foreground">Copied from last month’s projected close. Type the real balance to reconcile.</p>
+              {money('general', 'General savings')}
+              {money('investment', 'Investments')}
+              {money('travel', 'Travel')}
+            </Section>
+          </Column>
+        </Columns>
+      </Body>
+      <Footer>
+        <Button disabled={save.isBusy || !isReadable} onClick={async () => {
+          const done = await save.run({ month: data.month, version: plan.version, advanceCardId: advanceCardId || null, chargingCardId: chargingCardId || null, openings: { general: read(typed.general), investment: read(typed.investment), travel: read(typed.travel) }, investmentCents: read(typed.invest) ?? 0, goalCents: read(typed.goal), lowCents: read(typed.low) })
+          if (done) toast('Saved')
+        }}>Save</Button>
+      </Footer>
+    </>
+  )
+}

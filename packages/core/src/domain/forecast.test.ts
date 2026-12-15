@@ -38,6 +38,7 @@ describe('the month-end split', () => {
     }))
     expect(result.cashCents).toBe(863_00)
     expect(result.overageCents).toBe(32_00)
+    expect(result.excessCents).toBe(32_00)
     expect(result.availableCents).toBe(740_00)
     expect(result.allocation).toEqual({ savings: 333_00, travel: 111_00, debt: 296_00 })
     expect(result.lenders).toEqual([

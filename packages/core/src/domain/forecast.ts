@@ -99,6 +99,24 @@ export function allocateAvailable(availableCents: Cents, split: Split, debtSplit
   return { savings: savings!, travel: travel!, debt: debt!, lenders: new Map(debtSplit.map((d, i) => [d.lenderId, shares[i]!])) }
 }
 
+/** What goes to savings, travel and each lender at month-end. The screens call it too, to preview a change before it is saved. */
+export function settleUp(
+  month: { cashCents: Cents; reserves: ReadonlyMap<string, Cents>; excessCents: Cents; advanceLenderId: string | null },
+  choice: { split: Split; debtSplit: readonly DebtWeight[]; overageReductionCents: Cents },
+) {
+  const overageCents = Math.max(0, month.excessCents - choice.overageReductionCents)
+  const availableCents = month.cashCents - sum(month.reserves.values()) - overageCents
+  const { lenders: extra, ...allocation } = allocateAvailable(availableCents, choice.split, choice.debtSplit)
+  const lenderIds = [...new Set([...month.reserves.keys(), ...(overageCents > 0 && month.advanceLenderId ? [month.advanceLenderId] : []), ...choice.debtSplit.map((d) => d.lenderId)])]
+  const lenders: LenderPayment[] = lenderIds.map((lenderId) => {
+    const purchasesCents = month.reserves.get(lenderId) ?? 0
+    const overage = lenderId === month.advanceLenderId ? overageCents : 0
+    const extraCents = extra.get(lenderId) ?? 0
+    return { lenderId, purchasesCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
+  })
+  return { overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
+}
+
 /** Every figure of a month's plan, worked out from its rows and the confirmed receipts. Nothing here is stored. */
 export function forecast(input: ForecastInput) {
   const { month, limits } = input
@@ -138,7 +156,6 @@ export function forecast(input: ForecastInput) {
   }
 
   const excess = sum(ADVANCE_ROLES.map((role) => Math.max(0, (spentOnAdvanceCard.get(role) ?? 0) - advancedFor(role))))
-  const overageCents = Math.max(0, excess - input.overageReductionCents)
   const chargingPayments = [...charging].map(([key, cents]) => ({ half: Number(key.split('|')[0]) as 1 | 2, cardId: key.split('|')[1]!, cents })).sort((a, b) => a.half - b.half || a.cardId.localeCompare(b.cardId))
 
   const halves = ([1, 2] as const).map((half) => {
@@ -156,16 +173,7 @@ export function forecast(input: ForecastInput) {
   })
 
   const cashCents = halves[0]!.endCents + halves[1]!.endCents
-  const availableCents = cashCents - sum(reserves.values()) - overageCents
-  const { lenders: extra, ...allocation } = allocateAvailable(availableCents, input.split, input.debtSplit)
-
-  const lenderIds = [...new Set([...reserves.keys(), ...(overageCents > 0 && input.advanceLenderId ? [input.advanceLenderId] : []), ...input.debtSplit.map((d) => d.lenderId)])]
-  const lenders: LenderPayment[] = lenderIds.map((lenderId) => {
-    const purchasesCents = reserves.get(lenderId) ?? 0
-    const overage = lenderId === input.advanceLenderId ? overageCents : 0
-    const extraCents = extra.get(lenderId) ?? 0
-    return { lenderId, purchasesCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
-  })
+  const { overageCents, availableCents, allocation, lenders, gapCents } = settleUp({ cashCents, reserves, excessCents: excess, advanceLenderId: input.advanceLenderId }, input)
 
   const ofKind = (kind: RowKind) => sum(input.rows.filter((r) => r.kind === kind).map((r) => r.cents))
   const [automatic, returned] = [ofKind('saving'), ofKind('return')]
@@ -184,13 +192,15 @@ export function forecast(input: ForecastInput) {
     advances,
     debitCents,
     chargingPayments,
+    /** Before the reduction, so a screen can preview a new one. */
+    excessCents: excess,
     overageCents,
     reserves,
     cashCents,
     availableCents,
     allocation,
     lenders,
-    gapCents: Math.max(0, -availableCents),
+    gapCents,
     savings: { netCents, closes, sumCents: closes.general === null || closes.investment === null || closes.travel === null ? null : closes.general + closes.investment + closes.travel, tone },
     incompleteReceiptIds: [...incomplete],
   }
