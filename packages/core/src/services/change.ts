@@ -47,6 +47,10 @@ export const ENTITIES = {
   productAlias: schema.productAlias,
   receiptReading: schema.receiptReading,
   storeAlias: schema.storeAlias,
+  lender: schema.lender,
+  budgetMonth: schema.budgetMonth,
+  budgetRow: schema.budgetRow,
+  agentBudgetGrant: schema.agentBudgetGrant,
 } as const
 
 export type Entity = keyof typeof ENTITIES

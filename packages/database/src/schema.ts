@@ -162,6 +162,8 @@ export const budgetCategory = sqliteTable(
     position: integer('position').notNull(),
     /** Food goes into the pantry and counts in the trip summary. Cat litter and gifts do not. */
     isFood: bool('is_food').notNull().default(false),
+    /** Which part of the money plan this budget feeds. A tag on an existing budget, one budget per role. */
+    role: text('role', { enum: ['grocery', 'leisure', 'pet', 'charging'] }),
     removedAt: time('removed_at'),
   },
   (t) => [key(t)],
@@ -199,9 +201,102 @@ export const paymentCard = sqliteTable(
     name: text('name').notNull(),
     isUsual: bool('is_usual').notNull().default(false),
     position: integer('position').notNull(),
+    /** Null until a person says. Never guessed, so old receipts on it stay incomplete rather than wrong. */
+    kind: text('kind', { enum: ['debit', 'credit'] }),
+    /** Who a credit method is paid back to. Checked by the changes, as SQLite cannot add a two-column link to an existing table. */
+    lenderId: text('lender_id'),
     removedAt: time('removed_at'),
   },
   (t) => [key(t)],
+)
+
+/** A card or a loan that money is paid back to. */
+export const lender = sqliteTable(
+  'lender',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    position: integer('position').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t)],
+)
+
+/** Hundredths of a percent, so 4500 is 45%. */
+export interface MonthSplit {
+  savings: number
+  travel: number
+  debt: number
+}
+
+export interface Openings {
+  general: number | null
+  investment: number | null
+  travel: number | null
+}
+
+/** A month the household has planned, such as 2027-01. */
+export const budgetMonth = sqliteTable(
+  'budget_month',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    /** Goes up with every change to the plan, so a save made from an older screen is refused. */
+    version: integer('version').notNull().default(1),
+    advanceCardId: text('advance_card_id'),
+    chargingCardId: text('charging_card_id'),
+    split: json<MonthSplit>('split').notNull(),
+    debtSplit: json<{ lenderId: string; weight: number }[]>('debt_split').notNull(),
+    overageReductionCents: integer('overage_reduction_cents').notNull().default(0),
+    investmentCents: integer('investment_cents').notNull().default(0),
+    goalCents: integer('goal_cents'),
+    /** Net savings at or below this show fully red. */
+    lowCents: integer('low_cents'),
+    openings: json<Openings>('openings').notNull(),
+    startedAt: time('started_at').notNull(),
+    startedBy: text('started_by').notNull(),
+  },
+  (t) => [key(t), link(t, t.advanceCardId, () => paymentCard), link(t, t.chargingCardId, () => paymentCard)],
+)
+
+/** A dated line in one half of a planned month. */
+export const budgetRow = sqliteTable(
+  'budget_row',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    month: text('month').notNull(),
+    half: integer('half').notNull(),
+    kind: text('kind', { enum: ['income', 'reimbursement', 'bill', 'saving', 'correction', 'return'] }).notNull(),
+    name: text('name').notNull(),
+    day: integer('day').notNull(),
+    /** Only a bank correction can be below zero. */
+    cents: integer('cents').notNull(),
+    /** Pay above the usual take-home, such as a temporary raise. January starts without it. */
+    increaseCents: integer('increase_cents').notNull().default(0),
+    isReviewedMonthly: bool('is_reviewed_monthly').notNull().default(false),
+    /** Copied unseen this month. Its amount still counts. */
+    isToReview: bool('is_to_review').notNull().default(false),
+    position: integer('position').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.month, () => budgetMonth), index('budget_row_month').on(t.householdId, t.month)],
+)
+
+/** A person let one chat connection see income, balances and debt. Connections from before v3 have none. */
+export const agentBudgetGrant = sqliteTable(
+  'agent_budget_grant',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    userId: text('user_id').notNull(),
+    clientId: text('client_id').notNull(),
+    grantedBy: text('granted_by').notNull(),
+    grantedAt: time('granted_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), index('agent_budget_grant_client').on(t.userId, t.clientId)],
 )
 
 export const store = sqliteTable(
@@ -215,6 +310,8 @@ export const store = sqliteTable(
     position: integer('position').notNull(),
     /** A store seen on a receipt, but not one the household chose to prefer. */
     isPreferred: bool('is_preferred').notNull().default(true),
+    /** Charging here is on the utility bill, so it is shown but never paid again. */
+    isHomeCharger: bool('is_home_charger').notNull().default(false),
     removedAt: time('removed_at'),
   },
   (t) => [key(t)],
@@ -529,6 +626,8 @@ export const receipt = sqliteTable(
     printedSubtotalCents: integer('printed_subtotal_cents'),
     /** A person looked at items that do not match the printed subtotal, and said they are right. */
     isTaxAccepted: bool('is_tax_accepted').notNull().default(false),
+    /** A person said this charging really was paid with another method than the month's charging card. */
+    isMethodChecked: bool('is_method_checked').notNull().default(false),
     /** A person chose the budget, so another store does not change it. */
     isCategoryChosen: bool('is_category_chosen').notNull().default(false),
     /** Goes up with every edit, so nobody confirms numbers they have not seen. */
