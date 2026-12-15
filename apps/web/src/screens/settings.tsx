@@ -276,7 +276,7 @@ export function Appearance() {
           <Column>
             <Segments label="Mode" options={MODES} value={look.mode} onChange={(mode) => void pick({ mode })} />
             <Section title="Colour">
-              <div role="radiogroup" aria-label="Colour" className="grid grid-cols-3 gap-x-2 gap-y-4">
+              <div role="radiogroup" aria-label="Colour" className="grid grid-cols-3 gap-x-2.5 gap-y-4">
                 {(Object.keys(THEMES) as ThemeName[]).map((theme) => (
                   <button key={theme} type="button" role="radio" aria-checked={theme === look.theme} onClick={() => void pick({ theme })} className={cn('flex flex-col items-center gap-2.5 py-2 text-[15px] font-medium', theme === look.theme && 'font-semibold')}>
                     <span style={{ background: THEMES[theme].light.fill }} className={cn('flex size-14 items-center justify-center rounded-full text-white', theme === look.theme && 'ring-2 ring-foreground ring-offset-3 ring-offset-background')}>{theme === look.theme && <Check aria-hidden size={24} />}</span>

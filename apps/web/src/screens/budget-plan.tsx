@@ -71,7 +71,7 @@ export function Totals({ data }: { data: PlanData }) {
   // Until the alerts above are dealt with, a figure may be counted twice or have no lender yet.
   const notFinal = data.isFinal ? '' : ', not final'
   return (
-    <div className="grid grid-cols-2 gap-2.5">
+    <div className="grid grid-cols-2 gap-2.5 wide:gap-6">
       <Link href={settleHref(data.month)} className={tile}>
         <span className="text-sm text-muted-foreground">Savings{notFinal}</span>
         <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: tone === null ? 'transparent' : toneColour(tone) }} /><span className="money text-[19px] font-semibold">{formatMoney(forecast.savings.netCents)}</span></span>
@@ -99,7 +99,7 @@ export function CashFlow({ month }: { month: string }) {
   return (
     <>
       {plan.rowsToReview > 0 && <p role="status" className="rounded-xl bg-warning px-4 py-3 font-medium text-warning-foreground">{plural(plan.rowsToReview, 'bill')} to check. Tap one to change it or say it’s the same.</p>}
-      <div className="contents wide:grid wide:grid-cols-2 wide:items-start wide:gap-4">
+      <div className="contents wide:grid wide:grid-cols-2 wide:items-start wide:gap-6">
         {forecast.halves.map((h) => (
           <Section key={h.half} title={h.half === 1 ? 'First half' : 'Second half'} side={<span className="money text-[15px] font-medium">{formatMoney(h.endCents)} left</span>}>
             <Rows>
@@ -237,7 +237,7 @@ function SettleForm({ data }: { data: PlanData }) {
     <>
       <Body className="gap-4">
         {!data.isFinal && <p role="status" className="rounded-xl bg-warning px-4 py-3 font-medium text-warning-foreground">Not final yet: {[...data.setupIssues.map((issue) => SETUP_ALERTS[issue].toLowerCase()), ...(data.incomplete.length > 0 ? [`say how ${plural(data.incomplete.length, 'receipt')} ${data.incomplete.length === 1 ? 'was' : 'were'} paid`] : [])].join(', ')}.</p>}
-        <div className="sticky top-0 z-10 -mx-1 grid grid-cols-2 gap-2.5 bg-background px-1 pb-1">
+        <div className="sticky top-0 z-10 -mx-1 grid grid-cols-2 gap-2.5 bg-background wide:gap-6 px-1 pb-1">
           <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Savings</span><span className="money text-[19px] font-semibold">{formatMoney(netCents)}</span></Card>
           <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Extra payments</span><span className="money text-[19px] font-semibold">{formatMoney(extraCents)}</span></Card>
         </div>
