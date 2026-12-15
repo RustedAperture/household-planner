@@ -14,7 +14,7 @@ const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt 
 
 - Start with get_overview. It has today's date, the plan, the weekly plan, favourites and what the household wants you to know.
 - All money is in whole cents. Dates are YYYY-MM-DD. Ids come from the read tools.
-- A shopping list never changes by itself. After you change dinners, recipes, sauces or the pantry, look at preview_list_changes for each open trip, tell the person what it says, and use remake_list when they want it.
+- A shopping list never changes by itself. After you change dinners, recipes, sauces, baking on a trip or the pantry, look at preview_list_changes for each open trip, tell the person what it says, and use remake_list when they want it.
 - Never make up an amount, a price or a receipt line. Leave it empty (null) and say what is missing. When you give a price, say where it came from in priceSource.
 - Receipts you save are drafts. Only a person can confirm one, and it counts in the budget only then. Copy each line's printed text into rawText, and set isNameUnsure when you are guessing what it means. The lines, tax and discount must add up to the total. If they do not, say so.
 - A receipt from just before a pay period starts can be for either one. When get_receipt shows "periodsToAsk", ask the person which of the two it is for and set it with update_receipt.
@@ -40,6 +40,7 @@ const VIEWS: Record<string, Reply> = {
   list_dinners: view('Every saved dinner with its type, tags, rating and source.', z.object({}), (actor) => read(db(), actor, 'dinners', {})),
   list_breakfasts_and_snacks: view('The breakfasts, lunches and snacks the household picks from by mood, the kinds of each with what they need, and what is at home or on the next list.', z.object({}), (actor) => read(db(), actor, 'usuals', {})),
   list_sauces: view('Every saved sauce, how many dinners a batch makes, and how many the batch at home still covers.', z.object({}), (actor) => read(db(), actor, 'sauces', {})),
+  list_baking: view('Every saved baking recipe, and its entry on the latest shopping trip it is on: bakedAt is null until a person bakes it.', z.object({}), (actor) => read(db(), actor, 'baking', {})),
   get_dinner: view('One dinner, or one sauce by its id as dinnerId, with ingredients, steps, sauces, notes and history. Give plannedId to see it as planned for one day. Keep "rev" for edit_recipe.', z.object({ dinnerId: id.optional(), plannedId: id.optional() }), (actor, input) => read(db(), actor, 'dinner', input)),
   get_pantry: view('What is at home, where it is, how many dinners it still makes, and which planned dinners use it.', z.object({}), (actor) => read(db(), actor, 'pantry', {})),
   list_trips: view('Open and earlier shopping trips, and the dates the next one would have.', z.object({}), (actor) => read(db(), actor, 'trips', {})),
@@ -82,6 +83,9 @@ const WRITES: Record<string, Write> = {
   remove_breakfast_or_snack: { name: 'removeUsual', about: 'Take one out of the rotation.', isRemoving: true },
   add_sauce: { name: 'addSauce', newId: 'sauceId', about: 'Save a new sauce. "makes" is how many dinners one batch is enough for. The amounts are for the whole batch.' },
   set_sauces: { name: 'setSauces', about: 'Choose all the sauces that go with a dinner, for every date ("all") or for one planned day ("day"). Send the complete list. An empty list takes them off.' },
+  add_baking: { name: 'addBaking', newId: 'bakingId', about: 'Save a new baking recipe, such as cookies or brownies. It is never planned on a day; put it on a shopping trip with bake_this_trip.' },
+  bake_this_trip: { name: 'bakeThisTrip', newId: 'bakeId', about: 'Put a baking recipe on the next shopping trip, so its list plans what the recipe needs. The list changes only through remake_list.' },
+  take_off_trip: { name: 'takeOffTrip', about: 'Take a baking recipe off its trip. Only a person can say it is baked.', isRemoving: true },
   update_dinner: { name: 'updateDinner', about: 'Change a dinner’s or a sauce’s name, type, source, link, note, tags or photo, or how many dinners a sauce makes.' },
   edit_recipe: { name: 'editRecipe', about: 'Replace a dinner’s or a sauce’s ingredients and steps, for every date ("all") or for one planned day ("day"). "all" with a plannedId also makes that day’s own version the recipe. Keep the ids of parts you did not remove. seenRev is "rev" from get_dinner.' },
   remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner or sauce. Its history stays.', isRemoving: true },

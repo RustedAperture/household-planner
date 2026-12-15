@@ -69,6 +69,12 @@ test('an approved agent works within the household’s rules until it is disconn
   await agent.call('plan_dinner', { day: free.day, dinnerId: dinner.id })
   await expect(page.getByRole('button', { name: /Chana masala/ })).toHaveCount(2)
 
+  // Baking goes on a trip. Only a person says it is baked.
+  const { bakingId } = (await agent.call('add_baking', { name: 'Brownies', recipe: { ingredients: [{ food: 'Walnuts', amount: 100, unit: 'g' }], steps: [] } })).value
+  expect(await agent.call('bake_this_trip', { dinnerId: bakingId })).toMatchObject({ isError: false })
+  expect((await agent.call('list_baking')).value).toMatchObject([{ name: 'Brownies', bake: { bakedAt: null } }])
+  expect(tools.filter((t) => /baked/.test(t.name))).toEqual([])
+
   // A lost answer makes agents send things twice.
   const receipt = { store: 'Corner Market', boughtOn: overview.today, totalCents: 777, lines: [{ rawText: 'APPL GALA', name: 'Gala apples', isNameUnsure: true, cents: 777 }], retryKey: 'receipt-from-photo-1' }
   const [one, two] = [await agent.call('save_receipt', receipt), await agent.call('save_receipt', receipt)]
