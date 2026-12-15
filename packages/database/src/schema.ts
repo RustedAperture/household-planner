@@ -234,6 +234,8 @@ export interface Openings {
   general: number | null
   investment: number | null
   travel: number | null
+  /** Months started before the house pool existed have none. */
+  pool?: number | null
 }
 
 /** A month the household has planned, such as 2027-01. */
@@ -268,7 +270,7 @@ export const budgetRow = sqliteTable(
     id: text('id').notNull(),
     month: text('month').notNull(),
     half: integer('half').notNull(),
-    kind: text('kind', { enum: ['income', 'reimbursement', 'bill', 'saving', 'correction', 'return'] }).notNull(),
+    kind: text('kind', { enum: ['income', 'reimbursement', 'bill', 'saving', 'aside', 'fromPool', 'correction', 'return'] }).notNull(),
     name: text('name').notNull(),
     day: integer('day').notNull(),
     /** Only a bank correction can be below zero. */

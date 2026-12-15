@@ -15,7 +15,7 @@ function plan(input: Partial<ForecastInput> = {}): ForecastInput {
     debtSplit: [],
     overageReductionCents: 0,
     investmentCents: 0,
-    openings: { general: 0, investment: 0, travel: 0 },
+    openings: { general: 0, investment: 0, travel: 0, pool: null },
     goalCents: null,
     lowCents: null,
     ...input,
@@ -150,16 +150,25 @@ describe('chequing and savings', () => {
       rows: [row('income', 1000_00), row('saving', 300_00), row('return', 50_00, 2)],
       split: { savings: 5000, travel: 5000, debt: 0 },
       investmentCents: 100_00,
-      openings: { general: 1000_00, investment: 2000_00, travel: 500_00 },
+      openings: { general: 1000_00, investment: 2000_00, travel: 500_00, pool: null },
       goalCents: 600_00,
       lowCents: 200_00,
     }))
     expect(result.allocation).toEqual({ savings: 375_00, travel: 375_00, debt: 0 })
-    expect(result.savings).toEqual({ netCents: 300_00 + 375_00 + 375_00 - 50_00, closes: { general: 1000_00 + 200_00 + 375_00 - 50_00, investment: 2100_00, travel: 875_00 }, sumCents: 1525_00 + 2100_00 + 875_00, tone: 1 })
+    expect(result.savings).toEqual({ netCents: 300_00 + 375_00 + 375_00 - 50_00, closes: { general: 1000_00 + 200_00 + 375_00 - 50_00, investment: 2100_00, travel: 875_00, pool: null }, sumCents: 1525_00 + 2100_00 + 875_00, tone: 1 })
+  })
+
+  it('takes money set aside out of chequing into the pool, never into savings', () => {
+    const result = forecast(plan({
+      rows: [row('income', 1000_00), row('saving', 300_00), row('aside', 200_00), row('fromPool', 80_00, 2)],
+      openings: { general: 1000_00, investment: 0, travel: 0, pool: 900_00 },
+    }))
+    expect(result.cashCents).toBe(580_00)
+    expect(result.savings).toMatchObject({ netCents: 300_00 + 580_00, closes: { general: 1000_00 + 300_00 + 580_00, pool: 900_00 + 200_00 - 80_00 }, sumCents: 1880_00 })
   })
 
   it('leaves the close unknown until an opening is typed', () => {
-    const result = forecast(plan({ openings: { general: null, investment: 0, travel: 0 } }))
+    const result = forecast(plan({ openings: { general: null, investment: 0, travel: 0, pool: null } }))
     expect(result.savings.closes.general).toBeNull()
     expect(result.savings.sumCents).toBeNull()
   })

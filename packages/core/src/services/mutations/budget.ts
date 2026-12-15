@@ -73,7 +73,7 @@ export const budgetMutations = {
       ...seen,
       rowId: id,
       half,
-      kind: z.enum(['income', 'reimbursement', 'bill', 'saving', 'correction']),
+      kind: z.enum(['income', 'reimbursement', 'bill', 'saving', 'aside', 'fromPool', 'correction']),
       name,
       day: z.int().min(1).max(31),
       cents: signedCents,
@@ -135,7 +135,7 @@ export const budgetMutations = {
       lowCents: cents.nullable().optional(),
       advanceCardId: id.nullable().optional(),
       chargingCardId: id.nullable().optional(),
-      openings: z.object({ general: cents.nullable(), investment: cents.nullable(), travel: cents.nullable() }).optional(),
+      openings: z.object({ general: cents.nullable(), investment: cents.nullable(), travel: cents.nullable(), pool: cents.nullable().optional() }).optional(),
     }),
     run(change, { month, version, ...patch }) {
       const plan = planToEdit(change, month, version)
@@ -146,7 +146,8 @@ export const budgetMutations = {
       // A card that stopped being usable stays until a person picks another, so it never blocks saving something else.
       if (patch.advanceCardId && patch.advanceCardId !== plan.advanceCardId) needPayable(change, patch.advanceCardId)
       if (patch.chargingCardId && patch.chargingCardId !== plan.chargingCardId) needPayable(change, patch.chargingCardId)
-      change.update('budgetMonth', month, patch)
+      const { openings, ...rest } = patch
+      change.update('budgetMonth', month, { ...rest, ...(openings && { openings: { ...openings, pool: openings.pool !== undefined ? openings.pool : (plan.openings.pool ?? null) } }) })
     },
   }),
 
@@ -161,14 +162,14 @@ export const budgetMutations = {
   }),
 }
 
-const COPIED = new Set(['income', 'reimbursement', 'bill', 'saving'])
+const COPIED = new Set(['income', 'reimbursement', 'bill', 'saving', 'aside'])
 
 function startMonth(change: Change, month: string) {
   const { db, householdId } = change
   if (monthOf(db, householdId, month)) return
   const earlier = db.select().from(budgetMonth).where(eq(budgetMonth.householdId, householdId)).all().filter((m) => m.id < month).sort((a, b) => a.id.localeCompare(b.id)).at(-1)
   // Worked out now and stored, so later edits to the earlier month never reach this one.
-  const closes = earlier ? forecastFor(db, householdId, earlier.id)!.forecast.savings.closes : { general: null, investment: null, travel: null }
+  const closes = earlier ? forecastFor(db, householdId, earlier.id)!.forecast.savings.closes : { general: null, investment: null, travel: null, pool: null }
   // A card or lender removed since is left for a person to replace, never carried into a new month.
   const usable = (cardId: string | null | undefined) => (cardId && payableCard(db, householdId, cardId) ? cardId : null)
   change.insert('budgetMonth', {

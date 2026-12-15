@@ -84,9 +84,9 @@ export function Totals({ data }: { data: PlanData }) {
   )
 }
 
-const KIND_NAMES = { income: 'Income', reimbursement: 'Reimbursement', bill: 'Bill', saving: 'Automatic saving', correction: 'Bank correction', return: 'Back from savings', advance: 'Advance', debit: 'Debit spending', charging: 'Away charging' } as const
+const KIND_NAMES = { income: 'Income', reimbursement: 'Reimbursement', bill: 'Bill', saving: 'Automatic saving', aside: 'Set aside', fromPool: 'From the pool', correction: 'Bank correction', return: 'Back from savings', advance: 'Advance', debit: 'Debit spending', charging: 'Away charging' } as const
 type EditableKind = Exclude<PlanRow['kind'], 'return'>
-const EDITABLE: EditableKind[] = ['income', 'reimbursement', 'bill', 'saving', 'correction']
+const EDITABLE: EditableKind[] = ['income', 'reimbursement', 'bill', 'saving', 'aside', 'fromPool', 'correction']
 
 /** Each half's dated money in and out, with what remains after each line. */
 export function CashFlow({ month }: { month: string }) {
@@ -312,7 +312,9 @@ function Savings({ data, allocation }: { data: PlanData; allocation: { savings: 
         <Row><span className="flex-1">Investments</span><span className="money font-medium">{money(shown.investment)}</span></Row>
         <Row><span className="flex-1">Travel</span><span className="money font-medium">{money(shown.travel)}</span></Row>
         <Row><span className="flex-1 font-semibold">All together</span><span className="money font-semibold">{money(sum)}</span></Row>
+        <Row><span className="flex-1">House pool, already spoken for</span><span className={cn('money font-medium', (closes.pool ?? 0) < 0 && 'text-warning-foreground')}>{money(closes.pool)}</span></Row>
       </Rows>
+      {(closes.pool ?? 0) < 0 && <p className="text-sm text-warning-foreground">The house pool goes below $0 this month.</p>}
       {plan!.goalCents !== null && <p className="text-sm text-muted-foreground">Usual monthly goal {formatMoney(plan!.goalCents)}. A guide, never a limit.</p>}
     </Section>
   )
@@ -349,7 +351,7 @@ function SetUpForm({ data }: { data: PlanData }) {
   const text = (cents: number | null) => (cents === null ? '' : formatMoney(cents).replace('$', ''))
   const [advanceCardId, setAdvanceCardId] = useState(plan.advanceCardId ?? '')
   const [chargingCardId, setChargingCardId] = useState(plan.chargingCardId ?? '')
-  const [typed, setTyped] = useState({ general: text(plan.openings.general), investment: text(plan.openings.investment), travel: text(plan.openings.travel), invest: text(plan.investmentCents), goal: text(plan.goalCents), low: text(plan.lowCents) })
+  const [typed, setTyped] = useState({ general: text(plan.openings.general), investment: text(plan.openings.investment), travel: text(plan.openings.travel), pool: text(plan.openings.pool ?? null), invest: text(plan.investmentCents), goal: text(plan.goalCents), low: text(plan.lowCents) })
   const save = useChange('saveMonthPlan')
   const read = (value: string) => (value.trim() === '' ? null : parseMoney(value))
   const isReadable = Object.values(typed).every((v) => v.trim() === '' || (parseMoney(v) ?? -1) >= 0)
@@ -378,13 +380,14 @@ function SetUpForm({ data }: { data: PlanData }) {
               {money('general', 'General savings')}
               {money('investment', 'Investments')}
               {money('travel', 'Travel')}
+              {money('pool', 'House pool', 'Money set aside for bills to come. Not counted as savings.')}
             </Section>
           </Column>
         </Columns>
       </Body>
       <Footer>
         <Button disabled={save.isBusy || !isReadable} onClick={async () => {
-          const done = await save.run({ month: data.month, version: plan.version, advanceCardId: advanceCardId || null, chargingCardId: chargingCardId || null, openings: { general: read(typed.general), investment: read(typed.investment), travel: read(typed.travel) }, investmentCents: read(typed.invest) ?? 0, goalCents: read(typed.goal), lowCents: read(typed.low) })
+          const done = await save.run({ month: data.month, version: plan.version, advanceCardId: advanceCardId || null, chargingCardId: chargingCardId || null, openings: { general: read(typed.general), investment: read(typed.investment), travel: read(typed.travel), pool: read(typed.pool) }, investmentCents: read(typed.invest) ?? 0, goalCents: read(typed.goal), lowCents: read(typed.low) })
           if (done) toast('Saved')
         }}>Save</Button>
       </Footer>

@@ -17,7 +17,7 @@ export const previewInput = z.object({
       z.object({
         rowId: id.optional().describe('Leave out to add a line.'),
         half: z.union([z.literal(1), z.literal(2)]).optional(),
-        kind: z.enum(['income', 'reimbursement', 'bill', 'saving', 'correction']).optional(),
+        kind: z.enum(['income', 'reimbursement', 'bill', 'saving', 'aside', 'fromPool', 'correction']).optional(),
         name: name.optional(),
         day: z.int().min(1).max(31).optional(),
         cents: signedCents.optional(),

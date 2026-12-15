@@ -14,7 +14,7 @@ export interface DebtWeight {
   weight: number
 }
 
-export type RowKind = 'income' | 'reimbursement' | 'bill' | 'saving' | 'correction' | 'return'
+export type RowKind = 'income' | 'reimbursement' | 'bill' | 'saving' | 'aside' | 'fromPool' | 'correction' | 'return'
 export type Role = 'grocery' | 'leisure' | 'pet' | 'charging'
 type AdvanceRole = Exclude<Role, 'charging'>
 const ADVANCE_ROLES: readonly AdvanceRole[] = ['grocery', 'leisure', 'pet']
@@ -59,7 +59,7 @@ export interface ForecastInput {
   debtSplit: readonly DebtWeight[]
   overageReductionCents: Cents
   investmentCents: Cents
-  openings: { general: Cents | null; investment: Cents | null; travel: Cents | null }
+  openings: { general: Cents | null; investment: Cents | null; travel: Cents | null; pool: Cents | null }
   goalCents: Cents | null
   lowCents: Cents | null
 }
@@ -86,7 +86,7 @@ export interface LenderPayment {
   totalCents: Cents
 }
 
-const OUT: Record<RowKind, 1 | -1> = { income: 1, reimbursement: 1, correction: 1, return: 1, bill: -1, saving: -1 }
+const OUT: Record<RowKind, 1 | -1> = { income: 1, reimbursement: 1, correction: 1, return: 1, fromPool: 1, bill: -1, saving: -1, aside: -1 }
 
 export const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
 const sum = (values: Iterable<Cents>) => [...values].reduce((a, b) => a + b, 0)
@@ -186,6 +186,8 @@ export function forecast(input: ForecastInput) {
     general: openings.general === null ? null : openings.general + automatic - input.investmentCents + allocation.savings - returned,
     investment: openings.investment === null ? null : openings.investment + input.investmentCents,
     travel: openings.travel === null ? null : openings.travel + allocation.travel,
+    // Money set aside for bills to come is already spoken for, so it stays out of net savings and their sum.
+    pool: openings.pool === null ? null : openings.pool + ofKind('aside') - ofKind('fromPool'),
   }
   const netCents = automatic + allocation.savings + allocation.travel - returned
   const low = input.lowCents ?? 0

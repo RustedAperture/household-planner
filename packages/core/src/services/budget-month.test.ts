@@ -196,6 +196,18 @@ describe('starting a month', () => {
     expect(planOf(home, '2027-02').forecast!.halves[1]!.entries.find((e) => e.name === 'Phone')).toMatchObject({ day: 28 })
   })
 
+  it('carries the pool forward, copying what is set aside but not what was taken out', () => {
+    const home = testHousehold()
+    startedMonth(home, '2027-01')
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), openings: { general: 0, investment: 0, travel: 0, pool: 900_00 } })
+    addRow(home, '2027-01', { kind: 'aside', name: 'House', cents: 200_00 })
+    addRow(home, '2027-01', { kind: 'fromPool', name: 'Tax top-up', cents: 80_00 })
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version: versionOf(home, '2027-01'), openings: { general: 5_00, investment: 0, travel: 0 } })
+    home.run(home.alex, 'startMonth', { month: '2027-02' })
+    expect(rowsIn(home, '2027-02').map((r) => r.kind)).toEqual(['aside'])
+    expect(planOf(home, '2027-02').plan!.openings.pool).toBe(1020_00)
+  })
+
   it('starts January with usual pay', () => {
     const home = testHousehold()
     startedMonth(home, '2026-12')
@@ -227,7 +239,7 @@ describe('starting a month', () => {
     home.run(home.alex, 'startMonth', { month: '2027-02' })
     addRow(home, '2027-01', { kind: 'saving', name: 'More savings', cents: 50_00 })
     home.run(home.alex, 'setBudgets', { fromPeriod: '2027-01-1', amounts: [{ categoryId: home.groceries, cents: 400_00 }] })
-    expect(planOf(home, '2027-02').plan!.openings).toEqual({ general: 1200_00, investment: 0, travel: 0 })
+    expect(planOf(home, '2027-02').plan!.openings).toEqual({ general: 1200_00, investment: 0, travel: 0, pool: null })
     expect(read(home.db, home.alex, 'budget', { period: '2027-02-1' }, home.now).categories[0]).toMatchObject({ limitCents: 300_00 })
     expect(read(home.db, home.alex, 'budget', { period: '2027-01-2' }, home.now).categories[0]).toMatchObject({ limitCents: 400_00 + 400_00 })
   })

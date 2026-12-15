@@ -125,6 +125,17 @@ Deduct debit in full on the purchase date, in its calendar month, even if shoppi
 
 For example, a May 30 purchase assigned to the first half of June counts toward June spending. Without a split, the full credit charge belongs to June. With three equal shares, two count in June and one in July. In either case a debit purchase instead reduces chequing once in May and adds no card payment.
 
+## 20. House pool
+
+Some bills come only every few months or once a year, such as property tax or a vet visit. The household pays toward them monthly into a pool, a separate account. That money is already spoken for, so it is not savings.
+
+- A "Set aside" line leaves chequing on its day like a bill. Each new month copies it.
+- It never counts in net savings, general savings or the savings sum.
+- When a big bill comes due, pay it as usual from chequing or a card. Then record the money moved back as a "From the pool" line, which adds to chequing. It is not copied to the next month.
+- The pool has its own opening balance in month setup and its own projected close: the opening, plus money set aside, less money taken out. A close below zero is a warning, never a block.
+
+**Illustration with invented amounts.** The pool opens at $900. Setting aside $200 and taking out $80 for a tax instalment closes it at $1,020, and net savings do not change.
+
 ## Design calls for the builder
 
 - Use household-scoped monthly inputs and the existing receipt and period records. Derive forecasts once in core for web and MCP. Avoid a parallel ledger of receipt copies.

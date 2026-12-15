@@ -120,7 +120,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 ## Money plan
 
-- A month has a plan once someone starts it (`budget_month`, id `YYYY-MM`). Starting copies the last started month: income, reimbursements, bills and savings, cards, percentages and goals. Bills marked "check each month" start flagged. January starts without temporary pay increases. Openings are the earlier month's worked-out closing balances, stored then, so later edits never reach back.
+- A month has a plan once someone starts it (`budget_month`, id `YYYY-MM`). Starting copies the last started month: income, reimbursements, bills, savings and money set aside for the house pool, cards, percentages and goals. Bills marked "check each month" start flagged. January starts without temporary pay increases. Openings, including the house pool (outside savings), are the earlier month's worked-out closing balances, stored then, so later edits never reach back.
 - A started month also keeps its own amount for each budget in each of its two halves, so changing a budget from an earlier period stops at it, even at its own second half. Settings shows where. Each half copies the same half of the month before, unless someone set an amount to start after that month.
 - Each line (`budget_row`) belongs to a half and a day. Only a bank correction can be below zero. A "back from savings" line is made only by returning money in Settle up, and can be removed but not changed. A chat's preview follows the same rules as saving.
 - Every change to a month takes the version the person saw, and is refused if someone else changed it since. The version goes up outside `change_log`, so undo still works on lines.
