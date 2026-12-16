@@ -1,5 +1,6 @@
 import { actorFor, change, isMembershipRemoved, RemovedError, RuleError, type Actor, type MutationRequest, type MutationResult } from '@planner/core'
 import { auth } from './auth'
+import { readBody } from './body'
 import { db } from './db'
 import { env } from './env'
 import { announce } from './live'
@@ -48,8 +49,7 @@ export async function respond(run: () => Response | Promise<Response>): Promise<
 }
 
 export async function readJson(request: Request, mostBytes = 2_000_000): Promise<unknown> {
-  const text = await request.text()
-  if (text.length > mostBytes) throw new RuleError('too-big', 'That is too big to save.')
+  const text = (await readBody(request, mostBytes)).toString()
   try {
     return JSON.parse(text)
   } catch {

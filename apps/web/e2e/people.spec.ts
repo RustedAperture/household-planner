@@ -103,3 +103,11 @@ test('each person picks the day Home starts on', async ({ app, browser }) => {
     await expect(page.getByRole('button', { name: /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+: / }).first()).toHaveAccessibleName(new RegExp(`^${weekStart}, `))
   }
 })
+
+test('a stranger cannot fill the server’s memory with a huge request', async ({ app }) => {
+  const body = 'a'.repeat(5_000_000)
+  for (const path of ['/api/invite', '/api/auth/sign-in/magic-link']) {
+    const response = await fetch(app.url + path, { method: 'POST', body, headers: { origin: app.url, 'content-type': 'application/json' } })
+    expect(await response.json()).toMatchObject({ code: 'too-big' })
+  }
+})
