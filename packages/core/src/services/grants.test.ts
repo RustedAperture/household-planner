@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
+import { desc, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { hasBudgetGrant, read, type RuleError } from '../index'
 import { testHousehold } from './household.testing'
@@ -38,6 +39,17 @@ describe('full budget access for a chat', () => {
     home.run(home.alex, 'setAgentBudgetAccess', { userId: home.alex.userId, clientId: chat.agentId, isGranted: true })
     home.run(home.alex, 'disconnectAgent', { userId: home.alex.userId, clientId: chat.agentId })
     connect(home)
+    expect(hasBudgetGrant(home.db, chat)).toBe(false)
+  })
+
+  it('cannot be turned back on by the other person through an old value', () => {
+    const home = testHousehold()
+    const chat = connect(home)
+    const input = { userId: home.alex.userId, clientId: chat.agentId }
+    home.run(home.alex, 'setAgentBudgetAccess', { ...input, isGranted: true })
+    home.run(home.alex, 'setAgentBudgetAccess', { ...input, isGranted: false })
+    const { seq } = home.db.select().from(schema.changeLog).where(eq(schema.changeLog.entity, 'agentBudgetGrant')).orderBy(desc(schema.changeLog.seq)).get()!
+    expect(home.tryRun(home.sam, 'restoreValue', { seq })).toMatchObject({ ok: false, code: 'nothing-to-undo' })
     expect(hasBudgetGrant(home.db, chat)).toBe(false)
   })
 

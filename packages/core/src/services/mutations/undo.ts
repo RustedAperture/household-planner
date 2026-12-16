@@ -84,13 +84,13 @@ export const undoMutations = {
     },
   }),
 
-  /** Puts my value back after someone replaced it. Refused if it has changed again since. */
+  /** Puts my value on a list item back after someone replaced it. Refused if it has changed again since. Nothing else can go back this way, as it would skip that change's own rules. */
   restoreValue: mutation({
     area: 'undo',
     input: z.object({ seq: z.int() }),
     run(change, { seq }) {
       const c = change.db.select().from(changeLog).where(and(eq(changeLog.householdId, change.householdId), eq(changeLog.seq, seq))).get()
-      if (!c || c.field === '*' || c.entity === 'member') throw new RuleError('nothing-to-undo', 'There is nothing to undo.')
+      if (!c || c.field === '*' || c.entity !== 'tripItem') throw new RuleError('nothing-to-undo', 'There is nothing to undo.')
       const last = lastChange(change.db, change.householdId, c.entity, c.entityId, c.field)!
       if (last.seq !== seq) throw new RuleError('changed-since', `${nameOf(change, last.userId)} has changed it since.`)
       change.update(c.entity as Entity, c.entityId, { [c.field]: c.before } as never)
