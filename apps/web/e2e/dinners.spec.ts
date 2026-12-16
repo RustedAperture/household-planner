@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { addDays, longDate, monthDay, shortDate } from '@planner/core/domain'
+import { schema } from '@planner/database'
 import sharp from 'sharp'
 import { expect, test, type App } from './app'
 
@@ -533,4 +534,72 @@ test('baking goes on a trip, its list buys what it needs, and it is baked', asyn
   await button(page, 'Take Brownies off this trip').click()
   await expect(page.getByRole('region', { name: 'Baking' })).toHaveCount(0)
   await expect(ask).toContainText('Remove chocolate chips')
+})
+
+const recipePage = (recipe: Record<string, unknown>) =>
+  `<html><head><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage' }, { '@type': 'Recipe', ...recipe }] })}</script></head><body>A long story first.</body></html>`
+
+const chowMein = recipePage({
+  name: 'Chow mein',
+  recipeYield: ['4', '4 servings'],
+  recipeIngredient: ['18 oz thick chow mein noodles', '1 onion (sliced)'],
+  recipeInstructions: [{ '@type': 'HowToStep', text: 'Boil 18 oz noodles.' }],
+  publisher: { '@type': 'Organization', name: 'Made With Lau' },
+  image: '/photo.jpg',
+})
+
+test('a recipe link fills the new dinner form', async ({ importApp: app, pages, browser }) => {
+  pages.add('/photo.jpg', { type: 'image/jpeg', body: await sharp({ create: { width: 60, height: 40, channels: 3, background: '#c63' } }).jpeg().toBuffer() })
+  pages.add('/chow-mein', { body: chowMein })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners/new')
+  await page.getByLabel('Import from link').fill(`${pages.url}/chow-mein`)
+  await button(page, 'Import').click()
+
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chow mein')
+  await expect(page.getByLabel('Servings')).toHaveValue('4')
+  await expect(page.getByLabel('Amount of thick chow mein noodles')).toHaveValue('18 oz')
+  await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Boil 18 oz noodles.')
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('Made With Lau')
+  await expect(page.getByLabel('Link', { exact: true })).toHaveValue(`${pages.url}/chow-mein`)
+  await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('onion: sliced')
+  await expect(button(page, 'Change photo')).toBeVisible()
+
+  await button(page, 'Save dinner').click()
+  await expect(page.getByRole('heading', { name: 'Chow mein' })).toBeVisible()
+  const saved = app.db.select().from(schema.dinner).all().find((d) => d.name === 'Chow mein')!
+  expect(saved.recipe.ingredients).toHaveLength(2)
+  expect(saved.recipe.steps[0]!.text).toContain('{i:')
+  expect(saved).toMatchObject({ servings: 4, note: 'onion: sliced', source: 'Made With Lau', sourceUrl: `${pages.url}/chow-mein` })
+  expect(saved.photoId).not.toBeNull()
+})
+
+test('a site that refuses the app opens the paste box', async ({ importApp: app, pages, browser }) => {
+  pages.add('/blocked', { status: 403 })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners/new')
+  await page.getByLabel('Import from link').fill(`${pages.url}/blocked`)
+  await button(page, 'Import').click()
+
+  await expect(page.getByText('That site turned the app away. Paste the recipe text instead.')).toBeVisible()
+  await page.getByLabel('Paste the recipe text').fill('Toast\n\nIngredients\n2 slices bread\n\nMethod\nToast the bread.')
+  await button(page, 'Fill in').click()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Toast')
+  await expect(page.getByLabel('Amount of bread')).toHaveValue('2 slices')
+  await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Toast the bread.')
+  await expect(page.getByLabel('Link', { exact: true })).toHaveValue(`${pages.url}/blocked`)
+})
+
+test('a link that is already saved says so', async ({ importApp: app, pages, browser }) => {
+  pages.add('/chow-mein', { body: chowMein })
+  const dinnerId = randomUUID()
+  app.run('addDinner', { dinnerId, name: 'Chow mein', type: 'Carb', sourceUrl: `${pages.url}/chow-mein`, recipe: { ingredients: [], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners/new')
+  await page.getByLabel('Import from link').fill(`${pages.url}/chow-mein`)
+  await button(page, 'Import').click()
+
+  await expect(page.getByText('Already saved as')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Chow mein' })).toHaveAttribute('href', `/dinner?id=${dinnerId}`)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chow mein')
 })

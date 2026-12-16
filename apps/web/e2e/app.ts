@@ -53,6 +53,35 @@ export class FakeReader {
   }
 }
 
+/** Recipe pages on this machine, for the import. The app may fetch them only because the test lists their host. */
+export class RecipePages {
+  private readonly pages = new Map<string, { status?: number; type?: string; body?: string | Buffer }>()
+  private server = createWebServer((request, response) => {
+    const page = this.pages.get(request.url ?? '/')
+    if (!page) return response.writeHead(404).end()
+    response.writeHead(page.status ?? 200, { 'content-type': page.type ?? 'text/html' }).end(page.body ?? '')
+  })
+
+  get host() {
+    return `127.0.0.1:${(this.server.address() as AddressInfo).port}`
+  }
+
+  get url() {
+    return `http://${this.host}`
+  }
+
+  add(path: string, page: { status?: number; type?: string; body?: string | Buffer }) {
+    this.pages.set(path, page)
+  }
+
+  start = () => new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve))
+
+  stop() {
+    this.server.closeAllConnections()
+    this.server.close()
+  }
+}
+
 /** The real production server with its own folder, database and fake mail server. */
 export class App {
   private process: ChildProcess | null = null
@@ -63,13 +92,13 @@ export class App {
   alex!: Actor
   sam!: Actor
 
-  private constructor(readonly folder: string, private port: number, private smtpPort: number, private readerUrl?: string) {
+  private constructor(readonly folder: string, private port: number, private smtpPort: number, private readerUrl?: string, private importHosts?: string) {
     this.url = `http://localhost:${port}`
   }
 
-  static async start({ isDemo = false, readerUrl }: { isDemo?: boolean; readerUrl?: string } = {}) {
+  static async start({ isDemo = false, readerUrl, importHosts }: { isDemo?: boolean; readerUrl?: string; importHosts?: string } = {}) {
     if (!existsSync(server)) throw new Error('Run "pnpm build" first.')
-    const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort(), readerUrl)
+    const app = new App(await mkdtemp(path.join(tmpdir(), 'planner-')), await freePort(), await freePort(), readerUrl, importHosts)
     app.db = openDatabase(path.join(app.folder, 'planner.db'))
     migrateDatabase(app.db, migrations)
     if (isDemo) {
@@ -99,7 +128,7 @@ export class App {
 
   async boot() {
     this.process = spawn(process.execPath, [server], {
-      env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), HOSTNAME: '127.0.0.1', APP_URL: this.url, AUTH_SECRET: 'a-test-secret-that-is-long-enough-1234', DATA_DIR: this.folder, MIGRATIONS_DIR: migrations, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(this.smtpPort), MAIL_FROM: 'planner@example.com', READER_URL: this.readerUrl ?? '' },
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), HOSTNAME: '127.0.0.1', APP_URL: this.url, AUTH_SECRET: 'a-test-secret-that-is-long-enough-1234', DATA_DIR: this.folder, MIGRATIONS_DIR: migrations, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(this.smtpPort), MAIL_FROM: 'planner@example.com', READER_URL: this.readerUrl ?? '', IMPORT_PRIVATE_HOSTS: this.importHosts ?? '' },
       stdio: process.env.DEBUG_SERVER ? 'inherit' : 'ignore',
     })
     await expect.poll(() => fetch(`${this.url}/api/read/session`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(401)
@@ -187,7 +216,7 @@ export async function waitUntilSaved(page: Page) {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
 }
 
-export const test = base.extend<{ app: App; demo: App; reader: FakeReader; readingApp: App }>({
+export const test = base.extend<{ app: App; demo: App; reader: FakeReader; readingApp: App; pages: RecipePages; importApp: App }>({
   reader: async ({}, use) => {
     const reader = new FakeReader()
     await reader.start()
@@ -196,6 +225,17 @@ export const test = base.extend<{ app: App; demo: App; reader: FakeReader; readi
   },
   readingApp: async ({ reader }, use) => {
     const app = await App.start({ readerUrl: reader.url })
+    await use(app)
+    await app.stop()
+  },
+  pages: async ({}, use) => {
+    const pages = new RecipePages()
+    await pages.start()
+    await use(pages)
+    pages.stop()
+  },
+  importApp: async ({ pages }, use) => {
+    const app = await App.start({ importHosts: pages.host })
     await use(app)
     await app.stop()
   },

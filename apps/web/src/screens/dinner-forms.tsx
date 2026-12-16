@@ -1,12 +1,12 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, longDate, monthDay, parseAmount, shortDate, stepText, tagsOf, type Ingredient } from '@planner/core/domain'
+import { formatAmount, longDate, monthDay, parseAmount, readRecipeText, shortDate, siteName, stepText, tagsOf, type ImportedRecipe, type Ingredient } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
-import { useState } from 'react'
-import { useChange, useRead } from '@/client/api'
-import { back, go, useRoute } from '@/client/router'
+import { useId, useState, useSyncExternalStore } from 'react'
+import { ApiError, call, useChange, useRead } from '@/client/api'
+import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
@@ -177,6 +177,86 @@ function EasyForm({ day }: { day?: string }) {
   )
 }
 
+type FilledRecipe = Omit<ImportedRecipe, 'imageUrl'>
+
+const subscribeToConnection = (changed: () => void) => {
+  addEventListener('online', changed)
+  addEventListener('offline', changed)
+  return () => {
+    removeEventListener('online', changed)
+    removeEventListener('offline', changed)
+  }
+}
+
+const useIsOnline = () => useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true)
+
+/** Fills a new recipe from a page, or from text pasted when the page cannot be read. */
+function ImportBox({ onFill }: { onFill: (recipe: FilledRecipe, link: string, photoId: string | null) => void }) {
+  const isOnline = useIsOnline()
+  const inputId = useId()
+  const [link, setLink] = useState('')
+  const [isBusy, setIsBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [saved, setSaved] = useState<{ id: string; name: string } | null>(null)
+  const [isPasting, setIsPasting] = useState(false)
+  const [pasted, setPasted] = useState('')
+  const address = link.trim()
+
+  const importLink = async () => {
+    setIsBusy(true)
+    setFailure(null)
+    setSaved(null)
+    try {
+      // The server waits up to 10 seconds for the page and 10 more for its photo.
+      const found: { recipe: FilledRecipe; photoId: string | null; saved: { id: string; name: string } | null } = await call('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: address }), signal: AbortSignal.timeout(30_000) })
+      onFill(found.recipe, address, found.photoId)
+      setSaved(found.saved)
+      setIsPasting(false)
+    } catch (error) {
+      const isUnreadable = error instanceof ApiError && error.status === 422
+      setFailure(isUnreadable ? `${error.message} Paste the recipe text instead.` : (error as Error).message)
+      setIsPasting(isUnreadable)
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={inputId} className="text-[15px] font-medium">Import from link</label>
+        <span className="flex gap-2">
+          <Input id={inputId} type="url" inputMode="url" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => {
+            // Enter would otherwise save the whole recipe form.
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            if (address && isOnline && !isBusy) void importLink()
+          }} className="min-w-0" />
+          <Button look="outline" disabled={!address || !isOnline || isBusy} onClick={importLink}>Import</Button>
+        </span>
+        {!isOnline && <span className="text-sm text-muted-foreground">Needs a connection</span>}
+      </div>
+      {failure && <p role="status" className="text-sm text-warning-foreground">{failure}</p>}
+      {saved && <p role="status" className="text-sm text-muted-foreground">Already saved as <Link href={`/dinner?id=${saved.id}`}>{saved.name}</Link>.</p>}
+      {isPasting && (
+        <>
+          <Field label="Paste the recipe text"><TextArea value={pasted} onChange={(e) => setPasted(e.target.value)} /></Field>
+          <Button look="outline" disabled={pasted.trim() === ''} onClick={() => {
+            onFill({ ...readRecipeText(pasted), source: URL.canParse(address) ? siteName(new URL(address)) : '' }, address, null)
+            setIsPasting(false)
+            setFailure(null)
+          }}>Fill in</Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+const importedRow = (i: FilledRecipe['ingredients'][number]): IngredientRow => {
+  const text = formatAmount(i)
+  return { key: newKey(), amount: text, food: i.food, ...(i.isOptional && { isOptional: true }), exact: { text, amount: i.amount, unit: i.unit } }
+}
+
 function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' | 'sauce' | 'baking'; day?: string; id?: string; /** The dinner that a new sauce is for, to go back to. */ servedWith?: string }) {
   const [dinnerId] = useState(() => id ?? newKey())
   const [name, setName] = useState('')
@@ -189,15 +269,28 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
   const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
   const [photoId, setPhotoId] = useState<string | null>(null)
   const [tags, setTags] = useState<string[]>([])
+  const [note, setNote] = useState('')
+  const [isNoteShown, setIsNoteShown] = useState(false)
   const addDinner = useChange('addDinner')
   const addSauce = useChange('addSauce')
   const addBaking = useChange('addBaking')
   const isSauce = kind === 'sauce'
   const isDinner = kind === 'dinner'
+  const fill = (recipe: FilledRecipe, link: string, photo: string | null) => {
+    if (recipe.name) setName(recipe.name.slice(0, 120))
+    if (recipe.servings !== null) setServings(String(recipe.servings))
+    setRows(recipe.ingredients.length > 0 ? recipe.ingredients.map(importedRow) : [{ key: newKey(), amount: '', food: '' }])
+    setSteps(recipe.steps.length > 0 ? recipe.steps.map((text) => ({ key: newKey(), typed: text, minutes: '' })) : [{ key: newKey(), minutes: '' }])
+    setNote(recipe.note.slice(0, 4000))
+    setIsNoteShown(recipe.note !== '')
+    setSource(recipe.source.slice(0, 120))
+    setSourceUrl(link)
+    if (photo) setPhotoId(photo)
+  }
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      const details = { name, source, sourceUrl, photoId, recipe: toRecipe(rows, steps) }
+      const details = { name, source, sourceUrl, photoId, note, recipe: toRecipe(rows, steps) }
       const done = isSauce ? await addSauce.run({ sauceId: dinnerId, makes, ...details }) : !isDinner ? await addBaking.run({ bakingId: dinnerId, ...details }) : await addDinner.run({ dinnerId, type, tags, servings: Number(servings), day, ...details })
       if (!done) return
       if (servedWith) back(servedWith)
@@ -206,6 +299,7 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
       <Body className="gap-[22px]">
         <Columns>
           <Column>
+            <ImportBox onFill={fill} />
             <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
             {isSauce ? <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} /> : isDinner && (
               <div className="grid grid-cols-2 gap-2.5">
@@ -218,6 +312,7 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
           </Column>
           <Column>
             <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
+            {isNoteShown && <Field label="Note"><TextArea maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>}
             <div className="grid grid-cols-2 gap-2.5">
               <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
               <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>

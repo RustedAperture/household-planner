@@ -44,7 +44,7 @@ test('a field stays clear of the bottom bar when the keyboard opens', async ({ a
   const { page } = await app.phone(browser, 'alex')
   const { width } = page.viewportSize()!
   await page.goto('/dinners/new')
-  const field = page.getByLabel('Link')
+  const field = page.getByLabel('Link', { exact: true })
   await field.focus()
   await page.setViewportSize({ width, height: 380 })
   await expect.poll(async () => {
