@@ -191,7 +191,7 @@ const subscribeToConnection = (changed: () => void) => {
 const useIsOnline = () => useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true)
 
 /** Fills a new recipe from a page, or from text pasted when the page cannot be read. */
-function ImportBox({ onFill }: { /** `photoId` is left out when nothing was fetched, so a photo already on the form stays. */ onFill: (recipe: FilledRecipe, link: string, photoId?: string | null) => void }) {
+function ImportBox({ onFill }: { /** `photoId` is left out when nothing was fetched. */ onFill: (recipe: FilledRecipe, link: string, photoId?: string | null) => void }) {
   const isOnline = useIsOnline()
   const inputId = useId()
   const [link, setLink] = useState('')
@@ -269,6 +269,7 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
   const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
   const [photoId, setPhotoId] = useState<string | null>(null)
   const [tags, setTags] = useState<string[]>([])
+  const [importedPhotoId, setImportedPhotoId] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [isNoteShown, setIsNoteShown] = useState(false)
   const addDinner = useChange('addDinner')
@@ -285,7 +286,10 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
     setIsNoteShown(recipe.note !== '')
     setSource(recipe.source.slice(0, 120))
     setSourceUrl(link)
-    if (photo !== undefined) setPhotoId(photo)
+    if (photo === undefined) return
+    // A photo picked by hand stays when the page has none; one from an earlier import goes.
+    if (photo !== null || photoId === importedPhotoId) setPhotoId(photo)
+    setImportedPhotoId(photo)
   }
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {

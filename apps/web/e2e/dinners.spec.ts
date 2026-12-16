@@ -574,6 +574,30 @@ test('a recipe link fills the new dinner form', async ({ importApp: app, pages, 
   expect(saved.photoId).not.toBeNull()
 })
 
+test('an import keeps a photo picked by hand but not one from an earlier import', async ({ importApp: app, pages, browser }) => {
+  pages.add('/photo.jpg', { type: 'image/jpeg', body: await sharp({ create: { width: 60, height: 40, channels: 3, background: '#c63' } }).jpeg().toBuffer() })
+  pages.add('/chow-mein', { body: chowMein })
+  pages.add('/toast', { body: recipePage({ name: 'Toast', recipeIngredient: ['2 slices bread'] }) })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners/new')
+  const importLink = async (path: string, name: string) => {
+    await page.getByLabel('Import from link').fill(`${pages.url}${path}`)
+    await button(page, 'Import').click()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name)
+  }
+
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, 'Add a photo').click()
+  await (await chooser).setFiles({ name: 'dinner.png', mimeType: 'image/png', buffer: await sharp({ create: { width: 80, height: 80, channels: 3, background: 'blue' } }).png().toBuffer() })
+  await page.getByRole('dialog', { name: 'Crop photo' }).getByRole('button', { name: 'Use photo' }).click()
+  await importLink('/toast', 'Toast')
+  await expect(button(page, 'Change photo')).toBeVisible()
+
+  await importLink('/chow-mein', 'Chow mein')
+  await importLink('/toast', 'Toast')
+  await expect(button(page, 'Add a photo')).toBeVisible()
+})
+
 test('a site that refuses the app opens the paste box', async ({ importApp: app, pages, browser }) => {
   pages.add('/blocked', { status: 403 })
   const { page } = await app.phone(browser, 'alex')
