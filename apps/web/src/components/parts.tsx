@@ -89,10 +89,29 @@ const PLACES: { name: string; icon: LucideIcon; href: string }[] = [
 ]
 type Place = 'Home' | 'Trip' | 'Budget' | 'Settings'
 
-/** The menu under a thumb. A desktop has `SideNav` instead. */
+/** The menu under a thumb, or in the band a folding iPhone draws beside the page. A desktop has `SideNav` instead. */
 export function Nav({ at }: { at: Place }) {
   return (
-    <nav aria-label="Main" className="bottom-bar pt-1 pb-[max(4px,calc(env(safe-area-inset-bottom)-14px))] desk:hidden">
+    <>
+      {/* At the bottom of the band, as the phone draws its clock at the top of it. */}
+      <nav aria-label="Main" className="fixed right-0 bottom-[max(12px,calc(env(safe-area-inset-bottom)-10px))] z-10 hidden w-[env(safe-area-inset-right)] justify-center band:flex desk:hidden">
+        <div className="flex flex-col gap-1 rounded-full border bg-card p-1.5">
+          {PLACES.map(({ name, icon: Icon, href }) => (
+            <Link key={name} href={href} aria-label={name} aria-current={name === at ? 'page' : undefined} className={cn('flex size-11 items-center justify-center rounded-full no-underline', name === at ? 'bg-primary-soft text-link' : 'text-muted-foreground')}>
+              <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
+            </Link>
+          ))}
+        </div>
+      </nav>
+      <div className="hidden h-[env(safe-area-inset-bottom)] shrink-0 band:block desk:hidden" />
+      <BottomNav at={at} />
+    </>
+  )
+}
+
+function BottomNav({ at }: { at: Place }) {
+  return (
+    <nav aria-label="Main" className="bottom-bar pt-1 pb-[max(4px,calc(env(safe-area-inset-bottom)-14px))] band:hidden desk:hidden">
       <div className={cn(PAGE, 'flex px-3')}>
         {PLACES.map(({ name, icon: Icon, href }) => (
           <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-[13px] no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>

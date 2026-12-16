@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react'
 import { SideNav, Waiting } from '@/components/parts'
 import { ApiError, fetchRead, queryClient, useSession } from './api'
+import { watchBand } from './band'
 import { watchKeyboard } from './keyboard'
 import { useLive, useRev } from './live'
 import type { Path } from './paths'
@@ -60,6 +61,7 @@ const ALONE: readonly string[] = ['/welcome', '/consent']
 
 export function App() {
   useEffect(watchKeyboard, [])
+  useEffect(watchBand, [])
   return (
     <QueryClientProvider client={queryClient}>
       <Frame />

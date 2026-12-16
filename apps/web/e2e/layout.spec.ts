@@ -115,7 +115,6 @@ test('nothing sits under the clock a folding iPhone draws beside the page', asyn
   }
   await page.goto('/pantry')
   await expect.poll(() => rightOf(page.getByRole('main'))).toBe(391)
-  expect(await rightOf(page.getByRole('navigation', { name: 'Main' }))).toBe(466)
   await page.getByRole('button', { name: 'Add an item' }).click()
   expect(await rightOf(page.getByRole('dialog'))).toBe(466)
   expect(await rightOf(page.getByRole('dialog').getByRole('button', { name: 'Next', exact: true }))).toBeLessThanOrEqual(391)
@@ -197,4 +196,23 @@ test('the Food tabs keep room around their names on a phone, and the open one is
   }))
   expect(room).toHaveLength(5)
   for (const space of room) expect(space).toBeGreaterThanOrEqual(32)
+})
+
+test('a folding iPhone has the menu in the band beside the page, and a phone on its side keeps it at the bottom', async ({ demo, browser }) => {
+  const { page, context } = await demo.phone(browser, 'alex', { viewport: { width: 466, height: 678 } })
+  const cdp = await context.newCDPSession(page)
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { right: 75 } })
+  await page.goto('/pantry')
+  await expect(menu).toHaveCount(1)
+  const box = (await menu.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(391)
+  expect(box.x + box.width).toBeLessThanOrEqual(466)
+  await menu.getByRole('link', { name: 'Budget' }).click()
+  await expect(menu.getByRole('link', { name: 'Budget' })).toHaveAttribute('aria-current', 'page')
+
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 59, right: 59 } })
+  await page.reload()
+  await expect(menu).toHaveCount(1)
+  expect((await menu.boundingBox())!.width).toBe(466)
 })
