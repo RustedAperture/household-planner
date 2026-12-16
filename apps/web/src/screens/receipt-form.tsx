@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, useRoute } from '@/client/router'
 import { Body, Column, Columns, Footer, PhotoButton, Screen, Top, Waiting } from '@/components/parts'
-import { Button, CheckBox, cn, Field, IconButton, Input, Section, Sheet } from '@/components/ui'
+import { Button, CheckBox, cn, Field, IconButton, Input, ListRow, Section, Sheet } from '@/components/ui'
 import { openReceipt, type ReceiptData } from './receipts'
 import { DatePick } from './trips'
 
@@ -123,20 +123,24 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
             <Section title="Items">
               {printed && <p className="text-[15px] text-muted-foreground">Names are filled in after you save.</p>}
               <div className="flex flex-col gap-4">
-                {lines.map((l, i) => (
-                  <div key={l.key} role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
-                    <div className="flex items-center gap-2">
-                      <Input aria-label="Item" placeholder="Item" maxLength={120} value={l.name} isMissing={l.price.trim() !== '' && !l.name.trim()} onChange={(e) => edit(l.key, { name: e.target.value })} className="min-w-0 flex-1" />
-                      <Input aria-label="Price" placeholder="0.00" inputMode="decimal" value={l.price} isMissing={isFilled(l) && parseMoney(l.price) === null} onChange={(e) => edit(l.key, { price: e.target.value })} className="money w-24 shrink-0 text-right" />
-                      <IconButton icon={X} label={`Remove ${l.name || 'item'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => setLines(lines.filter((o) => o.key !== l.key))} />
-                    </div>
-                    <div className="flex items-center gap-2 pr-9.5 text-[15px]">
-                      <Input aria-label="How many" type="number" inputMode="decimal" min={0.01} step="any" value={l.count} onChange={(e) => edit(l.key, { count: e.target.value })} className="h-11 w-16 shrink-0" />
-                      <Input aria-label="Size" placeholder="Size, like 3 L" value={l.size} onChange={(e) => edit(l.key, { size: e.target.value })} className="h-11 min-w-0 flex-1" />
-                      <span className="flex items-center pl-2"><CheckBox label="Taxed" isOn={l.isTaxed} onChange={() => edit(l.key, { isTaxed: !l.isTaxed })} /><span aria-hidden>Taxed</span></span>
-                    </div>
-                  </div>
-                ))}
+                <AnimatePresence initial={false}>
+                  {lines.map((l, i) => (
+                    <ListRow key={l.key}>
+                      <div role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <Input aria-label="Item" placeholder="Item" maxLength={120} value={l.name} isMissing={l.price.trim() !== '' && !l.name.trim()} onChange={(e) => edit(l.key, { name: e.target.value })} className="min-w-0 flex-1" />
+                          <Input aria-label="Price" placeholder="0.00" inputMode="decimal" value={l.price} isMissing={isFilled(l) && parseMoney(l.price) === null} onChange={(e) => edit(l.key, { price: e.target.value })} className="money w-24 shrink-0 text-right" />
+                          <IconButton icon={X} label={`Remove ${l.name || 'item'}`} className="-mr-2.5 -ml-1.5 text-muted-foreground" onClick={() => setLines(lines.filter((o) => o.key !== l.key))} />
+                        </div>
+                        <div className="flex items-center gap-2 pr-9.5 text-[15px]">
+                          <Input aria-label="How many" type="number" inputMode="decimal" min={0.01} step="any" value={l.count} onChange={(e) => edit(l.key, { count: e.target.value })} className="h-11 w-16 shrink-0" />
+                          <Input aria-label="Size" placeholder="Size, like 3 L" value={l.size} onChange={(e) => edit(l.key, { size: e.target.value })} className="h-11 min-w-0 flex-1" />
+                          <span className="flex items-center pl-2"><CheckBox label="Taxed" isOn={l.isTaxed} onChange={() => edit(l.key, { isTaxed: !l.isTaxed })} /><span aria-hidden>Taxed</span></span>
+                        </div>
+                      </div>
+                    </ListRow>
+                  ))}
+                </AnimatePresence>
               </div>
               <Button look="outline" icon={Plus} onClick={() => setLines([...lines, emptyLine()])}>Add an item</Button>
             </Section>

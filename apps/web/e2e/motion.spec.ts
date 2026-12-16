@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './app'
+import { expect, swipe, test } from './app'
 
 /** How far apart two boxes are, at their furthest edge. */
 async function gap(a: Locator, b: Locator) {
@@ -79,4 +79,15 @@ test('with Reduce Motion on, a new page of days does not slide', async ({ app, b
     await page.waitForTimeout(25)
   }
   expect([...moves].filter((t) => t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)')).toEqual([])
+})
+
+test('a skipped item leaves its store and shows once under Skipped', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk', 'Butter'])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/trip?id=${tripId}`)
+  await swipe(page, page.getByRole('link', { name: /^Butter/ }), -140)
+  const skipped = page.getByRole('region', { name: 'Skipped' })
+  await expect(skipped).toContainText('Butter')
+  await expect(page.getByRole('main').getByText('Butter')).toHaveCount(1)
+  await expect(page.getByRole('checkbox', { name: 'Butter', exact: true })).toHaveCount(0)
 })

@@ -3,7 +3,7 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react'
-import { AnimatePresence } from 'motion/react'
+import { AnimatePresence, useIsPresent } from 'motion/react'
 import * as m from 'motion/react-m'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
@@ -281,12 +281,29 @@ export function Chips<T extends string>({ label, options, value, onChange, icons
   )
 }
 
+// Clipped only while it moves, so focus rings and shadows inside show once it has settled.
+const CLOSED = { height: 0, opacity: 0, overflow: 'hidden' }
+const OPEN = { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } }
+
+/**
+ * A list row that opens when added and closes up when it leaves, so the rows below glide instead of jumping.
+ * A leaving row can't be tapped or read. The caller wraps the rows in `AnimatePresence initial={false}`.
+ */
+export function ListRow({ children }: { children: ReactNode }) {
+  const isPresent = useIsPresent()
+  return (
+    <m.div initial={CLOSED} animate={OPEN} exit={CLOSED} inert={!isPresent} aria-hidden={!isPresent || undefined}>
+      {children}
+    </m.div>
+  )
+}
+
 /** What sits under a header that folds. It opens and closes in height. */
 export function Folding({ isOpen, className, children }: { isOpen: boolean; className?: string; children: ReactNode }) {
   return (
     <AnimatePresence initial={false}>
       {isOpen && (
-        <m.div key="open" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className={cn('overflow-hidden', className)}>
+        <m.div key="open" initial={CLOSED} animate={OPEN} exit={CLOSED} className={className}>
           {children}
         </m.div>
       )}

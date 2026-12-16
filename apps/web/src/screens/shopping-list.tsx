@@ -2,6 +2,7 @@
 
 import { byDepartment, byStore, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
 import { Ban, Check as CheckIcon, ChevronRight, CloudOff, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { fetchRead, useChange } from '@/client/api'
 import { useList } from '@/client/live'
@@ -11,7 +12,7 @@ import { toast } from '@/client/toast'
 import { AddItem } from '@/components/add-item'
 import { Avatar, Empty, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { SwipeRow } from '@/components/swipe-row'
-import { Bar, Button, CheckBox, cn, FoldArrow, Folding, IconButton } from '@/components/ui'
+import { Bar, Button, CheckBox, cn, FoldArrow, Folding, IconButton, ListRow } from '@/components/ui'
 import { ItemSheet } from './shopping-item'
 
 export function ShoppingList() {
@@ -101,18 +102,29 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
           {changes && <ListChanges changes={changes} tripId={view.trip.id} />}
           {refused.length > 0 && <Refused store={store} refused={refused} />}
           {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
-          <main className="order-4 flex flex-col gap-4" onPointerDown={onTouch}>
+          {/* Keyed, so changing department shows the new list at once instead of folding one list into another. */}
+          <main key={at?.department} className="order-4 flex flex-col gap-4" onPointerDown={onTouch}>
             {items.length === 0 && <Empty>Nothing on the list yet.</Empty>}
-            {byStore(here, stores).map((s) => (
-              <StoreGroup key={`${at!.department}:${s.id}`} name={s.name} items={s.items}>
-                {s.items.map((item) => <ItemRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} />)}
-              </StoreGroup>
-            ))}
-            {skipped.length > 0 && (
-              <Fold title="Skipped" count={skipped.length}>
-                {skipped.map((item) => <SkippedRow key={item.id} item={item} view={view} isWaiting={waiting.has(item.id)} onPutBack={() => void act(item, 'clear')} />)}
-              </Fold>
-            )}
+            <AnimatePresence initial={false}>
+              {byStore(here, stores).map((s) => (
+                <ListRow key={`${at!.department}:${s.id}`}>
+                  <StoreGroup name={s.name} items={s.items}>
+                    <AnimatePresence initial={false}>
+                      {s.items.map((item) => <ListRow key={item.id}><ItemRow item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} /></ListRow>)}
+                    </AnimatePresence>
+                  </StoreGroup>
+                </ListRow>
+              ))}
+              {skipped.length > 0 && (
+                <ListRow key="skipped">
+                  <Fold title="Skipped" count={skipped.length}>
+                    <AnimatePresence initial={false}>
+                      {skipped.map((item) => <ListRow key={item.id}><SkippedRow item={item} view={view} isWaiting={waiting.has(item.id)} onPutBack={() => void act(item, 'clear')} /></ListRow>)}
+                    </AnimatePresence>
+                  </Fold>
+                </ListRow>
+              )}
+            </AnimatePresence>
           </main>
         </div>
       </div>
