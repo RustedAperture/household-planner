@@ -45,7 +45,7 @@ export function PlanTrip() {
       <main className={cn(PAGE, 'flex flex-col gap-4 px-5 pt-1 pb-6 wide:grid wide:grid-cols-[2fr_3fr] wide:items-start wide:gap-x-6')}>
         <div className="flex flex-col gap-4 wide:sticky wide:top-4">
           <div className="grid grid-cols-7 gap-x-[5px] gap-y-3">
-            {days.map((d) => <DayCell key={d} day={d} isToday={d === today} dinner={on.get(d) ?? null} isCooked={on.get(d)?.isCooked ?? false} isPicked={d === day} ringId="trip-day" onClick={() => setPickedDay(d)} />)}
+            {days.map((d) => <DayCell key={d} day={d} isToday={d === today} dinner={on.get(d) ?? null} isCooked={on.get(d)?.isCooked ?? false} isPicked={d === day} onClick={() => setPickedDay(d)} />)}
           </div>
           <h2 className="font-semibold">For {longDate(day)}</h2>
           {now && (

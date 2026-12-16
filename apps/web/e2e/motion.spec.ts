@@ -91,3 +91,25 @@ test('a skipped item leaves its store and shows once under Skipped', async ({ ap
   await expect(page.getByRole('main').getByText('Butter')).toHaveCount(1)
   await expect(page.getByRole('checkbox', { name: 'Butter', exact: true })).toHaveCount(0)
 })
+
+test('closing a list item’s sheet gives focus back to its row', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk'])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/trip?id=${tripId}`)
+  const milk = page.getByRole('link', { name: /^Milk/ })
+  await milk.click()
+  await page.getByRole('dialog', { name: 'Milk' }).getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(milk).toBeFocused()
+})
+
+test('a stock highlight stays with its row when rows above it go away', async ({ app, browser }) => {
+  for (const name of ['Apples', 'Bread', 'Rice']) app.run('addPantryItem', { name, level: 'in' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/pantry')
+  const rice = page.getByRole('radiogroup', { name: 'Stock of Rice' })
+  await expect(rice).toBeVisible()
+  await page.getByLabel('Search pantry').fill('Rice')
+  await expect(page.getByRole('radiogroup', { name: 'Stock of Bread' })).toHaveCount(0)
+  expect(await gap(rice.locator('[data-thumb]'), rice.getByRole('radio', { name: 'In' }))).toBeLessThanOrEqual(1)
+})

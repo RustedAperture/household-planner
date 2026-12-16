@@ -6,7 +6,7 @@ import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIc
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import * as m from 'motion/react-m'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { FAST, SLIDE } from '@/client/motion'
 import { Link } from '@/client/router'
@@ -192,8 +192,8 @@ export const StepperRow = (props: Parameters<typeof Stepper>[0]) => (
 export function Switch({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }) {
   return (
     <RadixSwitch.Root aria-label={label} checked={isOn} onCheckedChange={onChange} className="-mr-0.5 flex h-11 w-13 shrink-0 items-center justify-center">
-      <span className={cn('flex h-7 w-12 rounded-full p-[3px]', isOn ? 'justify-end bg-primary' : 'justify-start bg-control')}>
-        <m.span layout transition={{ duration: SLIDE }} className="size-[22px] rounded-full bg-white" />
+      <span className={cn('flex h-7 w-12 rounded-full p-[3px]', isOn ? 'bg-primary' : 'bg-control')}>
+        <m.span initial={false} animate={{ x: isOn ? 20 : 0 }} transition={{ duration: SLIDE }} className="size-[22px] rounded-full bg-white" />
       </span>
     </RadixSwitch.Root>
   )
@@ -222,19 +222,28 @@ export function CheckBox({ label, isOn, onChange }: { label: string; isOn: boole
   )
 }
 
-/** The raised highlight behind the picked choice. It slides to whichever choice next renders one with the same `id`. */
-export function Thumb({ id, className }: { id: string; className?: string }) {
-  return <m.span layoutId={id} data-thumb aria-hidden transition={{ duration: SLIDE }} className={cn('absolute inset-0 rounded-[9px] bg-thumb shadow-[0_1px_3px_rgba(0,0,0,.12)]', className)} />
+/**
+ * The raised highlight behind the picked choice. With an `id` it slides to whichever choice turns on a `Thumb` with the same `id`.
+ * Render one in every choice and turn on the picked one's.
+ */
+export function Thumb({ id, isOn, className }: { /** Leave out inside a page that moves: a sliding one trails its row when content above it changes. */ id?: string; isOn: boolean; className?: string }) {
+  const look = cn('absolute inset-0 rounded-[9px] bg-thumb shadow-[0_1px_3px_rgba(0,0,0,.12)]', className)
+  if (id === undefined) return isOn ? <span data-thumb aria-hidden className={look} /> : null
+  return (
+    // Leaving through AnimatePresence lets motion measure where the old highlight was.
+    <AnimatePresence initial={false}>
+      {isOn && <m.span key="on" layoutId={id} data-thumb aria-hidden transition={{ duration: SLIDE }} className={look} />}
+    </AnimatePresence>
+  )
 }
 
 /** Two or three choices side by side, with one picked. */
 export function Segments<T extends string>({ label, options, value, onChange, isCompact }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; isCompact?: boolean }) {
-  const id = useId()
   return (
     <div role="radiogroup" aria-label={label} className={cn('flex rounded-xl bg-track p-1', isCompact && 'rounded-[10px] p-[3px]')}>
       {options.map((option) => (
         <button key={option} type="button" role="radio" aria-checked={option === value} onClick={() => onChange(option)} className={cn('relative h-11 flex-1 rounded-[9px] px-4 text-[15px] font-medium whitespace-nowrap', option === value ? 'text-foreground' : 'text-muted-foreground')}>
-          {option === value && <Thumb id={`segments-${id}`} />}
+          <Thumb isOn={option === value} />
           <span className="relative">{option}</span>
         </button>
       ))}
@@ -299,16 +308,8 @@ export function ListRow({ children }: { children: ReactNode }) {
 }
 
 /** What sits under a header that folds. It opens and closes in height. */
-export function Folding({ isOpen, className, children }: { isOpen: boolean; className?: string; children: ReactNode }) {
-  return (
-    <AnimatePresence initial={false}>
-      {isOpen && (
-        <m.div key="open" initial={CLOSED} animate={OPEN} exit={CLOSED} className={className}>
-          {children}
-        </m.div>
-      )}
-    </AnimatePresence>
-  )
+export function Folding({ isOpen, children }: { isOpen: boolean; children: ReactNode }) {
+  return <AnimatePresence initial={false}>{isOpen && <ListRow key="open">{children}</ListRow>}</AnimatePresence>
 }
 
 /** The arrow on a header that folds. It points up while open. */
@@ -322,39 +323,54 @@ export function FoldArrow({ isOpen, size = 18, className }: { isOpen: boolean; s
 
 /** A panel that slides up over the screen. Esc, the cross and tapping outside all close it. */
 export function Sheet({ title, sub, isOpen, onClose, children }: { title: string; sub?: ReactNode; isOpen: boolean; onClose: () => void; children: ReactNode }) {
-  // Radix gives focus back only when `isOpen` turns false. Most screens remove the sheet instead, which loses it.
-  const [opener] = useState(() => document.activeElement)
-  const [isDesk] = useState(() => matchMedia('(min-width: 1100px)').matches)
-  useEffect(() => () => {
-    if (opener instanceof HTMLElement && opener !== document.body) setTimeout(() => opener.isConnected && document.activeElement === document.body && opener.focus())
-  }, [opener])
-  const away = isDesk ? { opacity: 0, scale: 0.96 } : { y: '100%' }
+  const opener = useRef<HTMLElement | null>(null)
   return (
     <Dialog.Root open={isOpen} onOpenChange={(next) => !next && onClose()}>
       {/* `propagate`, so the sheet still slides away when its screen removes it rather than closing it. */}
       <AnimatePresence propagate>
         {isOpen && (
-          <Dialog.Portal forceMount>
-            <Dialog.Overlay forceMount asChild>
-              <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: FAST }} className="fixed inset-0 z-30 bg-black/50" />
-            </Dialog.Overlay>
-            <Dialog.Content forceMount asChild aria-describedby={undefined}>
-              <m.div layoutScroll initial={away} animate={{ opacity: 1, scale: 1, y: 0 }} exit={away} className="clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
-                <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
-                <div className="flex items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    <Dialog.Title className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</Dialog.Title>
-                    {sub && <p className="mt-0.5 text-[15px] text-muted-foreground">{sub}</p>}
-                  </div>
-                  <Dialog.Close asChild><IconButton icon={X} label="Close" className="-mt-2 -mr-2.5" /></Dialog.Close>
-                </div>
-                {children}
-              </m.div>
-            </Dialog.Content>
-          </Dialog.Portal>
+          <SheetPanel key="sheet" title={title} sub={sub} opener={opener}>
+            {children}
+          </SheetPanel>
         )}
       </AnimatePresence>
     </Dialog.Root>
+  )
+}
+
+function SheetPanel({ title, sub, opener, children }: { title: string; sub?: ReactNode; opener: RefObject<HTMLElement | null>; children: ReactNode }) {
+  const isPresent = useIsPresent()
+  const [isDesk] = useState(() => matchMedia('(min-width: 1100px)').matches)
+  const away = isDesk ? { opacity: 0, scale: 0.96 } : { y: '100%' }
+  return (
+    <Dialog.Portal forceMount>
+      <Dialog.Overlay forceMount asChild>
+        <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: FAST }} className={cn('fixed inset-0 z-30 bg-black/50', !isPresent && 'pointer-events-none')} />
+      </Dialog.Overlay>
+      <Dialog.Content
+        forceMount
+        asChild
+        aria-describedby={undefined}
+        // Radix gives focus back only to a `Dialog.Trigger`, and no sheet here has one.
+        onOpenAutoFocus={() => void (opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null)}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          opener.current?.focus()
+        }}
+      >
+        <m.div layoutScroll initial={away} animate={{ opacity: 1, scale: 1, y: 0 }} exit={away} inert={!isPresent} className="clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
+          <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</Dialog.Title>
+              {sub && <p className="mt-0.5 text-[15px] text-muted-foreground">{sub}</p>}
+            </div>
+            <Dialog.Close asChild><IconButton icon={X} label="Close" className="-mt-2 -mr-2.5" /></Dialog.Close>
+          </div>
+          {children}
+        </m.div>
+      </Dialog.Content>
+    </Dialog.Portal>
   )
 }
 

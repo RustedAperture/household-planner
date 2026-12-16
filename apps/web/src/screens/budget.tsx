@@ -4,7 +4,7 @@ import type { MutationInputs, QueryResult } from '@planner/core'
 import { formatMoney } from '@planner/core/domain'
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, ReceiptText } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useChange, useRead, type Refusal } from '@/client/api'
 import { go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
@@ -137,11 +137,18 @@ function Categories({ children }: { children: ReactNode[] }) {
   return <div className="contents wide:-mb-4 wide:block wide:gap-6 wide:has-[>:nth-child(2)]:columns-2">{children}</div>
 }
 
+const WIDE = '(min-width: 800px)'
+const watchWide = (onChange: () => void) => {
+  const query = matchMedia(WIDE)
+  query.addEventListener('change', onChange)
+  return () => query.removeEventListener('change', onChange)
+}
+
 /** `children` go under the bar. */
 /** Folded, the stores open on a tap. A wide screen always shows them. */
 function Category({ category: c, isFolded, children }: { category: Pick<BudgetData['categories'][number], 'name' | 'spentCents' | 'limitCents' | 'stores'>; isFolded?: boolean; children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(!isFolded)
-  const [isWide] = useState(() => matchMedia('(min-width: 800px)').matches)
+  const isWide = useSyncExternalStore(watchWide, () => matchMedia(WIDE).matches)
   const limit = c.limitCents
   return (
     <div className="contents wide:block wide:break-inside-avoid wide:pb-4">

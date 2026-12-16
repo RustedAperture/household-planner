@@ -88,7 +88,7 @@ function PantryRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
         <span role="radiogroup" aria-label={`Stock of ${item.name}`} className="flex rounded-[10px] bg-track p-[3px]">
           {LEVELS.map(({ value, label }) => (
             <button key={value} type="button" role="radio" aria-checked={value === item.level} onClick={() => value !== item.level && void set({ level: value })} className={cn('relative h-10 min-w-11 rounded-lg px-2 text-[15px] font-medium', value !== item.level ? 'text-muted-foreground' : value === 'low' && 'text-warning-foreground')}>
-              {value === item.level && <Thumb id={`stock-${item.id}`} className={cn('rounded-lg', value === 'low' && 'bg-warning shadow-none')} />}
+              <Thumb isOn={value === item.level} className={cn('rounded-lg', value === 'low' && 'bg-warning shadow-none')} />
               <span className="relative">{label}</span>
             </button>
           ))}

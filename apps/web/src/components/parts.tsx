@@ -99,7 +99,7 @@ export function Nav({ at }: { at: Place }) {
         <div className="flex flex-col gap-1 rounded-full border bg-card p-px">
           {PLACES.map(({ name, icon: Icon, href }) => (
             <Link key={name} href={href} aria-label={name} aria-current={name === at ? 'page' : undefined} className={cn('relative flex size-11 items-center justify-center rounded-full no-underline', name === at ? 'text-link' : 'text-muted-foreground')}>
-              {name === at && <Thumb id="nav-band" className="rounded-full bg-primary-soft shadow-none" />}
+              <Thumb id="nav-band" isOn={name === at} className="rounded-full bg-primary-soft shadow-none" />
               <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} className="relative" />
             </Link>
           ))}
@@ -136,7 +136,7 @@ export function SideNav({ path }: { path: string }) {
     <nav aria-label="Main" data-side className="fixed inset-y-0 left-0 hidden w-56 flex-col gap-1 border-r bg-card p-3 pt-5 desk:flex">
       {PLACES.map(({ name, icon: Icon, href }) => (
         <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('relative flex h-12 items-center gap-3 rounded-[10px] px-3 no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>
-          {name === at && <Thumb id="nav-side" className="rounded-[10px] bg-primary-soft shadow-none" />}
+          <Thumb id="nav-side" isOn={name === at} className="rounded-[10px] bg-primary-soft shadow-none" />
           <Icon aria-hidden size={21} className="relative" />
           <span className="relative">{name}</span>
         </Link>
@@ -157,7 +157,7 @@ export function TabLinks({ id, tabs, at, onPick, isScrolling }: { /** Names the 
   }, [isScrolling, at, fade.ref])
   const items = tabs.map(([name, href]) => {
     const classes = cn('relative flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'text-foreground' : 'text-muted-foreground')
-    const inside = <>{name === at && <Thumb id={id} />}<span className="relative">{name}</span></>
+    const inside = <><Thumb id={id} isOn={name === at} /><span className="relative">{name}</span></>
     return onPick ? (
       <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{inside}</button>
     ) : (

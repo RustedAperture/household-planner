@@ -103,25 +103,29 @@ function List({ store, state, view, openItemId }: { store: ShoppingStore; state:
           {refused.length > 0 && <Refused store={store} refused={refused} />}
           {checks.length > 0 && <Checks checks={checks} tripId={view.trip.id} />}
           {/* Keyed, so changing department shows the new list at once instead of folding one list into another. */}
-          <main key={at?.department} className="order-4 flex flex-col gap-4" onPointerDown={onTouch}>
-            {items.length === 0 && <Empty>Nothing on the list yet.</Empty>}
+          <main key={at?.department} className="order-4 -mb-4 flex flex-col" onPointerDown={onTouch}>
+            {items.length === 0 && <div className="pb-4"><Empty>Nothing on the list yet.</Empty></div>}
             <AnimatePresence initial={false}>
               {byStore(here, stores).map((s) => (
                 <ListRow key={`${at!.department}:${s.id}`}>
-                  <StoreGroup name={s.name} items={s.items}>
-                    <AnimatePresence initial={false}>
-                      {s.items.map((item) => <ListRow key={item.id}><ItemRow item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} /></ListRow>)}
-                    </AnimatePresence>
-                  </StoreGroup>
+                  <div className="pb-4">
+                    <StoreGroup name={s.name} items={s.items}>
+                      <AnimatePresence initial={false}>
+                        {s.items.map((item) => <ListRow key={item.id}><ItemRow item={item} view={view} isWaiting={waiting.has(item.id)} onAct={act} /></ListRow>)}
+                      </AnimatePresence>
+                    </StoreGroup>
+                  </div>
                 </ListRow>
               ))}
               {skipped.length > 0 && (
                 <ListRow key="skipped">
-                  <Fold title="Skipped" count={skipped.length}>
-                    <AnimatePresence initial={false}>
-                      {skipped.map((item) => <ListRow key={item.id}><SkippedRow item={item} view={view} isWaiting={waiting.has(item.id)} onPutBack={() => void act(item, 'clear')} /></ListRow>)}
-                    </AnimatePresence>
-                  </Fold>
+                  <div className="pb-4">
+                    <Fold title="Skipped" count={skipped.length}>
+                      <AnimatePresence initial={false}>
+                        {skipped.map((item) => <ListRow key={item.id}><SkippedRow item={item} view={view} isWaiting={waiting.has(item.id)} onPutBack={() => void act(item, 'clear')} /></ListRow>)}
+                      </AnimatePresence>
+                    </Fold>
+                  </div>
                 </ListRow>
               )}
             </AnimatePresence>

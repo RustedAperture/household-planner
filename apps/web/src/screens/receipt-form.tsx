@@ -122,11 +122,11 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
           <Column>
             <Section title="Items">
               {printed && <p className="text-[15px] text-muted-foreground">Names are filled in after you save.</p>}
-              <div className="flex flex-col gap-4">
+              <div className="-mb-4 flex flex-col">
                 <AnimatePresence initial={false}>
                   {lines.map((l, i) => (
                     <ListRow key={l.key}>
-                      <div role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2">
+                      <div role="group" aria-label={l.name || `Item ${i + 1}`} className="flex flex-col gap-2 pb-4">
                         <div className="flex items-center gap-2">
                           <Input aria-label="Item" placeholder="Item" maxLength={120} value={l.name} isMissing={l.price.trim() !== '' && !l.name.trim()} onChange={(e) => edit(l.key, { name: e.target.value })} className="min-w-0 flex-1" />
                           <Input aria-label="Price" placeholder="0.00" inputMode="decimal" value={l.price} isMissing={isFilled(l) && parseMoney(l.price) === null} onChange={(e) => edit(l.key, { price: e.target.value })} className="money w-24 shrink-0 text-right" />
