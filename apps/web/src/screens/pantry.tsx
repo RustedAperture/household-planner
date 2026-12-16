@@ -31,12 +31,14 @@ export function Pantry() {
       <Head group="Home" at="Pantry" />
       {data ? (
         <Body className="gap-3">
-          <SearchField label="Search pantry" value={search} onChange={setSearch} />
+          <div className="flex gap-2.5">
+            <div className="min-w-0 flex-1"><SearchField label="Search pantry" value={search} onChange={setSearch} /></div>
+            <Button look="outline" icon={Plus} aria-label="Add an item" onClick={() => setIsAdding(true)}>New</Button>
+          </div>
           <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} />
           <PantryGroup isWarning title="Use soon" items={shown.filter((i) => i.isUseSoon)} onOpen={setOpenId} />
           {PLACES.map((place) => <PantryGroup key={place} title={place} items={shown.filter((i) => i.place === place && !i.isUseSoon)} onOpen={setOpenId} />)}
           {shown.length === 0 && <Empty>{items.length === 0 ? 'Nothing in the pantry yet. What you buy shows up here.' : 'Nothing matches.'}</Empty>}
-          <Button look="outline" icon={Plus} onClick={() => setIsAdding(true)}>Add an item</Button>
         </Body>
       ) : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />
