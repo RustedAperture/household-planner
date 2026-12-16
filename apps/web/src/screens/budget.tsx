@@ -160,17 +160,20 @@ function Category({ category: c, isFolded, children }: { category: Pick<BudgetDa
         {limit !== null && <Bar parts={[{ share: limit > 0 ? c.spentCents / limit : c.spentCents > 0 ? 1 : 0, tone: c.spentCents > limit ? 'over' : 'fill' }]} />}
         {children}
         {c.stores.length > 0 && (
-          <Folding isOpen={isOpen || isWide}>
-            <div className="mt-1">
-              {c.stores.map((s) => (
-                <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
-                  <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
-                  <span className="money font-medium">{formatMoney(s.cents)}</span>
-                  <ChevronRight aria-hidden size={16} className="text-muted-foreground" />
-                </Link>
-              ))}
-            </div>
-          </Folding>
+          // The card's gap moves inside the fold, so it opens and closes with the stores.
+          <div className="-mt-2.5">
+            <Folding isOpen={isOpen || isWide}>
+              <div className="pt-3.5">
+                {c.stores.map((s) => (
+                  <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
+                    <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
+                    <span className="money font-medium">{formatMoney(s.cents)}</span>
+                    <ChevronRight aria-hidden size={16} className="text-muted-foreground" />
+                  </Link>
+                ))}
+              </div>
+            </Folding>
+          </div>
         )}
       </Card>
     </div>

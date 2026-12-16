@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, swipe, test } from './app'
 
@@ -112,4 +113,19 @@ test('a stock highlight stays with its row when rows above it go away', async ({
   await page.getByLabel('Search pantry').fill('Rice')
   await expect(page.getByRole('radiogroup', { name: 'Stock of Bread' })).toHaveCount(0)
   expect(await gap(rice.locator('[data-thumb]'), rice.getByRole('radio', { name: 'In' }))).toBeLessThanOrEqual(1)
+})
+
+test('a sheet opened from another sheet gives focus back to the row on the page', async ({ app, browser }) => {
+  app.run('saveUsual', { usualId: randomUUID(), area: 'Breakfast', name: 'Cereal', kinds: [] })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/dinners?show=breakfast')
+  const cereal = page.getByRole('button', { name: /^Cereal/ })
+  await cereal.click()
+  await page.getByRole('dialog', { name: 'Cereal' }).getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true)
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(cereal).toBeFocused()
 })

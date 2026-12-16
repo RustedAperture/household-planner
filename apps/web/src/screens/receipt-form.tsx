@@ -122,7 +122,7 @@ function ReceiptForm({ before, reading, today, stores }: { before?: ReceiptData;
           <Column>
             <Section title="Items">
               {printed && <p className="text-[15px] text-muted-foreground">Names are filled in after you save.</p>}
-              <div className="-mb-4 flex flex-col">
+              <div className="flex flex-col has-[>*]:-mb-4">
                 <AnimatePresence initial={false}>
                   {lines.map((l, i) => (
                     <ListRow key={l.key}>

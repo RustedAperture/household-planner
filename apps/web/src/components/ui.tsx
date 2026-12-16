@@ -321,6 +321,9 @@ export function FoldArrow({ isOpen, size = 18, className }: { isOpen: boolean; s
   )
 }
 
+// What on the page last opened a sheet: where focus goes when a sheet opened from another sheet closes.
+let pageOpener: HTMLElement | null = null
+
 /** A panel that slides up over the screen. Esc, the cross and tapping outside all close it. */
 export function Sheet({ title, sub, isOpen, onClose, children }: { title: string; sub?: ReactNode; isOpen: boolean; onClose: () => void; children: ReactNode }) {
   const opener = useRef<HTMLElement | null>(null)
@@ -352,10 +355,17 @@ function SheetPanel({ title, sub, opener, children }: { title: string; sub?: Rea
         asChild
         aria-describedby={undefined}
         // Radix gives focus back only to a `Dialog.Trigger`, and no sheet here has one.
-        onOpenAutoFocus={() => void (opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null)}
+        onOpenAutoFocus={() => {
+          const active = document.activeElement
+          const isOpener = active instanceof HTMLElement && active !== document.body
+          opener.current = isOpener ? active : pageOpener
+          if (isOpener && !active.closest('[role="dialog"]')) pageOpener = active
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          opener.current?.focus()
+          // A sheet that another replaced finishes leaving after the new one has taken focus.
+          if (document.activeElement?.closest('[role="dialog"]')) return
+          ;(opener.current?.isConnected ? opener.current : pageOpener)?.focus()
         }}
       >
         <m.div layoutScroll initial={away} animate={{ opacity: 1, scale: 1, y: 0 }} exit={away} inert={!isPresent} className="clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
