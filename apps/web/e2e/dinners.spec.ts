@@ -590,6 +590,17 @@ test('a site that refuses the app opens the paste box', async ({ importApp: app,
   await expect(page.getByLabel('Link', { exact: true })).toHaveValue(`${pages.url}/blocked`)
 })
 
+test('offline, the paste box is open and Import waits for a connection', async ({ importApp: app, browser }) => {
+  const { page, context } = await app.phone(browser, 'alex')
+  await page.goto('/dinners/new')
+  await context.setOffline(true)
+
+  await expect(page.getByText('Needs a connection')).toBeVisible()
+  await page.getByLabel('Paste the recipe text').fill('Toast\n\nIngredients\n2 slices bread')
+  await button(page, 'Fill in').click()
+  await expect(page.getByLabel('Amount of bread')).toHaveValue('2 slices')
+})
+
 test('a link that is already saved says so', async ({ importApp: app, pages, browser }) => {
   pages.add('/chow-mein', { body: chowMein })
   const dinnerId = randomUUID()

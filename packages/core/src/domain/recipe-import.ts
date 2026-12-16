@@ -6,8 +6,9 @@ const RANGE = `\\s*(?:[-–—‐‑]|to|or)\\s*`
 
 /** Italian and French spoon and clove words, as the units this app knows. */
 const UNIT_WORDS: [RegExp, string][] = [
-  [/\bc(?:\.|uill[eè]res?)\s*à\s*soupe\b/gi, 'tbsp'],
-  [/\bc(?:\.|uill[eè]res?)\s*à\s*caf[eé]\b/gi, 'tsp'],
+  [/\bc(?:\.|uill[eè]res?)\s*à\s*soupe(?!\p{L})/giu, 'tbsp'],
+  // \b only knows ASCII letters, so it finds no word end after "é".
+  [/\bc(?:\.|uill[eè]res?)\s*à\s*caf[eé](?!\p{L})/giu, 'tsp'],
   [/\bc\.\s*à\s*s\./gi, 'tbsp'],
   [/\bc\.\s*à\s*c\./gi, 'tsp'],
   [/\bcucchiai[o]?\b/gi, 'tbsp'],
@@ -39,9 +40,11 @@ function flattened(text: string): string {
  * use it, so the Notion import still reads "2–3 carrots" as having no amount.
  */
 export function readIngredientLine(line: string) {
+  const isToTaste = /\bq\.\s*b\b/i.test(line)
   let text = line
     .replace(/\(\s*\*?\s*(?:see|read|refer to)\s+(?:the\s+)?(?:foot)?notes?\s*\d*\s*\)/gi, '')
     .replace(/\(\s*\*?\s*(?:foot)?notes?\s*\d*\s*\)/gi, '')
+    .replace(/\*+\s*(?:see|read|refer to)\s+(?:the\s+)?(?:foot)?notes?\s*\d*/gi, '')
     .replace(/,?\s*\$\d+(?:\.\d+)?/g, '')
     .replace(/\*+/g, '')
   text = flattened(text)
@@ -60,7 +63,7 @@ export function readIngredientLine(line: string) {
   text = text.replace(new RegExp(`^(${N}\\s*[A-Za-z]+\\.?)\\s*/\\s*${N}(?:${RANGE}${N})?\\s*[A-Za-z]+\\.?`), '$1')
 
   const trailing = new RegExp(`^(.*?\\S)\\s+(${N})\\s*([A-Za-z]+\\.?)?$`).exec(text)
-  if (trailing && !new RegExp(`^${N}`).test(text) && (!trailing[3] || isUnit(trailing[3]))) {
+  if (trailing && !isToTaste && !new RegExp(`^${N}`).test(text) && (!trailing[3] || isUnit(trailing[3]))) {
     text = `${trailing[2]} ${trailing[3] ?? ''} ${trailing[1]}`
   }
 
@@ -115,7 +118,7 @@ export const siteName = (url: URL) => url.hostname.replace(/^www\./, '')
 function findRecipe(value: unknown): Data | null {
   if (Array.isArray(value)) return value.map(findRecipe).find((found) => found !== null) ?? null
   if (!isData(value)) return null
-  return [value['@type']].flat().includes('Recipe') ? value : findRecipe(value['@graph'])
+  return [value['@type']].flat().includes('Recipe') ? value : (findRecipe(value['@graph']) ?? findRecipe(value.mainEntity))
 }
 
 function stepsOf(value: unknown): string[] {
@@ -145,7 +148,8 @@ function siteNameTag(html: string): string {
 }
 
 function readIngredients(lines: string[]): Pick<ImportedRecipe, 'ingredients' | 'note'> {
-  const read = lines.map(readIngredientLine).filter((i) => i.food !== '')
+  // A line such as "For the sauce:" names a group of ingredients rather than being one.
+  const read = lines.filter((line) => !line.endsWith(':')).map(readIngredientLine).filter((i) => i.food !== '')
   return {
     ingredients: read.map(({ food, amount, unit, isOptional }) => ({ food, amount, unit, isOptional })),
     note: read.filter((i) => i.detail !== '').map((i) => `${i.food}: ${i.detail}`).join('\n'),
@@ -194,9 +198,8 @@ export function readRecipeText(text: string): ImportedRecipe {
   for (const line of body) {
     if (INGREDIENTS_HEADING.test(line)) heading = 'ingredients'
     else if (STEPS_HEADING.test(line)) heading = 'steps'
-    else if (heading === 'ingredients' || (heading === null && isAmountFirst(line))) {
-      if (!line.endsWith(':')) ingredientLines.push(line)
-    } else stepLines.push(line)
+    else if (heading === 'ingredients' || (heading === null && isAmountFirst(line))) ingredientLines.push(line)
+    else stepLines.push(line)
   }
   return { name: hasName ? lines[0]! : '', servings: null, ...readIngredients(ingredientLines), steps: parseSteps(stepLines.join('\n')), source: '', imageUrl: null }
 }

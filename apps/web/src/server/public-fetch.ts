@@ -46,10 +46,13 @@ function isNotPublic(error: unknown): boolean {
   return false
 }
 
+// "planner.example." names the same place as "planner.example".
+const isSameHost = (a: string, b: string) => a.replace(/\.$/, '') === b.toLowerCase().replace(/\.$/, '')
+
 /** A name or an address that might be inside the home network, checked before connecting. Names are checked again as they are looked up. */
 function isAllowed(url: URL, ownHost: string): boolean {
   const host = url.hostname.toLowerCase()
-  if (host.startsWith('[') || host === 'localhost' || host.endsWith('.localhost') || host === ownHost.toLowerCase()) return false
+  if (host.startsWith('[') || host === 'localhost' || host.endsWith('.localhost') || isSameHost(host, ownHost)) return false
   return isIP(host) !== 4 || isPublicAddress(host)
 }
 

@@ -49,6 +49,7 @@ describe('fetchPublic', () => {
     ['https://planner.example/'],
     ['not a link'],
     ['http://localhost./'],
+    ['https://planner.example./'],
   ])('refuses %s', async (url) => {
     expect(await problemOf(fetchPublic(url, LIMITS))).toBe('not-allowed')
   })

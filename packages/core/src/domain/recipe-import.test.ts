@@ -29,6 +29,10 @@ describe('readIngredientLine', () => {
     ['1 c. à c. de sel', { amount: 1, unit: 'tsp', food: 'sel' }],
     ['1 Tbsp olive oil ($0.18*)', { amount: 1, unit: 'tbsp', food: 'olive oil', detail: '' }],
     ['1 lb. chicken breast (boneless & skinless, $2.57**)', { amount: 1, unit: 'lb', food: 'chicken breast', detail: 'boneless & skinless' }],
+    ['1 c. à café de sel', { amount: 1, unit: 'tsp', food: 'sel' }],
+    ['1 cuillère à café de sucre', { amount: 1, unit: 'tsp', food: 'sucre' }],
+    ['200 g flour *SEE NOTES', { amount: 200, unit: 'g', food: 'flour', detail: '' }],
+    ['Farina 00 q.b.', { amount: null, unit: '', food: 'Farina 00' }],
   ])('reads "%s"', (line, expected) => {
     expect(readIngredientLine(line)).toMatchObject(expected)
   })
@@ -58,6 +62,7 @@ describe('readRecipePage', () => {
     ['at the top level', recipe()],
     ['inside an array', [{ '@type': 'Organization', name: 'Site' }, recipe()]],
     ['inside @graph, with an array type', { '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage' }, recipe({ '@type': ['Recipe', 'NewsArticle'] })] }],
+    ['as the main entity of a web page', { '@type': 'WebPage', mainEntity: recipe() }],
   ])('finds the recipe %s', (_, data) => {
     expect(readRecipePage(page(data), at)?.name).toBe('Chow Mein')
   })
@@ -65,6 +70,10 @@ describe('readRecipePage', () => {
   it('makes one list of grouped steps, with each group name starting its first step', () => {
     const data = recipe({ recipeInstructions: [{ '@type': 'HowToSection', name: 'For the sauce', itemListElement: [{ '@type': 'HowToStep', text: 'Whisk.' }, { '@type': 'HowToStep', text: 'Set aside.' }] }, { '@type': 'HowToStep', text: 'Fry.' }] })
     expect(readRecipePage(page(data), at)?.steps).toEqual(['For the sauce: Whisk.', 'Set aside.', 'Fry.'])
+  })
+
+  it('leaves out ingredient group headings', () => {
+    expect(readRecipePage(page(recipe({ recipeIngredient: ['For the soup:', '200 g flour'] })), at)?.ingredients.map((i) => i.food)).toEqual(['flour'])
   })
 
   it('reads steps written as plain strings', () => {

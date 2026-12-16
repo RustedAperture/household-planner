@@ -191,7 +191,7 @@ const subscribeToConnection = (changed: () => void) => {
 const useIsOnline = () => useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true)
 
 /** Fills a new recipe from a page, or from text pasted when the page cannot be read. */
-function ImportBox({ onFill }: { onFill: (recipe: FilledRecipe, link: string, photoId: string | null) => void }) {
+function ImportBox({ onFill }: { /** `photoId` is left out when nothing was fetched, so a photo already on the form stays. */ onFill: (recipe: FilledRecipe, link: string, photoId?: string | null) => void }) {
   const isOnline = useIsOnline()
   const inputId = useId()
   const [link, setLink] = useState('')
@@ -213,9 +213,9 @@ function ImportBox({ onFill }: { onFill: (recipe: FilledRecipe, link: string, ph
       setSaved(found.saved)
       setIsPasting(false)
     } catch (error) {
-      const isUnreadable = error instanceof ApiError && error.status === 422
-      setFailure(isUnreadable ? `${error.message} Paste the recipe text instead.` : (error as Error).message)
-      setIsPasting(isUnreadable)
+      const isSignedOut = error instanceof ApiError && (error.status === 401 || error.status === 403)
+      setFailure(isSignedOut ? (error as Error).message : `${(error as Error).message} Paste the recipe text instead.`)
+      setIsPasting(!isSignedOut)
     } finally {
       setIsBusy(false)
     }
@@ -238,11 +238,11 @@ function ImportBox({ onFill }: { onFill: (recipe: FilledRecipe, link: string, ph
       </div>
       {failure && <p role="status" className="text-sm text-warning-foreground">{failure}</p>}
       {saved && <p role="status" className="text-sm text-muted-foreground">Already saved as <Link href={`/dinner?id=${saved.id}`}>{saved.name}</Link>.</p>}
-      {isPasting && (
+      {(isPasting || !isOnline) && (
         <>
           <Field label="Paste the recipe text"><TextArea value={pasted} onChange={(e) => setPasted(e.target.value)} /></Field>
           <Button look="outline" disabled={pasted.trim() === ''} onClick={() => {
-            onFill({ ...readRecipeText(pasted), source: URL.canParse(address) ? siteName(new URL(address)) : '' }, address, null)
+            onFill({ ...readRecipeText(pasted), source: URL.canParse(address) ? siteName(new URL(address)) : '' }, address)
             setIsPasting(false)
             setFailure(null)
           }}>Fill in</Button>
@@ -276,7 +276,7 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
   const addBaking = useChange('addBaking')
   const isSauce = kind === 'sauce'
   const isDinner = kind === 'dinner'
-  const fill = (recipe: FilledRecipe, link: string, photo: string | null) => {
+  const fill = (recipe: FilledRecipe, link: string, photo?: string | null) => {
     if (recipe.name) setName(recipe.name.slice(0, 120))
     if (recipe.servings !== null) setServings(String(recipe.servings))
     setRows(recipe.ingredients.length > 0 ? recipe.ingredients.map(importedRow) : [{ key: newKey(), amount: '', food: '' }])
@@ -285,7 +285,7 @@ function RecipeForm({ kind = 'dinner', day, id, servedWith }: { kind?: 'dinner' 
     setIsNoteShown(recipe.note !== '')
     setSource(recipe.source.slice(0, 120))
     setSourceUrl(link)
-    if (photo) setPhotoId(photo)
+    if (photo !== undefined) setPhotoId(photo)
   }
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
