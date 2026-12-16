@@ -93,9 +93,9 @@ type Place = 'Home' | 'Trip' | 'Budget' | 'Settings'
 export function Nav({ at }: { at: Place }) {
   return (
     <>
-      {/* At the bottom of the band, as the phone draws its clock at the top of it. */}
-      <nav aria-label="Main" className="fixed right-0 bottom-[max(12px,calc(env(safe-area-inset-bottom)-10px))] z-10 hidden w-[env(safe-area-inset-right)] justify-center band:flex desk:hidden">
-        <div className="flex flex-col gap-1 rounded-full border bg-card p-1.5">
+      {/* Where iOS puts its own buttons in the band: at the bottom, as the clock is at the top, and left of the middle. */}
+      <nav aria-label="Main" className="fixed right-[calc(env(safe-area-inset-right)*0.31)] bottom-[max(12px,calc(env(safe-area-inset-bottom)-10px))] z-10 hidden band:flex desk:hidden">
+        <div className="flex flex-col gap-1 rounded-full border bg-card p-px">
           {PLACES.map(({ name, icon: Icon, href }) => (
             <Link key={name} href={href} aria-label={name} aria-current={name === at ? 'page' : undefined} className={cn('flex size-11 items-center justify-center rounded-full no-underline', name === at ? 'bg-primary-soft text-link' : 'text-muted-foreground')}>
               <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
