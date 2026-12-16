@@ -7,6 +7,7 @@ import { ApiError, fetchRead, queryClient, useSession } from './api'
 import { watchBand } from './band'
 import { watchKeyboard } from './keyboard'
 import { useLive, useRev } from './live'
+import { MotionProvider } from './motion'
 import type { Path } from './paths'
 import { go, useRoute } from './router'
 import { savedMember } from './saved'
@@ -64,8 +65,10 @@ export function App() {
   useEffect(watchBand, [])
   return (
     <QueryClientProvider client={queryClient}>
-      <Frame />
-      <Toasts />
+      <MotionProvider>
+        <Frame />
+        <Toasts />
+      </MotionProvider>
     </QueryClientProvider>
   )
 }

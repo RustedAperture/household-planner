@@ -191,7 +191,7 @@ test('the Food tabs keep room around their names on a phone, and the open one is
   const tabs = page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Sauces|Baking)$/ })
   const room = await tabs.evaluateAll((all) => all.map((tab) => {
     const text = document.createRange()
-    text.selectNodeContents(tab)
+    text.selectNodeContents(tab.lastElementChild!)
     return Math.round(tab.getBoundingClientRect().width - text.getBoundingClientRect().width)
   }))
   expect(room).toHaveLength(5)

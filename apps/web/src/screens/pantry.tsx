@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Body, Empty, Head, Nav, Screen, Waiting } from '@/components/parts'
-import { Button, Chips, Choose, cn, Field, Forward, Input, Row, Rows, SearchField, Segments, Sheet, Stepper, StepperRow } from '@/components/ui'
+import { Button, Chips, Choose, cn, Field, Forward, Input, Row, Rows, SearchField, Segments, Sheet, Stepper, StepperRow, Thumb } from '@/components/ui'
 
 type Item = QueryResult<'pantry'>['items'][number]
 const FILTERS = ['All', 'Low', 'Use soon'] as const
@@ -84,7 +84,10 @@ function PantryRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
       ) : (
         <span role="radiogroup" aria-label={`Stock of ${item.name}`} className="flex rounded-[10px] bg-track p-[3px]">
           {LEVELS.map(({ value, label }) => (
-            <button key={value} type="button" role="radio" aria-checked={value === item.level} onClick={() => value !== item.level && void set({ level: value })} className={cn('h-10 min-w-11 rounded-lg px-2 text-[15px] font-medium', value !== item.level ? 'text-muted-foreground' : value === 'low' ? 'bg-warning text-warning-foreground' : 'bg-thumb shadow-[0_1px_3px_rgba(0,0,0,.12)]')}>{label}</button>
+            <button key={value} type="button" role="radio" aria-checked={value === item.level} onClick={() => value !== item.level && void set({ level: value })} className={cn('relative h-10 min-w-11 rounded-lg px-2 text-[15px] font-medium', value !== item.level ? 'text-muted-foreground' : value === 'low' && 'text-warning-foreground')}>
+              {value === item.level && <Thumb id={`stock-${item.id}`} className={cn('rounded-lg', value === 'low' && 'bg-warning shadow-none')} />}
+              <span className="relative">{label}</span>
+            </button>
           ))}
         </span>
       )}

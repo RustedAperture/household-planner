@@ -2,12 +2,13 @@
 
 import { THEMES } from '@/client/themes'
 import { ArrowLeft, Bean, Beef, Camera, ChevronLeft, Clock, House, Leaf, Settings, ShoppingCart, Soup, Star, Wallet, WifiOff, type LucideIcon } from 'lucide-react'
+import * as m from 'motion/react-m'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { NoSignalError, sendPhoto } from '@/client/api'
 import { back, go, Link, pagePlace, useRoute } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
 import { shortDate } from '@planner/core/domain'
-import { Button, cn, IconButton, useEdgeFade } from './ui'
+import { Button, cn, IconButton, Thumb, useEdgeFade } from './ui'
 
 /** Keeps a page's content in the middle of a big screen. `Screen` says how wide. */
 export const PAGE = 'mx-auto w-full max-w-(--page)'
@@ -38,9 +39,9 @@ export function Screen({ children, isNarrow, isSplit }: { children: ReactNode; i
     }
   }, [place])
   return (
-    <div ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', '[--page:42rem]', !isNarrow && 'wide:[--page:68rem]', isSplit && 'wide:overflow-y-hidden')}>
+    <m.div layoutScroll ref={frame} data-frame onScroll={(e) => place.keep(e.currentTarget.scrollTop)} className={cn('fixed top-0 right-0 bottom-(--keyboard) left-(--side) overflow-x-hidden overflow-y-auto overscroll-y-contain', '[--page:42rem]', !isNarrow && 'wide:[--page:68rem]', isSplit && 'wide:overflow-y-hidden')}>
       <div className={cn('clear-sides flex min-h-full flex-col pt-[env(safe-area-inset-top)]', isSplit && 'wide:h-full')}>{children}</div>
-    </div>
+    </m.div>
   )
 }
 
@@ -97,8 +98,9 @@ export function Nav({ at }: { at: Place }) {
       <nav aria-label="Main" className="fixed right-[calc(env(safe-area-inset-right)*0.31)] bottom-[max(12px,calc(env(safe-area-inset-bottom)-10px))] z-10 hidden band:flex desk:hidden">
         <div className="flex flex-col gap-1 rounded-full border bg-card p-px">
           {PLACES.map(({ name, icon: Icon, href }) => (
-            <Link key={name} href={href} aria-label={name} aria-current={name === at ? 'page' : undefined} className={cn('flex size-11 items-center justify-center rounded-full no-underline', name === at ? 'bg-primary-soft text-link' : 'text-muted-foreground')}>
-              <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} />
+            <Link key={name} href={href} aria-label={name} aria-current={name === at ? 'page' : undefined} className={cn('relative flex size-11 items-center justify-center rounded-full no-underline', name === at ? 'text-link' : 'text-muted-foreground')}>
+              {name === at && <Thumb id="nav-band" className="rounded-full bg-primary-soft shadow-none" />}
+              <Icon aria-hidden size={22} strokeWidth={name === at ? 2.2 : 1.8} className="relative" />
             </Link>
           ))}
         </div>
@@ -133,9 +135,10 @@ export function SideNav({ path }: { path: string }) {
   return (
     <nav aria-label="Main" data-side className="fixed inset-y-0 left-0 hidden w-56 flex-col gap-1 border-r bg-card p-3 pt-5 desk:flex">
       {PLACES.map(({ name, icon: Icon, href }) => (
-        <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('flex h-12 items-center gap-3 rounded-[10px] px-3 no-underline', name === at ? 'bg-primary-soft font-semibold text-link' : 'font-medium text-muted-foreground')}>
-          <Icon aria-hidden size={21} />
-          {name}
+        <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={cn('relative flex h-12 items-center gap-3 rounded-[10px] px-3 no-underline', name === at ? 'font-semibold text-link' : 'font-medium text-muted-foreground')}>
+          {name === at && <Thumb id="nav-side" className="rounded-[10px] bg-primary-soft shadow-none" />}
+          <Icon aria-hidden size={21} className="relative" />
+          <span className="relative">{name}</span>
         </Link>
       ))}
     </nav>
@@ -147,23 +150,24 @@ const TABS = {
   Trip: [['Shopping', '/trips'], ['Receipts', '/receipts']],
 } as const
 
-export function TabLinks({ tabs, at, onPick, isScrolling }: { tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean }) {
+export function TabLinks({ id, tabs, at, onPick, isScrolling }: { /** Names the highlight, so it slides from this row's tab to the same row's next one. */ id: string; tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean }) {
   const fade = useEdgeFade()
   useEffect(() => {
     if (isScrolling) fade.ref.current?.querySelector('[aria-pressed="true"], [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [isScrolling, at, fade.ref])
   const items = tabs.map(([name, href]) => {
-    const classes = cn('flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')
+    const classes = cn('relative flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'text-foreground' : 'text-muted-foreground')
+    const inside = <>{name === at && <Thumb id={id} />}<span className="relative">{name}</span></>
     return onPick ? (
-      <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{name}</button>
+      <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{inside}</button>
     ) : (
-      <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={classes}>{name}</Link>
+      <Link key={name} href={href} aria-current={name === at ? 'page' : undefined} className={classes}>{inside}</Link>
     )
   })
   if (!isScrolling) return <div className="flex flex-1 gap-0.5 rounded-xl bg-track p-1">{items}</div>
   return (
     <div className="flex min-w-0 flex-1 rounded-xl bg-track p-1">
-      <div {...fade} className="no-bar flex flex-1 gap-0.5 overflow-x-auto rounded-[9px]">{items}</div>
+      <m.div layoutScroll {...fade} className="no-bar flex flex-1 gap-0.5 overflow-x-auto rounded-[9px]">{items}</m.div>
     </div>
   )
 }
@@ -173,7 +177,7 @@ export function Head({ group, at }: { group: keyof typeof TABS; at: string }) {
   return (
     <header className={cn(PAGE, 'flex items-center gap-3 px-5 pt-3.5 pb-4')}>
       <h1 className="sr-only">{at}</h1>
-      <TabLinks tabs={TABS[group]} at={at} />
+      <TabLinks id={`tabs-${group}`} tabs={TABS[group]} at={at} />
     </header>
   )
 }

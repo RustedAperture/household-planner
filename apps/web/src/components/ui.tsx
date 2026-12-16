@@ -3,9 +3,11 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react'
+import * as m from 'motion/react-m'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { SLIDE } from '@/client/motion'
 import { Link } from '@/client/router'
 
 export const cn = (...classes: ClassValue[]) => twMerge(clsx(classes))
@@ -211,13 +213,20 @@ export function CheckBox({ label, isOn, onChange }: { label: string; isOn: boole
   )
 }
 
+/** The raised highlight behind the picked choice. It slides to whichever choice next renders one with the same `id`. */
+export function Thumb({ id, className }: { id: string; className?: string }) {
+  return <m.span layoutId={id} data-thumb aria-hidden transition={{ duration: SLIDE }} className={cn('absolute inset-0 rounded-[9px] bg-thumb shadow-[0_1px_3px_rgba(0,0,0,.12)]', className)} />
+}
+
 /** Two or three choices side by side, with one picked. */
 export function Segments<T extends string>({ label, options, value, onChange, isCompact }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; isCompact?: boolean }) {
+  const id = useId()
   return (
     <div role="radiogroup" aria-label={label} className={cn('flex rounded-xl bg-track p-1', isCompact && 'rounded-[10px] p-[3px]')}>
       {options.map((option) => (
-        <button key={option} type="button" role="radio" aria-checked={option === value} onClick={() => onChange(option)} className={cn('h-11 flex-1 rounded-[9px] px-4 text-[15px] font-medium whitespace-nowrap', option === value ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')}>
-          {option}
+        <button key={option} type="button" role="radio" aria-checked={option === value} onClick={() => onChange(option)} className={cn('relative h-11 flex-1 rounded-[9px] px-4 text-[15px] font-medium whitespace-nowrap', option === value ? 'text-foreground' : 'text-muted-foreground')}>
+          {option === value && <Thumb id={`segments-${id}`} />}
+          <span className="relative">{option}</span>
         </button>
       ))}
     </div>

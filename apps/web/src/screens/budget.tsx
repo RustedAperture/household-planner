@@ -37,7 +37,7 @@ function PeriodView({ period }: { period: string }) {
   const isSecondHalf = data.period.key.endsWith('-2')
   return (
     <Body className="gap-4 pt-4">
-      <TabLinks tabs={VIEWS} at="Pay period" onPick={(name) => pickView(name, data.period.key)} />
+      <TabLinks id="budget-views" tabs={VIEWS} at="Pay period" onPick={(name) => pickView(name, data.period.key)} />
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous pay period" className="border" onClick={() => open(`/budget?period=${data.previous}`)} />
         <button type="button" aria-label={`${data.period.label}, ${data.period.range}. Change the start dates`} onClick={() => setIsChangingDates(true)} className="flex min-h-11 flex-1 flex-col items-center justify-center">
@@ -73,7 +73,7 @@ function MonthView({ month }: { month: string | undefined }) {
   const hrefOf = (period: string) => `/budget?period=${period}`
   return (
     <Body className="gap-4 pt-4">
-      <TabLinks tabs={VIEWS} at="Month" onPick={(name) => pickView(name, data.halves.find((h) => h === data.currentPeriod) ?? data.halves[0]!)} />
+      <TabLinks id="budget-views" tabs={VIEWS} at="Month" onPick={(name) => pickView(name, data.halves.find((h) => h === data.currentPeriod) ?? data.halves[0]!)} />
       <div className="flex items-center gap-3">
         <IconButton icon={ChevronLeft} label="Previous month" className="border" onClick={() => open(`/budget?month=${data.previous}`)} />
         <div className="flex min-h-11 flex-1 flex-col items-center justify-center">
@@ -237,7 +237,7 @@ function CashView({ month }: { month: string | undefined }) {
   const shown = month ?? data?.month
   return (
     <Body className="gap-4 pt-4">
-      <TabLinks tabs={VIEWS} at="Cash flow" onPick={(name) => shown && pickView(name, `${shown}-1`)} />
+      <TabLinks id="budget-views" tabs={VIEWS} at="Cash flow" onPick={(name) => shown && pickView(name, `${shown}-1`)} />
       {data && (
         <div className="flex items-center gap-3">
           <IconButton icon={ChevronLeft} label="Previous month" className="border" onClick={() => open(`/budget?month=${data.previous}&view=cash`)} />
