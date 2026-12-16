@@ -21,6 +21,14 @@ describe('readIngredientLine', () => {
     ['1 cucchiaino di sale', { amount: 1, unit: 'tsp', food: 'sale' }],
     ['3 spicchi di aglio', { amount: 3, unit: 'clove', food: 'aglio' }],
     ['2 eggs', { amount: 2, unit: '', food: 'eggs' }],
+    ['2 and 1/4 cups all-purpose flour (281g, spooned & leveled)', { amount: 2.25, unit: 'cup', food: 'all-purpose flour', detail: '281g, spooned & leveled' }],
+    ['2 tablespoons mint leaves (chopped (pudina))', { amount: 2, unit: 'tbsp', food: 'mint leaves', detail: 'chopped, pudina' }],
+    ['2 1/2 tsp fresh rosemary (, chopped (finely))', { amount: 2.5, unit: 'tsp', food: 'fresh rosemary', detail: 'chopped, finely' }],
+    ['1 tbsp light soy sauce (see footnote 3)', { amount: 1, unit: 'tbsp', food: 'light soy sauce', detail: '' }],
+    ['2 c. à s. de concentré de tomate', { amount: 2, unit: 'tbsp', food: 'concentré de tomate' }],
+    ['1 c. à c. de sel', { amount: 1, unit: 'tsp', food: 'sel' }],
+    ['1 Tbsp olive oil ($0.18*)', { amount: 1, unit: 'tbsp', food: 'olive oil', detail: '' }],
+    ['1 lb. chicken breast (boneless & skinless, $2.57**)', { amount: 1, unit: 'lb', food: 'chicken breast', detail: 'boneless & skinless' }],
   ])('reads "%s"', (line, expected) => {
     expect(readIngredientLine(line)).toMatchObject(expected)
   })

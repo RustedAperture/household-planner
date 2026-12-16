@@ -13,7 +13,7 @@ The household finds recipes on their phones and laptops, on about 18 favourite s
 ## Goals
 
 - Paste a recipe link and get the add form filled in: name, servings, ingredients, steps, photo, source and link.
-- Work for the household's sites (list below). In testing, 16 of the 18 import from a link.
+- Work for the household's sites (list below). In testing, 14 of the 18 import from a link.
 - When a link fails, paste the recipe's text and get the same filled-in form.
 - Typing a recipe in by hand still works exactly as it does today.
 
@@ -36,7 +36,8 @@ The household finds recipes on their phones and laptops, on about 18 favourite s
 
 | Site | Link import | Notes |
 |---|---|---|
-| The Woks of Life, Spend With Pennies, Natasha's Kitchen, Omnivore's Cookbook, Bon Appétit, Just One Cookbook, Mexico in My Kitchen, Swasthi's (indianhealthyrecipes.com), RecipeTin Eats, Made With Lau | works | Standard recipe data in the page |
+| The Woks of Life, Spend With Pennies, Natasha's Kitchen, Omnivore's Cookbook, Bon Appétit, Swasthi's (indianhealthyrecipes.com), RecipeTin Eats, Made With Lau | works | Standard recipe data in the page |
+| Just One Cookbook, Mexico in My Kitchen | fails | Found while building (2026-12-16): Cloudflare answers 403 to every request from Node, whatever the headers. They worked from curl with a browser user agent, so they check the connection itself |
 | GialloZafferano, La Cuisine de Géraldine | works | Italian and French |
 | Red House Spice, Hey Grill Hey, Sally's Baking Addiction, Budget Bytes | works from Node | Behind Cloudflare. A plain request from Node gets the page. A Chrome user agent from Node gets the "Just a moment…" challenge, because the connection does not match the browser it claims to be |
 | Serious Eats | fails | Answers 402 to every request from Node, whatever the user agent |

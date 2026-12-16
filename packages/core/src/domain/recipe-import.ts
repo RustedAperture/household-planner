@@ -8,44 +8,52 @@ const RANGE = `\\s*(?:[-–—‐‑]|to|or)\\s*`
 const UNIT_WORDS: [RegExp, string][] = [
   [/\bc(?:\.|uill[eè]res?)\s*à\s*soupe\b/gi, 'tbsp'],
   [/\bc(?:\.|uill[eè]res?)\s*à\s*caf[eé]\b/gi, 'tsp'],
+  [/\bc\.\s*à\s*s\./gi, 'tbsp'],
+  [/\bc\.\s*à\s*c\./gi, 'tsp'],
   [/\bcucchiai[o]?\b/gi, 'tbsp'],
   [/\bcucchiain[oi]\b/gi, 'tsp'],
   [/\bgousses?\b/gi, 'cloves'],
   [/\bspicchi[o]?\b/gi, 'cloves'],
 ]
 
-/** Drops a ")" that closes nothing and closes a "(" left open, which recipe sites leave after nesting notes. */
-function balanced(text: string): string {
+/**
+ * Brackets inside brackets become one level, "(chopped (finely))" as "(chopped, finely)", because recipe sites
+ * wrap their notes in another pair. A ")" that closes nothing is dropped and a "(" left open is closed.
+ */
+function flattened(text: string): string {
   let depth = 0
   let out = ''
   for (const char of text) {
-    if (char === ')' && depth === 0) continue
-    if (char === '(') depth++
-    if (char === ')') depth--
-    out += char
+    if (char === '(') out += depth++ === 0 ? '(' : ', '
+    else if (char === ')') {
+      if (depth === 0) continue
+      if (--depth === 0) out += ')'
+    } else out += char
   }
-  return out + ')'.repeat(depth)
+  return depth > 0 ? `${out})` : out
 }
 
 /**
  * Reads one ingredient line from a recipe page or pasted text. Before the usual reading, it drops note
- * markers, keeps the first number of a range, and reads Italian and French amounts. Only imports use it,
- * so the Notion import still reads "2–3 carrots" as having no amount.
+ * markers and prices, keeps the first number of a range, and reads Italian and French amounts. Only imports
+ * use it, so the Notion import still reads "2–3 carrots" as having no amount.
  */
 export function readIngredientLine(line: string) {
   let text = line
-    .replace(/\(\s*\*?\s*(?:see|read)\s+notes?\s*\)/gi, '')
+    .replace(/\(\s*\*?\s*(?:see|read|refer to)\s+(?:the\s+)?(?:foot)?notes?\s*\d*\s*\)/gi, '')
     .replace(/\(\s*\*?\s*(?:foot)?notes?\s*\d*\s*\)/gi, '')
+    .replace(/,?\s*\$\d+(?:\.\d+)?/g, '')
     .replace(/\*+/g, '')
-    .replace(/\(\(/g, '(')
-    .replace(/\)\)/g, ')')
+  text = flattened(text)
     .replace(/\(\s*,\s*/g, '(')
-    .replace(/\s+\)/g, ')')
+    .replace(/\s+([,)])/g, '$1')
     .replace(/\(\s*\)/g, '')
     .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
     .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
+    .replace(/(\d)\s+and\s+(\d+\/\d+)/g, '$1 $2')
     .replace(/\s*\bq\.\s*b\.?/gi, '')
-  text = balanced(text).replace(/\s+/g, ' ').trim()
+    .replace(/\s+/g, ' ')
+    .trim()
   for (const [word, unit] of UNIT_WORDS) text = text.replace(word, unit)
 
   text = text.replace(new RegExp(`^(${N})${RANGE}${N}`), '$1')
@@ -56,6 +64,8 @@ export function readIngredientLine(line: string) {
     text = `${trailing[2]} ${trailing[3] ?? ''} ${trailing[1]}`
   }
 
+  // Units are known in lower case, so "1 Tbsp" would otherwise make "Tbsp" part of the food.
+  text = text.replace(new RegExp(`^(${N}\\s*)([A-Za-z]+)`), (match, amount: string, word: string) => (!isUnit(word) && isUnit(word.toLowerCase()) ? amount + word.toLowerCase() : match))
   text = text.replace(new RegExp(`^(${N}\\s*([A-Za-z]+)\\.?)\\s+(?:de\\s+|di\\s+|d['’]\\s*)`), (match, amount: string, unit: string) => (isUnit(unit) ? `${amount} ` : match))
   return parseIngredient(text)
 }
