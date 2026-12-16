@@ -3,8 +3,12 @@
 import { dayOfMonth, formatAmount, formatMoney, longDate, shortDate, statusOf, weekday } from '@planner/core/domain'
 import type { QueryResult } from '@planner/core'
 import { AlertTriangle, ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Star, Undo2, Utensils } from 'lucide-react'
+import { AnimatePresence, useIsPresent } from 'motion/react'
+import * as m from 'motion/react-m'
+import { useState, type ReactNode, type Ref } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { useList } from '@/client/live'
+import { FAST } from '@/client/motion'
 import { go, Link, useRoute } from '@/client/router'
 import { shoppingStore } from '@/client/shopping-store'
 import { AddItem } from '@/components/add-item'
@@ -33,6 +37,8 @@ export function Home() {
 function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedDay?: string }) {
   const find = (day?: string) => data.days.find((d) => d.day === day)
   const picked = find(pickedDay) ?? find(data.today) ?? data.days.find((d) => d.planned) ?? data.days[0]!
+  const [shown, setShown] = useState({ page, direction: 0 })
+  if (shown.page !== page) setShown({ page, direction: Math.sign(page - shown.page) })
   // Quick taps come before the screen has caught up. The address already knows how far they went.
   const turn = (by: number) => go(`/?page=${Number(new URLSearchParams(location.search).get('page') ?? page) + by}`, { isReplacing: true })
   return (
@@ -42,25 +48,33 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
         <h2 className="flex-1 text-center text-[17px] font-semibold">{data.range}</h2>
         <IconButton icon={ChevronRight} label="Next 14 days" className="border" onClick={() => turn(1)} />
       </div>
-      <div className="flex flex-col gap-3.5 wide:col-start-1">
+      <div className="relative flex flex-col gap-3.5 wide:col-start-1">
         {data.askCooked && page === 0 && <AskCooked {...data.askCooked} />}
-        <div className="grid grid-cols-7 gap-x-[5px] gap-y-3">
-          {data.days.map(({ day, planned, isShoppingDay }) => (
-            <DayCell
-              key={day}
-              day={day}
-              isToday={day === data.today}
-              dinner={planned && { name: planned.dinner?.name ?? 'Eating out', type: planned.dinner?.type ?? null }}
-              isCooked={planned?.isCooked ?? false}
-              isShoppingDay={isShoppingDay}
-              isPicked={day === picked.day}
-              onClick={() => (!planned && !isShoppingDay && day >= data.today ? go(`/pick?day=${day}`) : go(`/?page=${page}&day=${day}`, { isReplacing: true }))}
-            />
-          ))}
-        </div>
+        <AnimatePresence initial={false} mode="popLayout" custom={shown.direction}>
+          <DaysPage key={page} direction={shown.direction}>
+            {data.days.map(({ day, planned, isShoppingDay }) => (
+              <DayCell
+                key={day}
+                day={day}
+                isToday={day === data.today}
+                dinner={planned && { name: planned.dinner?.name ?? 'Eating out', type: planned.dinner?.type ?? null }}
+                isCooked={planned?.isCooked ?? false}
+                isShoppingDay={isShoppingDay}
+                isPicked={day === picked.day}
+                ringId={`picked-day-${page}`}
+                onClick={() => (!planned && !isShoppingDay && day >= data.today ? go(`/pick?day=${day}`) : go(`/?page=${page}&day=${day}`, { isReplacing: true }))}
+              />
+            ))}
+          </DaysPage>
+        </AnimatePresence>
       </div>
       <div className="flex flex-1 flex-col wide:col-start-1">
-        <DayCard day={picked} today={data.today} />
+        {/* Only fades in, so the card never leaves a gap or overlaps while it changes height. */}
+        <AnimatePresence initial={false}>
+          <m.div key={picked.day} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: FAST }} className="flex flex-1 flex-col">
+            <DayCard day={picked} today={data.today} />
+          </m.div>
+        </AnimatePresence>
       </div>
       <div className="flex flex-col gap-3.5 wide:col-start-2 wide:row-span-3 wide:row-start-1">
         <BudgetCard data={data} />
@@ -75,7 +89,23 @@ function Plan({ data, page, pickedDay }: { data: HomeData; page: number; pickedD
   )
 }
 
-export function DayCell({ day, isToday, dinner, isCooked, isShoppingDay, isPicked, onClick }: { day: string; isToday: boolean; dinner: { name: string; type: string | null } | null; isCooked: boolean; isShoppingDay?: boolean; isPicked: boolean; onClick: () => void }) {
+const DAYS_SLIDE = {
+  enter: (direction: number) => ({ x: direction * 40, opacity: 0 }),
+  shown: { x: 0, opacity: 1 },
+  leave: (direction: number) => ({ x: direction * -40, opacity: 0 }),
+}
+
+/** One page of 14 days. While a page slides away it can't be tapped or read. */
+function DaysPage({ direction, ref, children }: { direction: number; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+  const isPresent = useIsPresent()
+  return (
+    <m.div ref={ref} custom={direction} variants={DAYS_SLIDE} initial="enter" animate="shown" exit="leave" inert={!isPresent} aria-hidden={!isPresent || undefined} className="grid grid-cols-7 gap-x-[5px] gap-y-3">
+      {children}
+    </m.div>
+  )
+}
+
+export function DayCell({ day, isToday, dinner, isCooked, isShoppingDay, isPicked, ringId, onClick }: { day: string; isToday: boolean; dinner: { name: string; type: string | null } | null; isCooked: boolean; isShoppingDay?: boolean; isPicked: boolean; /** Names the ring around the picked day, so it slides between days that share it. */ ringId: string; onClick: () => void }) {
   const type = dinner?.type && DINNER_TYPES[dinner.type as DinnerType]
   const Icon = type ? type.icon : isShoppingDay ? ShoppingCart : dinner ? Utensils : Plus
   const isEmpty = !dinner && !isShoppingDay
@@ -86,8 +116,9 @@ export function DayCell({ day, isToday, dinner, isCooked, isShoppingDay, isPicke
       aria-label={`${longDate(day)}: ${what}`}
       aria-current={isPicked ? 'date' : undefined}
       onClick={onClick}
-      className={cn('flex h-[66px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border wide:h-[84px]', type ? type.className : 'text-muted-foreground', isEmpty ? 'border-dashed border-control' : 'border-transparent', !isEmpty && !type && 'bg-track', isPicked && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')}
+      className={cn('relative flex h-[66px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border wide:h-[84px]', type ? type.className : 'text-muted-foreground', isEmpty ? 'border-dashed border-control' : 'border-transparent', !isEmpty && !type && 'bg-track')}
     >
+      {isPicked && <m.span layoutId={ringId} aria-hidden className="pointer-events-none absolute -inset-[5px] rounded-[16px] border-2 border-foreground" />}
       <span className={cn('text-[13px] leading-none', isToday && 'font-semibold')}>{isToday ? 'Today' : weekday(day).slice(0, 3)}</span>
       <span className="text-lg leading-none font-semibold text-foreground">{dayOfMonth(day)}</span>
       {isCooked ? <Check aria-label="Cooked" size={17} strokeWidth={3} /> : <Icon aria-hidden size={17} />}

@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './app'
 
 /** How far apart two boxes are, at their furthest edge. */
@@ -55,4 +55,28 @@ test('a folded group hides its rows from taps and screen readers', async ({ app,
   await expect(milk).toHaveCount(0)
   await header.click()
   await expect(milk).toBeVisible()
+})
+
+const mondays = (page: Page) => page.getByRole('button', { name: /^Monday/ })
+
+test('tapping ahead fast leaves one grid on the last page', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await expect(mondays(page)).toHaveCount(2)
+  const next = page.getByRole('button', { name: 'Next 14 days' })
+  for (let i = 0; i < 3; i++) await next.click()
+  await expect(page.getByRole('heading', { name: app.read('home', { page: 3 }).range })).toBeVisible()
+  await expect(mondays(page)).toHaveCount(2)
+})
+
+test('with Reduce Motion on, a new page of days does not slide', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(mondays(page)).toHaveCount(2)
+  await page.getByRole('button', { name: 'Next 14 days' }).click()
+  const moves = new Set<string>()
+  for (let i = 0; i < 15; i++) {
+    for (const t of await mondays(page).evaluateAll((all) => all.map((b) => getComputedStyle(b.parentElement!).transform))) moves.add(t)
+    await page.waitForTimeout(25)
+  }
+  expect([...moves].filter((t) => t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)')).toEqual([])
 })
