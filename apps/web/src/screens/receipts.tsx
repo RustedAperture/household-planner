@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { budgetShares, formatAmount, formatMoney, monthDay, monthName, periodLabel, type LineKind } from '@planner/core/domain'
 import { ChevronRight, Plus, ReceiptText } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { undo, useChange, useRead, useReader } from '@/client/api'
 import { addPhotos } from '@/client/receipt-photos'
@@ -237,11 +238,13 @@ function Review({ data }: { data: ReceiptData }) {
           }}>Confirm</Button>}
         </div>
       </Footer>
+      <AnimatePresence>
       {open && <LineSheet key={open.id} line={open} receipt={data} onClose={() => setOpenLine(undefined)} />}
-      {checking && <Confirm title={checking} text="If not, change Paid with first." action="Yes, it was" isOpen isBusy={checkMethod.isBusy} onClose={() => setChecking(undefined)} onConfirm={async () => { if (await checkMethod.run({ receiptId: data.id })) { toast('Tap Confirm again.'); setChecking(undefined) } }} />}
-      {classifying && <ClassifyMethod receipt={data} cardId={classifying.cardId} onClose={() => setClassifying(undefined)} />}
-      {isPhotoOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsPhotoOpen(false)}><img src={`/api/photos/${data.photoId}`} alt={`Receipt from ${data.store}`} className="w-full rounded-[10px]" /></Sheet>}
-      {isRemoving && <Confirm title="Remove this receipt?" text={isConfirmed ? 'Its costs leave your budget.' : undefined} action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setIsRemoving(false)} onConfirm={async () => { if (await remove.run({ receiptId: data.id })) back('/receipts') }} />}
+      {checking && <Confirm key="check" title={checking} text="If not, change Paid with first." action="Yes, it was" isOpen isBusy={checkMethod.isBusy} onClose={() => setChecking(undefined)} onConfirm={async () => { if (await checkMethod.run({ receiptId: data.id })) { toast('Tap Confirm again.'); setChecking(undefined) } }} />}
+      {classifying && <ClassifyMethod key="classify" receipt={data} cardId={classifying.cardId} onClose={() => setClassifying(undefined)} />}
+      {isPhotoOpen && <Sheet key="photo" title="Receipt photo" isOpen onClose={() => setIsPhotoOpen(false)}><img src={`/api/photos/${data.photoId}`} alt={`Receipt from ${data.store}`} className="w-full rounded-[10px]" /></Sheet>}
+      {isRemoving && <Confirm key="remove" title="Remove this receipt?" text={isConfirmed ? 'Its costs leave your budget.' : undefined} action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setIsRemoving(false)} onConfirm={async () => { if (await remove.run({ receiptId: data.id })) back('/receipts') }} />}
+      </AnimatePresence>
     </Screen>
   )
 }

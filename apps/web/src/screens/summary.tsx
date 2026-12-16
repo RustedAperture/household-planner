@@ -2,6 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatMoney, formatSigned, monthDay } from '@planner/core/domain'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { Link, useRoute } from '@/client/router'
@@ -69,7 +70,9 @@ export function Summary() {
         </Columns>
       </Body>
       <Nav at="Trip" />
-      {splitting?.split && <SplitSheet line={{ lineId: splitting.lineId!, name: splitting.name, totalCents: splitting.split.totalCents, periods: splitting.split.periods }} firstPeriod={splitting.split.firstPeriod} onClose={() => setSplitting(undefined)} />}
+      <AnimatePresence>
+      {splitting?.split && <SplitSheet key="split" line={{ lineId: splitting.lineId!, name: splitting.name, totalCents: splitting.split.totalCents, periods: splitting.split.periods }} firstPeriod={splitting.split.firstPeriod} onClose={() => setSplitting(undefined)} />}
+      </AnimatePresence>
     </Screen>
   )
 }

@@ -2,6 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { Link2, Plus, RefreshCw } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import QRCode from 'qrcode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { sendAllWaiting } from '@/client/shopping-store'
@@ -38,7 +39,9 @@ export function Household() {
           </Column>
         </Columns>
       </Body>
-      {open && <PersonSheet person={open} onClose={() => setOpenId(undefined)} />}
+      <AnimatePresence>
+      {open && <PersonSheet key="person" person={open} onClose={() => setOpenId(undefined)} />}
+      </AnimatePresence>
     </Screen>
   )
 }

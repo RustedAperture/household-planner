@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { formatMoney, formatSigned, monthName, parseMoney, settleUp, splitForGoal, type Split } from '@planner/core/domain'
 import { AlertTriangle, ChevronRight, Plus, ReceiptText } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useChange, useRead, type Refusal } from '@/client/api'
 import { Link, useRoute } from '@/client/router'
@@ -119,7 +120,9 @@ export function CashFlow({ month }: { month: string }) {
           </Section>
         ))}
       </div>
+      <AnimatePresence>
       {editing && <RowSheet key={editing.row?.id ?? 'new'} data={data} row={editing.row} half={editing.half} onClose={() => setEditing(undefined)} />}
+      </AnimatePresence>
     </>
   )
 }
@@ -299,10 +302,12 @@ function SettleForm({ data }: { data: PlanData }) {
         </Columns>
       </Body>
       <Footer><Button disabled={!isValid || !isChanged || save.isBusy} onClick={() => void save.run({ month: data.month, version: plan.version, split: chosen.split, debtSplit: [...chosen.debtSplit], overageReductionCents: chosen.overageReductionCents, redemptions: [...chosen.redemptions] })}>Save</Button></Footer>
+      <AnimatePresence>
       {isReturning && (
-        <Confirm title={`Return ${formatMoney(shown.gapCents)} from savings?`} text="Only once you have moved it. It goes back into chequing and out of general savings." action="I moved it" isOpen isBusy={giveBack.isBusy} onClose={() => setIsReturning(false)}
+        <Confirm key="return" title={`Return ${formatMoney(shown.gapCents)} from savings?`} text="Only once you have moved it. It goes back into chequing and out of general savings." action="I moved it" isOpen isBusy={giveBack.isBusy} onClose={() => setIsReturning(false)}
           onConfirm={async () => { if (await giveBack.run({ month: data.month, version: plan.version, rowId: crypto.randomUUID(), half: returnHalf, day: isThisMonth ? today.getDate() : 15, cents: shown.gapCents })) { setIsReturning(false); toast('Back in chequing') } }} />
       )}
+      </AnimatePresence>
     </>
   )
 }

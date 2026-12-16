@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { shortDate } from '@planner/core/domain'
 import { Pencil, Plus } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { go } from '@/client/router'
@@ -47,9 +48,11 @@ export function UsualList({ area }: { area: UsualArea }) {
       </ul>
       {items.length === 0 && <Empty>{area === 'Breakfast' ? 'No breakfasts yet.' : 'No snacks yet.'}</Empty>}
       <Button look="outline" icon={Plus} onClick={() => setOpen({ id: 'new', show: 'edit' })}>{area === 'Breakfast' ? 'Add a breakfast' : 'Add a snack'}</Button>
-      {open?.show === 'item' && opened && <UsualSheet usual={opened} onEdit={() => setOpen({ id: opened.id, show: 'edit' })} onClose={close} />}
-      {open?.show === 'add' && opened && <AddSheet usual={opened} trip={data.trip} onClose={close} />}
-      {open?.show === 'edit' && <EditSheet area={area} usual={opened} onClose={close} />}
+      <AnimatePresence>
+      {open?.show === 'item' && opened && <UsualSheet key="item" usual={opened} onEdit={() => setOpen({ id: opened.id, show: 'edit' })} onClose={close} />}
+      {open?.show === 'add' && opened && <AddSheet key="add" usual={opened} trip={data.trip} onClose={close} />}
+      {open?.show === 'edit' && <EditSheet key="edit" area={area} usual={opened} onClose={close} />}
+      </AnimatePresence>
     </>
   )
 }

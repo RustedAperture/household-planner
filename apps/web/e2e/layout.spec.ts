@@ -237,7 +237,7 @@ test('with the menu in the band, a message sits as low as the menu', async ({ ap
     const box = (await target.boundingBox())!
     return Math.round(box.y + box.height)
   }
-  expect(await bottomOf(message)).toBe(await bottomOf(page.getByRole('navigation', { name: 'Main' })))
+  await expect.poll(() => bottomOf(message)).toBe(await bottomOf(page.getByRole('navigation', { name: 'Main' })))
 
   await page.goto('/dinners/new')
   await expect(page.getByRole('button', { name: 'Save dinner' })).toBeVisible()

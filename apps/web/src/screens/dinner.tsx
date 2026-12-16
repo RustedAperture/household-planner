@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { dayIn, formatAmount, longDate, monthDay, scaleIngredients, shortDate, stepText } from '@planner/core/domain'
 import { ArrowLeftRight, CalendarPlus, Clock, CookingPot, ExternalLink, History, Pencil, Plus, ShoppingCart, Star } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
@@ -160,8 +161,9 @@ function Details({ data, today, nextTripId, startsWithSteps, startsWithSauces }:
         </div>
       </Footer>
 
+      <AnimatePresence>
       {open === 'history' && (
-        <Sheet title="History" isOpen onClose={() => setOpen(null)}>
+        <Sheet key="history" title="History" isOpen onClose={() => setOpen(null)}>
           {data.history.length === 0 ? <p className="text-muted-foreground">Not cooked yet.</p> : <Rows>
             {data.history.map((h) => (
               <Row key={h.plannedId} className="min-h-15" href={`/rate?planned=${h.plannedId}`}>
@@ -174,18 +176,19 @@ function Details({ data, today, nextTripId, startsWithSteps, startsWithSauces }:
         </Sheet>
       )}
       {open === 'original' && data.original && (
-        <Sheet title="Original recipe" sub={`Serves ${data.original.servings}, before you changed it`} isOpen onClose={() => setOpen('history')}>
+        <Sheet key="original" title="Original recipe" sub={`Serves ${data.original.servings}, before you changed it`} isOpen onClose={() => setOpen('history')}>
           <Rows>{data.original.ingredients.map((i) => <Row key={i.id} className="min-h-12"><span className="flex-1 font-medium">{i.food}</span><span className="text-[15px] text-muted-foreground">{i.text}</span></Row>)}</Rows>
           <ol className="flex list-decimal flex-col gap-3 pl-5">{data.original.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
         </Sheet>
       )}
-      {open === 'plan' && <PlanSheet dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
-      {open === 'remove' && <RemoveDinner dinnerId={dinner.id} name={dinner.name} list={isSauce ? '/dinners?show=sauces' : isBaking ? '/dinners?show=baking' : '/dinners'} onClose={() => setOpen(null)} />}
-      {open === 'sauces' && <SauceSheet dinnerId={dinner.id} planned={planned} chosen={startsWithSauces ?? sauces.map((s) => s.id)} onClose={() => {
+      {open === 'plan' && <PlanSheet key="plan" dinnerId={dinner.id} today={today} onClose={() => setOpen(null)} />}
+      {open === 'remove' && <RemoveDinner key="remove" dinnerId={dinner.id} name={dinner.name} list={isSauce ? '/dinners?show=sauces' : isBaking ? '/dinners?show=baking' : '/dinners'} onClose={() => setOpen(null)} />}
+      {open === 'sauces' && <SauceSheet key="sauces" dinnerId={dinner.id} planned={planned} chosen={startsWithSauces ?? sauces.map((s) => s.id)} onClose={() => {
         setOpen(null)
         if (startsWithSauces) go(`/dinner?${planned ? `planned=${planned.id}` : `id=${dinner.id}`}`, { isReplacing: true })
       }} />}
-      {open === 'batch' && <BatchSheet batchId={batchId} onClose={() => { setOpen(null); setBatchId(crypto.randomUUID()) }} />}
+      {open === 'batch' && <BatchSheet key="batch" batchId={batchId} onClose={() => { setOpen(null); setBatchId(crypto.randomUUID()) }} />}
+      </AnimatePresence>
     </Screen>
   )
 }

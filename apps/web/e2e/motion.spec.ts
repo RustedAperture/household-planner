@@ -17,3 +17,28 @@ test('the tab highlight ends under the picked tab', async ({ app, browser }) => 
     await expect.poll(() => gap(tabs.locator('[data-thumb]'), tab)).toBeLessThanOrEqual(1)
   }
 })
+
+test('a closed sheet leaves nothing over the page and gives focus back', async ({ app, browser }) => {
+  app.run('addPantryItem', { name: 'Rice', level: 'in' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/pantry')
+  const opener = page.getByRole('button', { name: 'Rice', exact: true })
+  await opener.click()
+  await expect(page.getByRole('dialog', { name: 'Rice' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(opener).toBeFocused()
+  await page.getByRole('banner').getByRole('link', { name: 'Food', exact: true }).click()
+  await expect(page).toHaveURL(/\/dinners$/)
+})
+
+test('the toast leaves after its action is used', async ({ app, browser }) => {
+  app.run('addPantryItem', { name: 'Rice', level: 'in' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/pantry')
+  const stock = page.getByRole('radiogroup', { name: 'Stock of Rice' })
+  await stock.getByRole('radio', { name: 'Out' }).click()
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(stock.getByRole('radio', { name: 'In' })).toBeChecked()
+})

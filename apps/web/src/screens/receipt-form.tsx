@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { formatAmount, formatMoney, parseAmount, parseMoney, receiptDifference } from '@planner/core/domain'
 import { Plus, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, useRoute } from '@/client/router'
@@ -161,7 +162,9 @@ function PhotoInView({ id }: { id: string }) {
       <div data-photo className="sticky top-2 z-10 mx-auto max-h-[calc(var(--visible)/3)] w-full max-w-md shrink-0 overflow-y-auto overscroll-y-contain rounded-[10px] border bg-photo">
         <button type="button" aria-label="Open the receipt photo" onClick={() => setIsOpen(true)} className="block w-full"><img src={`/api/photos/${id}`} alt="The receipt" className="w-full" /></button>
       </div>
-      {isOpen && <Sheet title="Receipt photo" isOpen onClose={() => setIsOpen(false)}><img src={`/api/photos/${id}`} alt="The receipt" className="w-full rounded-[10px]" /></Sheet>}
+      <AnimatePresence>
+      {isOpen && <Sheet key="photo" title="Receipt photo" isOpen onClose={() => setIsOpen(false)}><img src={`/api/photos/${id}`} alt="The receipt" className="w-full rounded-[10px]" /></Sheet>}
+      </AnimatePresence>
     </>
   )
 }

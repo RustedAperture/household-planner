@@ -2,6 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { Copy } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { accessGoesTo } from '@/client/access'
 import { useChange, useRead } from '@/client/api'
@@ -82,7 +83,9 @@ function AgentForm({ data }: { data: QueryResult<'settings'> }) {
           back('/settings')
         }}>Save</Button>
       </Footer>
-      {leaving && <Confirm title={`Disconnect ${leaving.name}?`} text="It stops working right away. What it added stays." action="Disconnect" isOpen isBusy={disconnect.isBusy} onClose={() => setLeaving(undefined)} onConfirm={async () => { await disconnect.run({ userId: leaving.userId, clientId: leaving.clientId }); setLeaving(undefined) }} />}
+      <AnimatePresence>
+      {leaving && <Confirm key="leave" title={`Disconnect ${leaving.name}?`} text="It stops working right away. What it added stays." action="Disconnect" isOpen isBusy={disconnect.isBusy} onClose={() => setLeaving(undefined)} onConfirm={async () => { await disconnect.run({ userId: leaving.userId, clientId: leaving.clientId }); setLeaving(undefined) }} />}
+      </AnimatePresence>
     </>
   )
 }

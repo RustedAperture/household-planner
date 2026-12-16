@@ -1,6 +1,7 @@
 'use client'
 
 import { Crop as CropIcon } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useRef, useState, type PointerEvent } from 'react'
 import { cropPhoto } from '@/client/api'
 import { MAX_ZOOM, moveCrop, startCrop, zoomCrop, zoomOf, type Crop, type PhotoSize } from '@/client/crop'
@@ -18,7 +19,9 @@ export function PhotoField({ photoId, onPhoto }: { photoId: string | null; onPho
         <PhotoButton kind="dinner" label={photoId ? 'Change photo' : 'Add a photo'} className="px-2" onPhoto={(id) => { onPhoto(id); setIsCropping(true) }} />
         {photoId && <Button look="outline" icon={CropIcon} className="px-2" onClick={() => setIsCropping(true)}>Crop photo</Button>}
       </div>
-      {isCropping && photoId && <CropSheet photoId={photoId} onPhoto={onPhoto} onClose={() => setIsCropping(false)} />}
+      <AnimatePresence>
+      {isCropping && photoId && <CropSheet key="crop" photoId={photoId} onPhoto={onPhoto} onClose={() => setIsCropping(false)} />}
+      </AnimatePresence>
     </>
   )
 }

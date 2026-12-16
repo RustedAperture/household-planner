@@ -3,11 +3,12 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import * as m from 'motion/react-m'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { SLIDE } from '@/client/motion'
+import { FAST, SLIDE } from '@/client/motion'
 import { Link } from '@/client/router'
 
 export const cn = (...classes: ClassValue[]) => twMerge(clsx(classes))
@@ -274,22 +275,38 @@ export function Chips<T extends string>({ label, options, value, onChange, icons
 
 /** A panel that slides up over the screen. Esc, the cross and tapping outside all close it. */
 export function Sheet({ title, sub, isOpen, onClose, children }: { title: string; sub?: ReactNode; isOpen: boolean; onClose: () => void; children: ReactNode }) {
+  // Radix gives focus back only when `isOpen` turns false. Most screens remove the sheet instead, which loses it.
+  const [opener] = useState(() => document.activeElement)
+  const [isDesk] = useState(() => matchMedia('(min-width: 1100px)').matches)
+  useEffect(() => () => {
+    if (opener instanceof HTMLElement && opener !== document.body) setTimeout(() => opener.isConnected && document.activeElement === document.body && opener.focus())
+  }, [opener])
+  const away = isDesk ? { opacity: 0, scale: 0.96 } : { y: '100%' }
   return (
     <Dialog.Root open={isOpen} onOpenChange={(next) => !next && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fade-in fixed inset-0 z-30 bg-black/50" />
-        <Dialog.Content aria-describedby={undefined} className="sheet-in clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
-          <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</Dialog.Title>
-              {sub && <p className="mt-0.5 text-[15px] text-muted-foreground">{sub}</p>}
-            </div>
-            <Dialog.Close asChild><IconButton icon={X} label="Close" className="-mt-2 -mr-2.5" /></Dialog.Close>
-          </div>
-          {children}
-        </Dialog.Content>
-      </Dialog.Portal>
+      {/* `propagate`, so the sheet still slides away when its screen removes it rather than closing it. */}
+      <AnimatePresence propagate>
+        {isOpen && (
+          <Dialog.Portal forceMount>
+            <Dialog.Overlay forceMount asChild>
+              <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: FAST }} className="fixed inset-0 z-30 bg-black/50" />
+            </Dialog.Overlay>
+            <Dialog.Content forceMount asChild aria-describedby={undefined}>
+              <m.div layoutScroll initial={away} animate={{ opacity: 1, scale: 1, y: 0 }} exit={away} className="clear-sides-sheet fixed inset-x-0 bottom-(--keyboard) z-40 mx-auto flex max-h-[calc(var(--visible)*0.92)] max-w-2xl flex-col gap-[18px] overflow-y-auto overscroll-contain rounded-t-[20px] bg-sheet pt-3 pb-[max(24px,env(safe-area-inset-bottom))] desk:top-[calc(var(--visible)/2)] desk:bottom-auto desk:max-w-lg desk:-translate-y-1/2 desk:rounded-[20px] desk:pt-6">
+                <div aria-hidden className="h-[5px] w-11 shrink-0 self-center rounded-full bg-input desk:hidden" />
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <Dialog.Title className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</Dialog.Title>
+                    {sub && <p className="mt-0.5 text-[15px] text-muted-foreground">{sub}</p>}
+                  </div>
+                  <Dialog.Close asChild><IconButton icon={X} label="Close" className="-mt-2 -mr-2.5" /></Dialog.Close>
+                </div>
+                {children}
+              </m.div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        )}
+      </AnimatePresence>
     </Dialog.Root>
   )
 }

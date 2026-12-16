@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { foodKey, PLACES, weekdayNumber, type Place } from '@planner/core/domain'
 import { ChevronDown, Plus } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
@@ -42,8 +43,10 @@ export function Pantry() {
         </Body>
       ) : <Waiting error={error} onRetry={refetch} />}
       <Nav at="Home" />
+      <AnimatePresence>
       {open && <StockSheet key={open.id} item={open} onClose={() => setOpenId(undefined)} />}
-      {isAdding && <AddSheet items={items} onClose={() => setIsAdding(false)} onAdded={(id) => { setIsAdding(false); setOpenId(id) }} />}
+      {isAdding && <AddSheet key="add" items={items} onClose={() => setIsAdding(false)} onAdded={(id) => { setIsAdding(false); setOpenId(id) }} />}
+      </AnimatePresence>
     </Screen>
   )
 }

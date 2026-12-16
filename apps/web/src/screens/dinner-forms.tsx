@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { formatAmount, longDate, monthDay, parseAmount, shortDate, stepText, tagsOf, type Ingredient } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, useRoute } from '@/client/router'
@@ -317,7 +318,9 @@ function EditForm({ data }: { data: QueryResult<'dinner'> }) {
           {planned && !planned.isCooked && !isEasy && <Button look="outline" disabled={isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
         </div>
       </Footer>
-      {conflict && <Confirm title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void save(conflict.scope, true)} />}
+      <AnimatePresence>
+      {conflict && <Confirm key="conflict" title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void save(conflict.scope, true)} />}
+      </AnimatePresence>
     </Screen>
   )
 }

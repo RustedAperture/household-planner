@@ -3,6 +3,7 @@
 import type { MutationInputs, QueryResult } from '@planner/core'
 import { foodKey, WEEK } from '@planner/core/domain'
 import { Plus, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { useChange } from '@/client/api'
 import { back } from '@/client/router'
@@ -37,7 +38,9 @@ function ItemList({ items }: { items: SettingsData['items'] }) {
         </Rows>
       ) : <Empty>{items.length === 0 ? 'No preferred items yet.' : 'Nothing matches.'}</Empty>}
       <Button look="outline" icon={Plus} onClick={() => setOpenId('new')}>Add an item</Button>
+      <AnimatePresence>
       {openId && <ItemSheet key={openId} item={items.find((i) => i.id === openId)} onClose={() => setOpenId(undefined)} />}
+      </AnimatePresence>
     </Body>
   )
 }
@@ -75,7 +78,9 @@ export function PreferredStores() {
             </Rows>
           )}
           <Button look="outline" icon={Plus} onClick={() => setOpenId('new')}>Add a store</Button>
+          <AnimatePresence>
           {openId && <StoreSheet key={openId} store={stores.find((s) => s.id === openId)} onClose={() => setOpenId(undefined)} />}
+          </AnimatePresence>
         </Body>
       )}
     </SettingsScreen>
@@ -128,8 +133,9 @@ function DepartmentForm({ saved, hidden, nonFood }: { saved: string[]; hidden: s
         <Button look="outline" icon={Plus} onClick={() => setIsAdding(true)}>Add a department</Button>
       </Body>
       <Footer><Button disabled={save.isBusy} onClick={async () => { if (await save.run({ departments: order.map((name) => ({ name, isFood: added[name] })) })) back('/settings') }}>Save</Button></Footer>
+      <AnimatePresence>
       {isAdding && (
-        <AddDepartment
+        <AddDepartment key="add"
           shown={order}
           removed={[...new Set([...saved, ...hidden])].filter((d) => !order.includes(d))}
           holdsFood={(name) => added[name] ?? !nonFood.includes(name)}
@@ -141,6 +147,7 @@ function DepartmentForm({ saved, hidden, nonFood }: { saved: string[]; hidden: s
           }}
         />
       )}
+      </AnimatePresence>
     </>
   )
 }

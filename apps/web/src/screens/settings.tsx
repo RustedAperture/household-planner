@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { formatMoney, parseMoney, periodLabel } from '@planner/core/domain'
 import { Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
 import { parseHex } from '@/client/colour'
@@ -128,9 +129,11 @@ function BudgetsForm({ data }: { data: SettingsData }) {
         </Columns>
       </Body>
       <Footer><Button disabled={setBudgets.isBusy || setPeriods.isBusy || saveRoles.isBusy || data.budgets.some((b) => !isReadable(shown(b)))} onClick={() => void save()}>Save</Button></Footer>
-      {isAdding && <AddBudget fromPeriod={from} onClose={() => setIsAdding(false)} />}
-      {removing && <Confirm title={`Remove ${removing.name}?`} text="Costs already in it stay in past pay periods." action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setRemoving(undefined)} onConfirm={async () => { await remove.run({ categoryId: removing.id }); setRemoving(undefined) }} />}
+      <AnimatePresence>
+      {isAdding && <AddBudget key="add" fromPeriod={from} onClose={() => setIsAdding(false)} />}
+      {removing && <Confirm key="remove" title={`Remove ${removing.name}?`} text="Costs already in it stay in past pay periods." action="Remove" isOpen isBusy={remove.isBusy} onClose={() => setRemoving(undefined)} onConfirm={async () => { await remove.run({ categoryId: removing.id }); setRemoving(undefined) }} />}
       {moving.dialog}
+      </AnimatePresence>
     </>
   )
 }
@@ -180,8 +183,10 @@ export function Cards() {
               <p className="text-sm text-muted-foreground">Cards and loans that money is paid back to.</p>
               <Button look="outline" icon={Plus} onClick={() => setOpenLender('new')}>Add a lender</Button>
             </Section>
+            <AnimatePresence>
             {open && <CardSheet key={open} card={card} lenders={data.lenders} onClose={() => setOpen(undefined)} />}
             {openLender && <LenderSheet key={openLender} lender={lender} onClose={() => setOpenLender(undefined)} />}
+            </AnimatePresence>
           </Body>
         )
       }}

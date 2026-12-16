@@ -3,6 +3,7 @@
 import type { MutationInputs, QueryResult } from '@planner/core'
 import { formatMoney } from '@planner/core/domain'
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, ReceiptText } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useChange, useRead, type Refusal } from '@/client/api'
 import { go, Link, useRoute } from '@/client/router'
@@ -61,7 +62,9 @@ function PeriodView({ period }: { period: string }) {
         ))}
       </Categories>
       {data.categories.length > 0 && <Button icon={Copy} onClick={() => void copyTotals(data)}>Copy for Google Sheets</Button>}
-      {isChangingDates && <StartDates data={data} onClose={() => setIsChangingDates(false)} />}
+      <AnimatePresence>
+      {isChangingDates && <StartDates key="dates" data={data} onClose={() => setIsChangingDates(false)} />}
+      </AnimatePresence>
     </Body>
   )
 }
@@ -194,7 +197,7 @@ export function useMovingReceipts() {
       return true
     },
     dialog: moving && (
-      <Sheet title="Move these receipts?" isOpen onClose={() => setMoving(null)}>
+      <Sheet key="move" title="Move these receipts?" isOpen onClose={() => setMoving(null)}>
         <Rows className="max-h-[50dvh] overflow-y-auto">
           {moving.receipts.map((r) => (
             <Row key={r.id}><span className="flex flex-1 flex-col py-2"><span className="font-medium">{r.title}</span><span className="text-sm text-muted-foreground">{r.from} to {r.to}</span></span><span className="money font-medium">{r.total}</span></Row>
@@ -227,7 +230,9 @@ function StartDates({ data, onClose }: { data: BudgetData; onClose: () => void }
         </Rows>
         <Button disabled={save.isBusy} onClick={() => void submit()}>Save</Button>
       </Sheet>
+      <AnimatePresence>
       {moving.dialog}
+      </AnimatePresence>
     </>
   )
 }

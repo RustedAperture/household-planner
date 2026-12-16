@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { foodKey, longDate, shortDate, tagsOf } from '@planner/core/domain'
 import { ArrowLeftRight, Plus, Star, Store, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
@@ -138,7 +139,9 @@ export function PickDinner() {
           <Finder dinners={dinners.data} onPick={(d) => !isBusy && void plan.run({ day, dinnerId: d.id }).then((done) => then(done, `${d.name} planned`))} />
         </Body>
       ) : <Waiting error={dinners.error ?? days.error} onRetry={() => void dinners.refetch()} />}
-      {isMoving && now && <MoveSheet name={now.name} from={day} isBusy={isBusy} onClose={() => setIsMoving(false)} onMove={async (toDay) => then(await move.run({ plannedId: now.plannedId, toDay }), `Moved to ${shortDate(toDay)}`, false)} />}
+      <AnimatePresence>
+      {isMoving && now && <MoveSheet key="move" name={now.name} from={day} isBusy={isBusy} onClose={() => setIsMoving(false)} onMove={async (toDay) => then(await move.run({ plannedId: now.plannedId, toDay }), `Moved to ${shortDate(toDay)}`, false)} />}
+      </AnimatePresence>
     </Screen>
   )
 }

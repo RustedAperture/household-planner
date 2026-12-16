@@ -2,6 +2,7 @@
 
 import { addDays, checksFor, formatMoney, listChangesOf, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
 import { CalendarPlus, Check, Pencil, Plus, X } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { fetchRead, useChange, useRead } from '@/client/api'
 import { go, useRoute } from '@/client/router'
@@ -67,8 +68,10 @@ export function Trips() {
         </Body>
       )}
       <Nav at="Trip" />
-      {open?.what === 'dates' && <ChangeDates trip={open.trip} onClose={() => setOpen(undefined)} />}
-      {open?.what === 'remove' && <RemoveTrip trip={open.trip} onClose={() => setOpen(undefined)} />}
+      <AnimatePresence>
+      {open?.what === 'dates' && <ChangeDates key="dates" trip={open.trip} onClose={() => setOpen(undefined)} />}
+      {open?.what === 'remove' && <RemoveTrip key="remove" trip={open.trip} onClose={() => setOpen(undefined)} />}
+      </AnimatePresence>
     </Screen>
   )
 }
