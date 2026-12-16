@@ -155,3 +155,15 @@ test('receipt photos arrive, and a failed one leaves a way to add it by hand', a
   expect(await agent.call('add_photo', { receiptId, imageBase64: big.toString('base64') })).toEqual(first)
   await expect(page.getByText('could not send')).toHaveCount(0)
 })
+
+test('the approval page names the site that gets access, not another one the agent registered', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  const redirect_uris = ['https://chatgpt.com/callback', 'https://other.example/callback']
+  const made = await fetch(`${app.url}/api/auth/oauth2/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris, grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' }) })
+  const { client_id } = await made.json() as { client_id: string }
+  const asking = new URLSearchParams({ client_id, response_type: 'code', redirect_uri: redirect_uris[1]!, state: 'some-state', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', resource: `${app.url}/mcp` })
+  await page.goto(`/api/auth/oauth2/authorize?${asking}`)
+  await expect(page.getByRole('heading', { name: 'Let ChatGPT help?' })).toBeVisible()
+  await expect(page.getByText('other.example')).toBeVisible()
+  await expect(page.getByText('chatgpt.com')).toHaveCount(0)
+})

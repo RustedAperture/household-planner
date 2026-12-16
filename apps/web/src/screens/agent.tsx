@@ -3,6 +3,7 @@
 import type { QueryResult } from '@planner/core'
 import { Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { accessGoesTo } from '@/client/access'
 import { useChange, useRead } from '@/client/api'
 import { authClient } from '@/client/auth'
 import { back, useRoute } from '@/client/router'
@@ -88,18 +89,20 @@ function AgentForm({ data }: { data: QueryResult<'settings'> }) {
 
 /** Where an agent sends the person to ask for access. Nothing is shared until they tap Allow. */
 export function Consent() {
-  const clientId = useRoute().get('client_id')
+  const { get } = useRoute()
+  const clientId = get('client_id')
+  // The address is signed, and the server refuses an answer to a changed one. So this is where access really goes.
+  const goesTo = accessGoesTo(get('redirect_uri'))
   const settings = useRead('settings')
-  const [client, setClient] = useState<{ name: string; host: string | null }>()
+  const [client, setClient] = useState<{ name: string }>()
   const [problem, setProblem] = useState<Error | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   useEffect(() => {
     void authClient.oauth2.publicClient({ query: { client_id: clientId ?? '' } }).then(({ data, error }) => {
-      if (!data || error) return setProblem(new Error('This request has expired. Start again from your agent.'))
-      const redirect = data.redirect_uris?.[0]
-      setClient({ name: data.client_name || 'An agent', host: redirect ? new URL(redirect).host : null })
+      if (!data || error || !goesTo) return setProblem(new Error('This request has expired. Start again from your agent.'))
+      setClient({ name: data.client_name || 'An agent' })
     })
-  }, [clientId])
+  }, [clientId, goesTo])
   if (!client || !settings.data) return <Screen isNarrow><Top title="Connect an agent" /><Waiting error={problem ?? settings.error} /></Screen>
 
   const answer = async (accept: boolean) => {
@@ -114,7 +117,7 @@ export function Consent() {
     <Screen isNarrow>
       <div className={cn(PAGE, 'flex flex-col gap-6 px-5 pt-18 pb-6')}>
         <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">Let {client.name} help?</h1>
-        {client.host && <p className="text-muted-foreground">You go back to {client.host} after this.</p>}
+        <p>Access goes to <strong className="break-all">{goesTo}</strong>. Only allow it if you just started this there.</p>
         <Section title="It can see"><p>Your dinners, plan, shopping, pantry, receipts and budget totals.</p></Section>
         <Section title="It can change">{can.length > 0 ? <ul className="flex flex-col gap-1">{can.map(([area, label]) => <li key={area}>{label}</li>)}</ul> : <p>Nothing. You can change this in Settings.</p>}</Section>
       </div>

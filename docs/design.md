@@ -166,6 +166,8 @@ Foreign keys between household tables include `household_id`, so SQLite itself r
 - Invite codes: 8 letters and digits, stored hashed, one use, 10 minutes, limited guesses. An invite creates a person. A new-phone code only adds a passkey to an existing person.
 - Magic link with sign-up off, through our own SMTP sender.
 - MCP uses Better Auth's OAuth provider. Every request checks that the person is still a member and the agent is still approved, so removing either takes effect at once.
+- An agent picks its own name, so the approval page also shows the site its access goes to, from the signed address.
+- Every request body is read only up to a limit, also before sign-in.
 
 ## MCP
 
