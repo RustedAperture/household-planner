@@ -11,7 +11,8 @@ export function isAllowed(name: string, most: number, windowMs: number, now = Da
   return entry.count <= most
 }
 
-export const visitorAddress = (headers: Headers) => headers.get(env.ipHeader)?.split(',')[0]?.trim() || 'unknown'
+/** The last address is the one the proxy added. A visitor can make up any before it. */
+export const visitorAddress = (headers: Headers) => headers.get(env.ipHeader)?.split(',').at(-1)?.trim() || 'unknown'
 
 /** Codes last ten minutes and have 31^8 forms, so these limits leave no real chance of guessing one. */
 export const canTryCode = (headers: Headers) => isAllowed(`code:${visitorAddress(headers)}`, 20, 10 * 60_000) && isAllowed('code', 400, 10 * 60_000)
