@@ -34,6 +34,8 @@ export const env = {
   get migrationsDir() { return folder('MIGRATIONS_DIR', '../../packages/database/migrations') },
   /** Where agents keep files people attach. Photos are only downloaded from these. */
   get agentFileHosts() { return process.env.AGENT_FILE_HOSTS ? process.env.AGENT_FILE_HOSTS.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) : CHATGPT_FILE_HOSTS },
+  /** Only for tests: "host:port" pairs the recipe import may fetch although they are not public. */
+  get importPrivateHosts() { return (process.env.IMPORT_PRIVATE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) },
   /** Where the receipt reader is. Null when this household does not use one. */
   get readerUrl() { return process.env.READER_URL?.replace(/\/+$/, '') || null },
   /** The header the reverse proxy puts the visitor's address in, such as cf-connecting-ip. */
