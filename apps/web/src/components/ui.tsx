@@ -225,7 +225,7 @@ export function Segments<T extends string>({ label, options, value, onChange, is
 }
 
 /** Fades a row that slides sideways on each side that has more to slide to. */
-export function useEdgeFade() {
+export function useEdgeFade(width = '3.5rem') {
   const ref = useRef<HTMLDivElement>(null)
   const [ends, setEnds] = useState({ isStart: true, isEnd: true })
   const measure = () => {
@@ -240,12 +240,13 @@ export function useEdgeFade() {
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
-  const maskImage = `linear-gradient(to right, ${ends.isStart ? '#000' : 'transparent'}, #000 3.5rem, #000 calc(100% - 3.5rem), ${ends.isEnd ? '#000' : 'transparent'})`
+  const maskImage = `linear-gradient(to right, ${ends.isStart ? '#000' : 'transparent'}, #000 ${width}, #000 calc(100% - ${width}), ${ends.isEnd ? '#000' : 'transparent'})`
   return { ref, onScroll: measure, style: { maskImage } }
 }
 
 export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T | readonly T[]; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
-  const fade = useEdgeFade()
+  // Narrow, so the chip at the edge stays solid enough to read.
+  const fade = useEdgeFade('1.5rem')
   return (
     <div role="group" aria-label={label} {...fade} className="no-bar flex gap-2 overflow-x-auto wide:flex-wrap">
       {options.map((option) => {
