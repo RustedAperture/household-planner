@@ -223,3 +223,23 @@ test('a row of chips ends at the same edge as the rest of the page', async ({ de
   const [row, button] = await Promise.all([page.getByRole('group', { name: 'Show' }).boundingBox(), page.getByRole('link', { name: 'New dinner' }).boundingBox()])
   expect(Math.round(row!.x + row!.width)).toBe(Math.round(button!.x + button!.width))
 })
+
+test('with the menu in the band, a message sits as low as the menu', async ({ app, browser }) => {
+  app.run('addPantryItem', { name: 'Salmon', place: 'Freezer', dinnersLeft: 1 })
+  const { page, context } = await app.phone(browser, 'alex', { viewport: { width: 466, height: 678 } })
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { right: 75, bottom: 34 } })
+  await page.goto('/pantry')
+  await page.getByRole('button', { name: 'One fewer: Dinners of Salmon' }).click()
+  const message = page.getByRole('status').filter({ hasText: 'Salmon used up' })
+  await expect(message).toBeVisible()
+  const bottomOf = async (target: Locator) => {
+    const box = (await target.boundingBox())!
+    return Math.round(box.y + box.height)
+  }
+  expect(await bottomOf(message)).toBe(await bottomOf(page.getByRole('navigation', { name: 'Main' })))
+
+  await page.goto('/dinners/new')
+  await expect(page.getByRole('button', { name: 'Save dinner' })).toBeVisible()
+  expect(await page.locator('[aria-live=polite]').evaluate((el) => getComputedStyle(el).paddingBottom)).toBe('130px')
+})

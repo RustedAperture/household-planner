@@ -7,6 +7,8 @@
 @custom-variant desk (@media (min-width: 1100px));
 /* A band down the right side only, such as the one a folding iPhone draws beside the page. */
 @custom-variant band (&:where([data-band] *));
+/* The band, with no bar along the bottom of the page now the menu is in the band. */
+@custom-variant band-bare (&:where([data-band]:not(:has(.bottom-bar:not(nav))) *));
 
 @theme inline {
   --font-sans: var(--font-geist-sans), 'Helvetica Neue', Arial, sans-serif;
