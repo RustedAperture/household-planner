@@ -2,13 +2,13 @@
 
 import type { QueryResult } from '@planner/core'
 import { foodKey, PLACES, weekdayNumber, type Place } from '@planner/core/domain'
-import { ChevronDown, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Body, Empty, Head, Nav, Screen, Waiting } from '@/components/parts'
-import { Button, Chips, Choose, cn, Field, Forward, Input, Row, Rows, SearchField, Segments, Sheet, Stepper, StepperRow, Thumb } from '@/components/ui'
+import { Button, Chips, Choose, cn, Field, FoldArrow, Folding, Forward, Input, Row, Rows, SearchField, Segments, Sheet, Stepper, StepperRow, Thumb } from '@/components/ui'
 
 type Item = QueryResult<'pantry'>['items'][number]
 const FILTERS = ['All', 'Low', 'Use soon'] as const
@@ -59,9 +59,9 @@ function PantryGroup({ title, items, isWarning, onOpen }: { title: string; items
       <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className={cn('flex h-12 w-full items-center gap-2 px-4 text-left', isWarning ? 'bg-warning text-warning-foreground' : 'bg-muted')}>
         <span className="flex-1 font-semibold">{title}</span>
         <span className={cn('text-[15px] font-medium', !isWarning && 'text-muted-foreground')}>{items.length}</span>
-        <ChevronDown aria-hidden size={18} className={cn(isOpen && 'rotate-180')} />
+        <FoldArrow isOpen={isOpen} />
       </button>
-      {isOpen && <div className="two-up divide-y px-4">{items.map((i) => <PantryRow key={i.id} item={i} onOpen={() => onOpen(i.id)} />)}</div>}
+      <Folding isOpen={isOpen}><div className="two-up divide-y px-4">{items.map((i) => <PantryRow key={i.id} item={i} onOpen={() => onOpen(i.id)} />)}</div></Folding>
     </section>
   )
 }

@@ -193,7 +193,7 @@ export function Switch({ label, isOn, onChange }: { label: string; isOn: boolean
   return (
     <RadixSwitch.Root aria-label={label} checked={isOn} onCheckedChange={onChange} className="-mr-0.5 flex h-11 w-13 shrink-0 items-center justify-center">
       <span className={cn('flex h-7 w-12 rounded-full p-[3px]', isOn ? 'justify-end bg-primary' : 'justify-start bg-control')}>
-        <span className="size-[22px] rounded-full bg-white" />
+        <m.span layout transition={{ duration: SLIDE }} className="size-[22px] rounded-full bg-white" />
       </span>
     </RadixSwitch.Root>
   )
@@ -209,7 +209,15 @@ export const SwitchRow = (props: Parameters<typeof Switch>[0]) => (
 export function CheckBox({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: () => void }) {
   return (
     <button type="button" role="checkbox" aria-checked={isOn} aria-label={label} onClick={onChange} className="-mr-0.5 -ml-2 flex size-11 shrink-0 items-center justify-center">
-      <span className={cn('flex size-[26px] items-center justify-center rounded-lg', isOn ? 'bg-primary' : 'border-[1.5px] border-control bg-card')}>{isOn && <Check aria-hidden size={17} strokeWidth={3} className="text-white" />}</span>
+      <span className="relative flex size-[26px] rounded-lg border-[1.5px] border-control bg-card">
+        <AnimatePresence initial={false}>
+          {isOn && (
+            <m.span key="on" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: FAST }} className="absolute -inset-[1.5px] flex items-center justify-center rounded-lg bg-primary">
+              <Check aria-hidden size={17} strokeWidth={3} className="text-white" />
+            </m.span>
+          )}
+        </AnimatePresence>
+      </span>
     </button>
   )
 }
@@ -273,6 +281,28 @@ export function Chips<T extends string>({ label, options, value, onChange, icons
   )
 }
 
+/** What sits under a header that folds. It opens and closes in height. */
+export function Folding({ isOpen, className, children }: { isOpen: boolean; className?: string; children: ReactNode }) {
+  return (
+    <AnimatePresence initial={false}>
+      {isOpen && (
+        <m.div key="open" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className={cn('overflow-hidden', className)}>
+          {children}
+        </m.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/** The arrow on a header that folds. It points up while open. */
+export function FoldArrow({ isOpen, size = 18, className }: { isOpen: boolean; size?: number; className?: string }) {
+  return (
+    <m.span aria-hidden initial={false} animate={{ rotate: isOpen ? 180 : 0 }} className={cn('flex', className)}>
+      <ChevronDown size={size} />
+    </m.span>
+  )
+}
+
 /** A panel that slides up over the screen. Esc, the cross and tapping outside all close it. */
 export function Sheet({ title, sub, isOpen, onClose, children }: { title: string; sub?: ReactNode; isOpen: boolean; onClose: () => void; children: ReactNode }) {
   // Radix gives focus back only when `isOpen` turns false. Most screens remove the sheet instead, which loses it.
@@ -328,7 +358,7 @@ export function Bar({ parts, isThin }: { parts: { share: number; tone: 'fill' | 
   const colours = { fill: 'bg-primary', light: 'bg-primary-bar', over: 'bg-over' }
   return (
     <div aria-hidden className={cn('flex gap-0.5 overflow-hidden rounded-full bg-muted', isThin ? 'h-1.5' : 'h-2')}>
-      {parts.map((p, i) => <div key={i} className={colours[p.tone]} style={{ width: `${Math.min(100, Math.max(0, p.share * 100))}%` }} />)}
+      {parts.map((p, i) => <m.div key={i} className={colours[p.tone]} initial={false} animate={{ width: `${Math.min(100, Math.max(0, p.share * 100))}%` }} />)}
     </div>
   )
 }

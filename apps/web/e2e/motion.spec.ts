@@ -42,3 +42,17 @@ test('the toast leaves after its action is used', async ({ app, browser }) => {
   await expect(page.getByRole('status')).toHaveCount(0)
   await expect(stock.getByRole('radio', { name: 'In' })).toBeChecked()
 })
+
+test('a folded group hides its rows from taps and screen readers', async ({ app, browser }) => {
+  const tripId = app.addTrip(['Milk'])
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/trip?id=${tripId}`)
+  const milk = page.getByRole('checkbox', { name: 'Milk', exact: true })
+  await expect(milk).toBeVisible()
+  const header = page.getByRole('main').locator('button[aria-expanded]').first()
+  await header.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  await expect(milk).toHaveCount(0)
+  await header.click()
+  await expect(milk).toBeVisible()
+})

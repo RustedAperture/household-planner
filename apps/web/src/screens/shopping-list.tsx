@@ -1,7 +1,7 @@
 'use client'
 
 import { byDepartment, byStore, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
-import { Ban, Check as CheckIcon, ChevronDown, ChevronRight, CloudOff, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
+import { Ban, Check as CheckIcon, ChevronRight, CloudOff, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { fetchRead, useChange } from '@/client/api'
 import { useList } from '@/client/live'
@@ -11,7 +11,7 @@ import { toast } from '@/client/toast'
 import { AddItem } from '@/components/add-item'
 import { Avatar, Empty, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { SwipeRow } from '@/components/swipe-row'
-import { Bar, Button, CheckBox, cn, IconButton } from '@/components/ui'
+import { Bar, Button, CheckBox, cn, FoldArrow, Folding, IconButton } from '@/components/ui'
 import { ItemSheet } from './shopping-item'
 
 export function ShoppingList() {
@@ -274,9 +274,9 @@ function Fold({ title, count, icon, isWarning, children }: { title: string; coun
         <span className="flex-1 font-semibold">{title}</span>
         {!isWarning && icon}
         <span className={cn('text-[15px]', isWarning ? 'font-semibold' : 'font-medium text-muted-foreground')}>{count}</span>
-        <ChevronDown aria-hidden size={18} className={cn(isOpen && 'rotate-180', !isWarning && 'text-muted-foreground')} />
+        <FoldArrow isOpen={isOpen} className={cn(!isWarning && 'text-muted-foreground')} />
       </button>
-      {isOpen && <div className={cn('divide-y', isWarning && 'px-4')}>{children}</div>}
+      <Folding isOpen={isOpen}><div className={cn('divide-y', isWarning && 'px-4')}>{children}</div></Folding>
     </section>
   )
 }

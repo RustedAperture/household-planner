@@ -9,7 +9,7 @@ import { useChange, useRead, type Refusal } from '@/client/api'
 import { go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Empty, Nav, Screen, TabLinks, Waiting } from '@/components/parts'
-import { Bar, Button, Card, cn, IconButton, Row, Rows, Sheet } from '@/components/ui'
+import { Bar, Button, Card, cn, FoldArrow, Folding, IconButton, Row, Rows, Sheet } from '@/components/ui'
 import { Alerts, CashFlow, Totals } from './budget-plan'
 import { DatePick } from './trips'
 
@@ -141,26 +141,29 @@ function Categories({ children }: { children: ReactNode[] }) {
 /** Folded, the stores open on a tap. A wide screen always shows them. */
 function Category({ category: c, isFolded, children }: { category: Pick<BudgetData['categories'][number], 'name' | 'spentCents' | 'limitCents' | 'stores'>; isFolded?: boolean; children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(!isFolded)
+  const [isWide] = useState(() => matchMedia('(min-width: 800px)').matches)
   const limit = c.limitCents
   return (
     <div className="contents wide:block wide:break-inside-avoid wide:pb-4">
       <Card className="gap-2.5 p-4">
         <div className="flex items-center gap-3">
-          <h2 className="flex-1 text-[17px] font-semibold">{isFolded && c.stores.length > 0 ? <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="-my-2.5 flex min-h-11 items-center gap-1.5 text-left">{c.name}<ChevronDown aria-hidden size={16} className={cn('text-muted-foreground wide:hidden', isOpen && 'rotate-180')} /></button> : c.name}</h2>
+          <h2 className="flex-1 text-[17px] font-semibold">{isFolded && c.stores.length > 0 ? <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="-my-2.5 flex min-h-11 items-center gap-1.5 text-left">{c.name}<FoldArrow isOpen={isOpen} size={16} className="text-muted-foreground wide:hidden" /></button> : c.name}</h2>
           <span className="money text-[15px] font-medium">{formatMoney(c.spentCents)}{limit !== null && ` of ${formatMoney(Math.max(0, limit))}`}</span>
         </div>
         {limit !== null && <Bar parts={[{ share: limit > 0 ? c.spentCents / limit : c.spentCents > 0 ? 1 : 0, tone: c.spentCents > limit ? 'over' : 'fill' }]} />}
         {children}
         {c.stores.length > 0 && (
-          <div className={cn('mt-1', !isOpen && 'hidden wide:block')}>
-            {c.stores.map((s) => (
-              <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
-                <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
-                <span className="money font-medium">{formatMoney(s.cents)}</span>
-                <ChevronRight aria-hidden size={16} className="text-muted-foreground" />
-              </Link>
-            ))}
-          </div>
+          <Folding isOpen={isOpen || isWide}>
+            <div className="mt-1">
+              {c.stores.map((s) => (
+                <Link key={`${s.name}|${s.note}`} href={s.receiptIds.length === 1 ? `/receipt?id=${s.receiptIds[0]}` : '/receipts'} className="flex min-h-11 items-center gap-2 border-t py-1 text-[15px] text-inherit no-underline">
+                  <span className="flex min-w-0 flex-1 flex-col">{s.name}{s.note && <span className="text-sm wrap-anywhere text-muted-foreground">{s.note}</span>}{s.splits.map((p, i) => <span key={i} className="text-sm text-muted-foreground">{p.name}, {p.share} of {p.of}</span>)}</span>
+                  <span className="money font-medium">{formatMoney(s.cents)}</span>
+                  <ChevronRight aria-hidden size={16} className="text-muted-foreground" />
+                </Link>
+              ))}
+            </div>
+          </Folding>
         )}
       </Card>
     </div>
