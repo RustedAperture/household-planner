@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { Check, ChevronDown, ChevronRight, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react'
 import { Dialog, Switch as RadixSwitch } from 'radix-ui'
-import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { Link } from '@/client/router'
 
@@ -224,9 +224,30 @@ export function Segments<T extends string>({ label, options, value, onChange, is
   )
 }
 
+/** Fades a row that slides sideways on each side that has more to slide to. */
+export function useEdgeFade() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [ends, setEnds] = useState({ isStart: true, isEnd: true })
+  const measure = () => {
+    const row = ref.current
+    if (!row) return
+    const next = { isStart: row.scrollLeft <= 1, isEnd: row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 }
+    setEnds((was) => (was.isStart === next.isStart && was.isEnd === next.isEnd ? was : next))
+  }
+  // After every render, as what is in the row can change.
+  useEffect(measure)
+  useEffect(() => {
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+  const maskImage = `linear-gradient(to right, ${ends.isStart ? '#000' : 'transparent'}, #000 3.5rem, #000 calc(100% - 3.5rem), ${ends.isEnd ? '#000' : 'transparent'})`
+  return { ref, onScroll: measure, style: { maskImage } }
+}
+
 export function Chips<T extends string>({ label, options, value, onChange, icons }: { label: string; options: readonly T[]; value: T | readonly T[]; onChange: (value: T) => void; icons?: Partial<Record<T, LucideIcon>> }) {
+  const fade = useEdgeFade()
   return (
-    <div role="group" aria-label={label} className="no-bar -mx-5 flex gap-2 overflow-x-auto px-5 wide:mx-0 wide:flex-wrap wide:px-0">
+    <div role="group" aria-label={label} {...fade} className="no-bar flex gap-2 overflow-x-auto wide:flex-wrap">
       {options.map((option) => {
         const Icon: LucideIcon | undefined = icons?.[option]
         const isOn = Array.isArray(value) ? value.includes(option) : value === option

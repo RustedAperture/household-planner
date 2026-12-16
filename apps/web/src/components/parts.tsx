@@ -7,7 +7,7 @@ import { NoSignalError, sendPhoto } from '@/client/api'
 import { back, go, Link, pagePlace, useRoute } from '@/client/router'
 import { lastSavedList } from '@/client/saved'
 import { shortDate } from '@planner/core/domain'
-import { Button, cn, IconButton } from './ui'
+import { Button, cn, IconButton, useEdgeFade } from './ui'
 
 /** Keeps a page's content in the middle of a big screen. `Screen` says how wide. */
 export const PAGE = 'mx-auto w-full max-w-(--page)'
@@ -148,19 +148,10 @@ const TABS = {
 } as const
 
 export function TabLinks({ tabs, at, onPick, isScrolling }: { tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean }) {
-  const row = useRef<HTMLDivElement>(null)
-  const [ends, setEnds] = useState({ isStart: true, isEnd: true })
-  const measure = () => {
-    const r = row.current
-    if (r) setEnds({ isStart: r.scrollLeft <= 1, isEnd: r.scrollLeft + r.clientWidth >= r.scrollWidth - 1 })
-  }
+  const fade = useEdgeFade()
   useEffect(() => {
-    if (!isScrolling) return
-    row.current?.querySelector('[aria-pressed="true"], [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [isScrolling, at])
+    if (isScrolling) fade.ref.current?.querySelector('[aria-pressed="true"], [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [isScrolling, at, fade.ref])
   const items = tabs.map(([name, href]) => {
     const classes = cn('flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'bg-thumb text-foreground shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted-foreground')
     return onPick ? (
@@ -170,11 +161,9 @@ export function TabLinks({ tabs, at, onPick, isScrolling }: { tabs: readonly (re
     )
   })
   if (!isScrolling) return <div className="flex flex-1 gap-0.5 rounded-xl bg-track p-1">{items}</div>
-  // The fade says there are more tabs that way.
-  const fade = `linear-gradient(to right, ${ends.isStart ? '#000' : 'transparent'}, #000 3.5rem, #000 calc(100% - 3.5rem), ${ends.isEnd ? '#000' : 'transparent'})`
   return (
     <div className="flex min-w-0 flex-1 rounded-xl bg-track p-1">
-      <div ref={row} onScroll={measure} className="no-bar flex flex-1 gap-0.5 overflow-x-auto rounded-[9px]" style={{ maskImage: fade }}>{items}</div>
+      <div {...fade} className="no-bar flex flex-1 gap-0.5 overflow-x-auto rounded-[9px]">{items}</div>
     </div>
   )
 }

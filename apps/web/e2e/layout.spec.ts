@@ -216,3 +216,10 @@ test('a folding iPhone has the menu in the band beside the page, and a phone on 
   await expect(menu).toHaveCount(1)
   expect((await menu.boundingBox())!.width).toBe(466)
 })
+
+test('a row of chips ends at the same edge as the rest of the page', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  await page.goto('/dinners')
+  const [row, button] = await Promise.all([page.getByRole('group', { name: 'Show' }).boundingBox(), page.getByRole('link', { name: 'New dinner' }).boundingBox()])
+  expect(Math.round(row!.x + row!.width)).toBe(Math.round(button!.x + button!.width))
+})
