@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readIngredientLine } from './recipe-import'
+import { readIngredientLine, readRecipePage, readRecipeText, servingsOf } from './recipe-import'
 
 describe('readIngredientLine', () => {
   it.each([
@@ -23,5 +23,100 @@ describe('readIngredientLine', () => {
     ['2 eggs', { amount: 2, unit: '', food: 'eggs' }],
   ])('reads "%s"', (line, expected) => {
     expect(readIngredientLine(line)).toMatchObject(expected)
+  })
+})
+
+const page = (jsonLd: unknown, head = '') => `<html><head>${head}<script type="application/ld+json">${JSON.stringify(jsonLd)}</script></head><body></body></html>`
+const recipe = (fields: Record<string, unknown> = {}) => ({ '@type': 'Recipe', name: 'Chow Mein', recipeIngredient: ['18 oz noodles'], recipeInstructions: [{ '@type': 'HowToStep', text: 'Boil.' }], ...fields })
+const at = new URL('https://www.example.com/recipes/chow-mein')
+
+describe('servingsOf', () => {
+  it.each([
+    [8, 8],
+    ['12 servings', 12],
+    [['8', '8 servings'], 8],
+    [['2', '2 to 4'], 2],
+    ['', null],
+    [undefined, null],
+    ['0', null],
+    ['200', null],
+  ])('reads %j as %j', (recipeYield, expected) => {
+    expect(servingsOf(recipeYield)).toBe(expected)
+  })
+})
+
+describe('readRecipePage', () => {
+  it.each([
+    ['at the top level', recipe()],
+    ['inside an array', [{ '@type': 'Organization', name: 'Site' }, recipe()]],
+    ['inside @graph, with an array type', { '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage' }, recipe({ '@type': ['Recipe', 'NewsArticle'] })] }],
+  ])('finds the recipe %s', (_, data) => {
+    expect(readRecipePage(page(data), at)?.name).toBe('Chow Mein')
+  })
+
+  it('makes one list of grouped steps, with each group name starting its first step', () => {
+    const data = recipe({ recipeInstructions: [{ '@type': 'HowToSection', name: 'For the sauce', itemListElement: [{ '@type': 'HowToStep', text: 'Whisk.' }, { '@type': 'HowToStep', text: 'Set aside.' }] }, { '@type': 'HowToStep', text: 'Fry.' }] })
+    expect(readRecipePage(page(data), at)?.steps).toEqual(['For the sauce: Whisk.', 'Set aside.', 'Fry.'])
+  })
+
+  it('reads steps written as plain strings', () => {
+    expect(readRecipePage(page(recipe({ recipeInstructions: ['Boil.', 'Drain.'] })), at)?.steps).toEqual(['Boil.', 'Drain.'])
+  })
+
+  it('turns HTML entities and tags into plain text', () => {
+    const read = readRecipePage(page(recipe({ name: 'Mom&#39;s &amp; Dad&#8217;s', recipeInstructions: ['Add <strong>2 cups</strong>&nbsp;water.'] })), at)
+    expect(read).toMatchObject({ name: 'Mom\'s & Dad’s', steps: ['Add 2 cups water.'] })
+  })
+
+  it.each([
+    ['https://x.test/a.jpg'],
+    [['https://x.test/a.jpg', 'https://x.test/b.jpg']],
+    [{ '@type': 'ImageObject', url: 'https://x.test/a.jpg' }],
+    [[{ url: 'https://x.test/a.jpg' }]],
+  ])('reads the image from %j', (image) => {
+    expect(readRecipePage(page(recipe({ image })), at)?.imageUrl).toBe('https://x.test/a.jpg')
+  })
+
+  it('reads a relative image against the page', () => {
+    expect(readRecipePage(page(recipe({ image: '/a.jpg' })), at)?.imageUrl).toBe('https://www.example.com/a.jpg')
+  })
+
+  it('puts the extra words of ingredients in the note', () => {
+    const read = readRecipePage(page(recipe({ recipeIngredient: ['1 onion (diced)', '2 cups water'] })), at)
+    expect(read).toMatchObject({ ingredients: [{ food: 'onion', amount: 1, unit: '' }, { food: 'water', amount: 2, unit: 'cup' }], note: 'onion: diced' })
+  })
+
+  it.each([
+    ['the publisher', page(recipe({ publisher: { name: 'RecipeTin Eats' } })), at, 'RecipeTin Eats'],
+    ['the site name tag', page(recipe(), '<meta property="og:site_name" content="The Woks of Life">'), at, 'The Woks of Life'],
+    ['the host', page(recipe()), new URL('https://www.budgetbytes.com/x'), 'budgetbytes.com'],
+  ])('takes the source from %s', (_, html, pageUrl, source) => {
+    expect(readRecipePage(html, pageUrl)?.source).toBe(source)
+  })
+
+  it('finds nothing on a page without recipe data, and skips broken data', () => {
+    expect(readRecipePage('<html>no data</html>', at)).toBeNull()
+    expect(readRecipePage('<script type="application/ld+json">{ not json</script>', at)).toBeNull()
+  })
+})
+
+describe('readRecipeText', () => {
+  it('splits pasted text at its headings', () => {
+    const read = readRecipeText('Garlic pasta\n\nIngredients\n- 200 g spaghetti\n- 4 cloves garlic\n\nMethod\n1. Boil the spaghetti.\n2. Fry the garlic.')
+    expect(read).toMatchObject({
+      name: 'Garlic pasta',
+      ingredients: [{ food: 'spaghetti', amount: 200, unit: 'g' }, { food: 'garlic', amount: 4, unit: 'clove' }],
+      steps: ['Boil the spaghetti.', 'Fry the garlic.'],
+      source: '',
+      imageUrl: null,
+    })
+  })
+
+  it('without headings, reads lines that start with an amount as ingredients', () => {
+    expect(readRecipeText('200 g spaghetti\n4 cloves garlic\nBoil the spaghetti.')).toMatchObject({ name: '', ingredients: [{ food: 'spaghetti' }, { food: 'garlic' }], steps: ['Boil the spaghetti.'] })
+  })
+
+  it('skips group lines inside the ingredients', () => {
+    expect(readRecipeText('Ingredients\nFor the sauce:\n2 tbsp soy sauce\nInstructions\nMix.').ingredients).toEqual([{ food: 'soy sauce', amount: 2, unit: 'tbsp', isOptional: false }])
   })
 })
