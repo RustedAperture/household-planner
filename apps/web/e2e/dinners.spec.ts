@@ -74,7 +74,11 @@ test('a dinner is built from recipes, shows each in a tab, and one day swaps a r
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Burgers')
   await expect(page.getByLabel('Label for Beef patties')).toHaveValue('Main')
   await button(page, 'Add recipe').click()
-  await page.getByRole('dialog', { name: 'Add recipe' }).getByRole('button', { name: /^Fries/ }).click()
+  const picker = page.getByRole('dialog', { name: 'Add recipe' })
+  await picker.getByLabel('Search recipes').fill('zzz')
+  await expect(picker.getByText('No recipes match.')).toBeVisible()
+  await picker.getByLabel('Search recipes').fill('fri')
+  await picker.getByRole('button', { name: /^Fries/ }).click()
   await expect(page.getByLabel('Label for Fries')).toHaveValue('Side')
   await button(page, 'Save dinner').click()
 

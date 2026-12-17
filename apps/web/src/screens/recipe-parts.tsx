@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Waiting } from '@/components/parts'
-import { Badge, Button, Input, Row, Rows, Sheet, StepperRow, Words } from '@/components/ui'
+import { Badge, Button, Input, Row, Rows, SearchField, Sheet, StepperRow, Words } from '@/components/ui'
 
 /** An ingredient as a screen shows it. A planned day adds what changed, and what is at home or on the list. */
 export type ShownIngredient = Ingredient & { was?: string | null; boughtInstead?: string | null; isAtHome?: boolean; isOnList?: boolean }
@@ -162,8 +162,16 @@ export const nextLabel = (count: number) => (count === 0 ? 'Main' : 'Side')
 /** The library to pick a recipe from, without the ones already chosen. */
 export function RecipeChoices({ chosen, onPick }: { chosen: readonly string[]; onPick: (recipe: { id: string; name: string }) => void }) {
   const { data, error, refetch } = useRead('recipes')
+  const [search, setSearch] = useState('')
   if (!data) return <Waiting error={error} onRetry={refetch} />
   const left = data.filter((r) => !chosen.includes(r.id))
   if (left.length === 0) return <p className="text-muted-foreground">No other recipes yet.</p>
-  return <Rows>{left.map((r) => <Row key={r.id} onClick={() => onPick(r)}><Words title={r.name} sub={r.tags.join(', ')} /></Row>)}</Rows>
+  const words = search.toLowerCase().split(' ').filter(Boolean)
+  const shown = left.filter((r) => words.every((w) => `${r.name} ${r.tags.join(' ')}`.toLowerCase().includes(w)))
+  return (
+    <>
+      <SearchField label="Search recipes" value={search} onChange={setSearch} />
+      {shown.length === 0 ? <p className="text-muted-foreground">No recipes match.</p> : <Rows>{shown.map((r) => <Row key={r.id} onClick={() => onPick(r)}><Words title={r.name} sub={r.tags.join(', ')} /></Row>)}</Rows>}
+    </>
+  )
 }
