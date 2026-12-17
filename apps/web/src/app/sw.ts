@@ -20,3 +20,31 @@ const serwist = new Serwist({
 })
 
 serwist.addEventListeners()
+
+interface PushMessage {
+  title: string
+  body: string
+  url: string
+}
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return
+  const { title, body, url } = event.data.json() as PushMessage
+  event.waitUntil(self.registration.showNotification(title, { body, data: { url }, icon: '/icon-192.png' }))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const { url } = event.notification.data as { url: string }
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      const open = windows[0]
+      if (open) {
+        await open.focus()
+        await open.navigate(url)
+      } else {
+        await self.clients.openWindow(url)
+      }
+    }),
+  )
+})
