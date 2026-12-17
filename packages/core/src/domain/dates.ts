@@ -49,3 +49,19 @@ export function dayRange(first: Day, last: Day): string {
   const isSameMonth = first.slice(0, 7) === last.slice(0, 7)
   return `${monthDay(first)} to ${isSameMonth ? dayOfMonth(last) : monthDay(last)}`
 }
+
+function offsetMinutes(timeZone: string, at: number): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(at)
+  const part = (type: string) => Number(parts.find((p) => p.type === type)!.value)
+  const local = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
+  return (local - Math.floor(at / 1000) * 1000) / 60_000
+}
+
+/** Epoch ms of a local wall-clock time. A time skipped by a clock change lands just after it. */
+export function instantAt(timeZone: string, day: Day, minutes: number): number {
+  const guess = utc(day) + minutes * 60_000
+  const first = guess - offsetMinutes(timeZone, guess) * 60_000
+  return guess - offsetMinutes(timeZone, first) * 60_000
+}
