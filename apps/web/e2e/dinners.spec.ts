@@ -41,7 +41,7 @@ test('a dinner is planned, cooked and rated, and the other phone follows along',
   await button(page, 'Start a 9 minute timer').click()
   await expect(button(page, /left. Stop the timer/)).toBeVisible()
   await button(page, 'Rate dinner').click()
-  await expect(page.getByRole('radiogroup', { name: 'Rating' })).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Main: Garlic pasta' })).toBeVisible()
   await expect(sam.page.getByText('Cooked tonight')).toBeVisible()
   expect(app.read('pantry').items[0]!.dinnersLeft).toBe(1)
 
@@ -104,6 +104,26 @@ test('a dinner is built from recipes, shows each in a tab, and one day swaps a r
   await expect(page.getByRole('link', { name: 'Fries' })).toBeVisible()
   await page.getByRole('link', { name: 'Edit recipe' }).click()
   await expect(page.getByText('Used in 2 dinners')).toBeVisible()
+})
+
+test('each recipe is rated on its own, and the dinner shows their average', async ({ app, browser }) => {
+  const recipe = { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [] }
+  const dinnerId = randomUUID()
+  app.run('addDinner', { dinnerId, name: 'Burgers', type: 'Protein', recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name: 'Beef patties', recipe } }, { label: 'Side', recipeId: randomUUID(), new: { name: 'Fries', recipe } }] })
+  const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
+  app.run('markCooked', { plannedId })
+  const { page } = await app.phone(browser, 'alex')
+
+  await page.goto(`/rate?planned=${plannedId}`)
+  await page.getByRole('radiogroup', { name: 'Main: Beef patties' }).getByRole('radio', { name: '5 out of 5' }).click()
+  await page.getByRole('radiogroup', { name: 'Side: Fries' }).getByRole('radio', { name: '3 out of 5' }).click()
+  await button(page, 'Save').click()
+  await expect(button(page, 'Save')).toHaveCount(0)
+
+  await page.goto('/dinners')
+  await expect(page.getByRole('link', { name: /Burgers/ }).getByRole('img', { name: '4 out of 5' })).toBeVisible()
+  await button(page, 'Recipes').click()
+  await expect(page.getByRole('link', { name: /Fries/ }).getByRole('img', { name: '3 out of 5' })).toBeVisible()
 })
 
 test('a change for one day leaves the other days alone, and servings scale the steps', async ({ app, browser }) => {

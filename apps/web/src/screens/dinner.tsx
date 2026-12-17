@@ -39,9 +39,6 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
   const isEasy = dinner.type === 'Easy'
   const [isCooking, setIsCooking] = useState(startsWithSteps)
   const stepsAt = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (isCooking) stepsAt.current?.scrollIntoView({ block: 'start' })
-  }, [isCooking])
   const [servings, setServings] = useState(data.servings)
   const [isSavingServings, setIsSavingServings] = useState(false)
   const [open, setOpen] = useState<'history' | 'original' | 'plan' | 'remove' | 'recipes' | null>(null)
@@ -61,12 +58,15 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
     go(`?${params}`, { isReplacing: true })
   }
   const isWholeFromBatch = (r: ShownRecipe) => r.fromBatch >= data.servings
-  // Until the day's servings are saved, a recipe a batch covers part of keeps what the server worked out.
+  // A recipe a batch covers part of shows the amounts the server worked out, whatever the stepper says.
   const ingredients = recipe ? (recipe.fromBatch > 0 ? recipe.ingredients : scaleIngredients(recipe.ingredients, data.servings, servings) as ShownIngredient[]) : []
   const isSplit = planned !== null && !planned.isCooked && data.isOnOpenList
   const toBuy = ingredients.filter((i) => !i.isAtHome)
   const atHome = ingredients.filter((i) => i.isAtHome)
   const showsSteps = recipe !== undefined && !isWholeFromBatch(recipe) && (!isEasy || recipe.steps.length > 0)
+  useEffect(() => {
+    if (isCooking && showsSteps) stepsAt.current?.scrollIntoView({ block: 'start' })
+  }, [isCooking, showsSteps])
   const hasSteps = !isEasy || data.recipes.some((r) => !isWholeFromBatch(r) && r.steps.length > 0)
   const canCook = planned && !planned.isCooked && planned.day <= today
   const isDayOpen = planned !== null && !planned.isCooked
@@ -108,6 +108,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
         </div>
       )}
       <Body className={cn('gap-[22px]', showsSteps && 'wide:grid wide:grid-cols-[2fr_3fr] wide:items-start wide:gap-6')}>
+        {isCooking && hasSteps && <div className="wide:col-span-2"><KeepScreenOn /></div>}
         <div className="flex flex-col gap-[22px]">
           {servingsPicker('flex wide:hidden')}
           {recipe && <RecipeHead recipe={recipe} isWhole={isWholeFromBatch(recipe)} edit={`/recipe/edit?id=${recipe.recipeId}${planned && !isWholeFromBatch(recipe) ? `&planned=${planned.id}` : ''}`} isEditable={!isSavingServings} />}
@@ -120,7 +121,6 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
         </div>
         {showsSteps && (
           <div ref={stepsAt} className="flex scroll-mt-4 flex-col gap-[22px]">
-            {isCooking && <KeepScreenOn />}
             <Section title="Steps">
               {recipe.steps.length === 0 ? <p className="text-muted-foreground">No steps yet.</p> : <Steps steps={recipe.steps} ingredients={ingredients} timers={timersOf(timers, recipe.recipeId)} />}
             </Section>
@@ -138,7 +138,11 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
               <Button icon={canCook ? Star : undefined} disabled={!canCook || cooked.isBusy} onClick={async () => {
                 if (await cooked.run({ plannedId: planned.id })) go(`/rate?planned=${planned.id}`, { isReplacing: true })
               }}>{canCook ? 'Rate dinner' : `Planned ${shortDate(planned.day)}`}</Button>
-            ) : <Button onClick={() => setIsCooking(true)}>Start cooking</Button>}
+            ) : <Button onClick={() => {
+              setIsCooking(true)
+              const first = data.recipes.find((r) => !isWholeFromBatch(r) && r.steps.length > 0)
+              if (!showsSteps && first) pickTab(tabName(first, data.recipes))
+            }}>Start cooking</Button>}
           {(data.history.length > 0 || recipe?.original) && <Button look="outline" size="icon" icon={History} aria-label="History" onClick={() => setOpen('history')} />}
         </div>
       </Footer>
@@ -276,31 +280,42 @@ export function RateDinner() {
   return <RateForm data={data} />
 }
 
+function StarRow({ label, isShown, value, onChange }: { label: string; isShown?: boolean; value: number | null; onChange: (next: number | null) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-col items-center gap-1 pt-2 pb-2">
+      {isShown && <span className="font-medium">{label}</span>}
+      <div className="flex gap-1.5">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" role="radio" aria-label={`${n} out of 5`} aria-checked={value === n} onClick={() => onChange(value === n ? null : n)} className="flex size-14 items-center justify-center">
+            <Star aria-hidden size={42} strokeWidth={1.5} className={value && n <= value ? 'fill-star text-star-line' : 'text-control'} />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function RateForm({ data }: { data: QueryResult<'rating'> }) {
-  const [rating, setRating] = useState(data.isEasy ? data.rating : (data.recipes[0]?.rating ?? null))
+  const [rating, setRating] = useState(data.rating)
   const [isRated, setIsRated] = useState(false)
+  // Only the recipes this person rated, so saving keeps what the other one gave meanwhile.
+  const [given, setGiven] = useState(new Map<string, number | null>())
   const [note, setNote] = useState(data.note)
   // Only what this person changed, so saving keeps what the other one counted meanwhile.
   const [left, setLeft] = useState(new Map<string, number>())
   const rate = useChange('rateDinner')
-  const stars = () => {
-    if (!isRated) return {}
-    // One row of stars counts for every recipe cooked that day.
-    return data.isEasy ? { rating } : { ratings: Object.fromEntries(data.recipes.map((r) => [r.recipeId, rating])) }
-  }
+  const stars = () => data.isEasy
+    ? (isRated ? { rating } : {})
+    : (given.size > 0 ? { ratings: Object.fromEntries(given) } : {})
   return (
     <Screen>
       <Top title={data.name} parent="/" />
       <Body className="gap-[22px]">
         <Columns>
           <Column>
-            <div role="radiogroup" aria-label="Rating" className="flex justify-center gap-1.5 pt-4 pb-2">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" role="radio" aria-label={`${n} out of 5`} aria-checked={rating === n} onClick={() => { setRating(rating === n ? null : n); setIsRated(true) }} className="flex size-14 items-center justify-center">
-                  <Star aria-hidden size={42} strokeWidth={1.5} className={rating && n <= rating ? 'fill-star text-star-line' : 'text-control'} />
-                </button>
-              ))}
-            </div>
+            {data.isEasy ? <StarRow label="Rating" value={rating} onChange={(next) => { setRating(next); setIsRated(true) }} /> : data.recipes.map((r) => (
+              <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
+            ))}
             {data.left.length > 0 && (
               <Section title="Dinners left in the pantry">
                 <Rows>
