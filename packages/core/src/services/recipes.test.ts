@@ -284,6 +284,21 @@ describe('rating', () => {
     })
   })
 
+  it('keeps the stars when only the note is corrected', () => {
+    const { home, fries, plannedId, tacosMain } = cookedTacos()
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })
+    const easyId = randomUUID()
+    home.run(home.alex, 'addEasyDinner', { dinnerId: easyId, name: 'Fish sticks' })
+    const [easyDay] = plan(home, easyId, '2026-12-02')
+    home.setNow(NOON + DAY)
+    cook(home, easyDay!)
+    home.run(home.alex, 'rateDinner', { plannedId: easyDay!, rating: 2 })
+    home.run(home.alex, 'rateDinner', { plannedId, note: 'Needs salt' })
+    home.run(home.alex, 'rateDinner', { plannedId: easyDay!, note: 'Needs salt' })
+    expect(read(home.db, home.alex, 'rating', { plannedId }, home.now)).toMatchObject({ note: 'Needs salt', recipes: [{ rating: 5 }, { rating: 3 }] })
+    expect(read(home.db, home.alex, 'rating', { plannedId: easyDay! }, home.now)).toMatchObject({ note: 'Needs salt', rating: 2 })
+  })
+
   it('gives a dinner the average stars of its recipes that have any, and an easy dinner its own', () => {
     const { home, fries, plannedId, tacosMain } = cookedTacos()
     home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })

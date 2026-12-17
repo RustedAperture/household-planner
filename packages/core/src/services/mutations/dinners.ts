@@ -360,9 +360,9 @@ export const dinnerMutations = {
     input: z.object({
       plannedId: id,
       /** Stars for each recipe cooked that day. Null means none. */
-      ratings: z.record(id, stars.nullable()).default({}),
+      ratings: z.record(id, stars.nullable()).optional(),
       /** Stars for an easy dinner, which counts only for one. */
-      rating: stars.nullable().default(null),
+      rating: stars.nullable().optional(),
       note: note.default(''),
       /** Corrections to what is left. A batch counts servings, which can be part of one. */
       left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.number().min(0).max(99) })).max(80).default([]),
@@ -372,9 +372,10 @@ export const dinnerMutations = {
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
       const dinner = change.need('dinner', planned.dinnerId!)
       const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
-      if (Object.keys(input.ratings).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
-      const ratings = Object.fromEntries(Object.entries(input.ratings).filter((entry): entry is [string, number] => entry[1] !== null))
-      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? input.rating : null, note: input.note })
+      if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
+      const ratings = input.ratings ? Object.fromEntries(Object.entries(input.ratings).filter((entry): entry is [string, number] => entry[1] !== null)) : planned.ratings
+      const rating = input.rating === undefined ? planned.rating : input.rating
+      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? rating : null, note: input.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
