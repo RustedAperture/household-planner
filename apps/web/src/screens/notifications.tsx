@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { call } from '@/client/api'
+import { ApiError, call } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Body, Screen, Top } from '@/components/parts'
 import { Button } from '@/components/ui'
@@ -20,6 +20,8 @@ function keyBytes(key: string) {
 
 const subscriptionOf = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription()
 
+const FAILED = 'Notifications couldn’t be turned on on this phone.'
+
 export function Notifications() {
   const [status, setStatus] = useState<Status>('checking')
   const [isBusy, setIsBusy] = useState(false)
@@ -28,7 +30,11 @@ export function Notifications() {
     if (!isSupported()) return setStatus('unsupported')
     if (Notification.permission === 'denied') return setStatus('blocked')
     let isCurrent = true
-    void subscriptionOf().then((subscription) => isCurrent && setStatus(subscription ? 'on' : 'off'))
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((registration) => (registration ? registration.pushManager.getSubscription() : undefined))
+      .then((subscription) => isCurrent && setStatus(subscription === undefined ? 'unsupported' : subscription ? 'on' : 'off'))
+      .catch(() => isCurrent && setStatus('unsupported'))
     return () => {
       isCurrent = false
     }
@@ -39,7 +45,7 @@ export function Notifications() {
     try {
       await run()
     } catch (error) {
-      toast((error as Error).message)
+      toast(error instanceof ApiError ? error.message : FAILED)
     } finally {
       setIsBusy(false)
     }
@@ -62,8 +68,8 @@ export function Notifications() {
       const subscription = await subscriptionOf()
       if (!subscription) return setStatus('off')
       const { endpoint } = subscription
-      await subscription.unsubscribe()
       await call('/api/push', { method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({ endpoint }) })
+      await subscription.unsubscribe()
       setStatus('off')
     })
 
@@ -73,7 +79,10 @@ export function Notifications() {
       if (!subscription) return setStatus('off')
       const { result } = await call('/api/push/test', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ endpoint: subscription.endpoint }) })
       if (result === 'sent') return toast('Test sent')
-      if (result === 'gone') setStatus('off')
+      if (result === 'gone') {
+        await subscription.unsubscribe()
+        setStatus('off')
+      }
       toast(result === 'gone' ? 'This phone was signed out of notifications. Turn them on again.' : 'The test did not go through. Try again.')
     })
 

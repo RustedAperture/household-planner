@@ -784,3 +784,14 @@ test('the weekly plan saves a dinner time', async ({ app, browser }) => {
   await page.goto('/settings/weekly')
   await expect(page.getByLabel('Dinner time')).toHaveValue('18:30')
 })
+
+test('emptying Hours does not save the recipe', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/recipes/new')
+  await page.getByLabel('Name', { exact: true }).fill('Stew')
+  await prepGroup(page).getByRole('radio', { name: 'Hours ahead' }).click()
+  await page.getByLabel('Hours', { exact: true }).fill('')
+  await button(page, 'Save recipe').click()
+  expect(app.read('recipes')).toHaveLength(0)
+  await expect(page.getByLabel('Hours', { exact: true })).toBeVisible()
+})

@@ -9,3 +9,13 @@ test('a phone that cannot get push says so', async ({ app, browser }) => {
   await expect(page.getByText('This phone can’t get notifications here. On iPhone, add the app to the Home Screen first.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
 })
+
+test('a phone that blocked notifications says so', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { get: () => 'denied' })
+  })
+  await page.goto('/settings/notifications')
+  await expect(page.getByText('Notifications are blocked for this app. Allow them in the phone’s settings.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
+})

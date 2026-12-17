@@ -448,7 +448,6 @@ export function EditRecipe() {
   )
 }
 
-
 const PREP_CHOICES = ['None', 'Overnight', 'Hours ahead'] as const
 const DEFAULT_HOURS = 4
 const prepChoice = (prep: PrepAhead | null) => (prep === null ? 'None' : prep.kind === 'overnight' ? 'Overnight' : 'Hours ahead')
@@ -535,13 +534,20 @@ function RecipeForm({ opened, day, forDraft }: {
     setSteps(recipe.steps.length > 0 ? recipe.steps.map((text) => ({ key: newKey(), typed: text, minutes: '' })) : [emptyStep()])
     // A photo picked by hand stays when the page has none; one from an earlier import goes.
     const isPhotoReplaced = photo !== undefined && (photo !== null || about.photoId === importedPhotoId)
-    const prepAhead = prepFromSteps(recipe.steps.map((text) => ({ text }))) as PrepAhead | null
+    const prepAhead = prepFromSteps(recipe.steps.map((text) => ({ text })))
     if (prepAhead?.kind === 'hours') setHours(String(prepAhead.hours))
     setAbout({ ...about, prepAhead, ...(recipe.name && { name: recipe.name.slice(0, 120) }), note: recipe.note.slice(0, 4000), source: recipe.source.slice(0, 120), sourceUrl: link, ...(isPhotoReplaced && { photoId: photo }) })
     if (photo !== undefined) setImportedPhotoId(photo)
   }
 
+  const isPrepInvalid = () => {
+    const prep = about.prepAhead
+    if (prep?.kind !== 'hours' || (prep.hours > 1 && prep.hours <= 72 && prep.hours % 0.5 === 0)) return false
+    toast('Hours ahead must be from 1.5 to 72, in half hours.')
+    return true
+  }
   const saveNew = async () => {
+    if (isPrepInvalid()) return
     if (!(await add.run({ recipeId, servings: Number(servings), tags, ...about, recipe: toRecipe(rows, steps) }))) return
     const draft = draftOf(forDraft)
     if (!draft) return go(`/recipe?id=${recipeId}`, { isReplacing: true })
@@ -549,6 +555,7 @@ function RecipeForm({ opened, day, forDraft }: {
     back(draft.at)
   }
   const saveEdit = async (was: QueryResult<'recipe'>, scope: 'all' | 'day', isOverwriting = false) => {
+    if (isPrepInvalid()) return
     // Only what this person changed, or it would put back what the other one changed since.
     const before: Record<string, unknown> = was.recipe
     const changed = Object.entries({ ...about, tags }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(before[field]))
