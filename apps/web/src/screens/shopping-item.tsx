@@ -1,6 +1,6 @@
 'use client'
 
-import { DEPARTMENTS, formatAmount, formatMoney, isCountable, parseAmount, parseMoney, shownDepartment, statusOf, weekdayNumber, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
+import { DEPARTMENTS, formatAmount, formatMoney, isCountable, measureText, parseAmount, parseMoney, shownDepartment, statusOf, weekdayNumber, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
 import { ArrowLeftRight, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { undo, useChange } from '@/client/api'
@@ -49,7 +49,7 @@ function Details({ item, view, isOnline, onClose }: Props & { item: ListItem }) 
             <Row key={d.plannedId} href={d.bakingId ? `/recipe?id=${d.bakingId}` : `/dinner?planned=${d.plannedId}`} className="min-h-12 gap-2">
               <span className="w-14 shrink-0 text-sm font-medium text-muted-foreground">{weekdayNumber(d.day)}</span>
               <span className="flex-1 font-medium">{d.name}</span>
-              <span className="text-sm text-muted-foreground">{formatAmount(d)}</span>
+              <span className="text-sm text-muted-foreground">{measureText(d, 'exact')}</span>
               <Forward />
             </Row>
           ))}

@@ -10,7 +10,7 @@ import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, PAGE, Photo, Screen, Stars, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Stepper } from '@/components/ui'
-import { BatchSheet, Ingredients, leftAtHome, Steps, useTimers } from './recipe-parts'
+import { BatchSheet, hasSpoonAmounts, Ingredients, leftAtHome, MeasuresSwitch, Steps, useMeasures, useTimers } from './recipe-parts'
 
 const LIST = '/dinners?show=recipes'
 
@@ -35,6 +35,7 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
   const markMade = useChange('markMade')
   const undoMade = useChange('undoMade')
   const remove = useChange('removeRecipe')
+  const { measures, change: changeMeasures } = useMeasures(recipe.id, recipe.measures)
   useEffect(() => setServings(recipe.servings), [recipe.servings])
 
   const isOnTrip = bake?.bakedAt === null
@@ -42,9 +43,12 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
   const canPutOnTrip = nextTripId !== null && !(isOnTrip && bake!.tripId === nextTripId)
   const ingredients = scaleIngredients(data.ingredients, recipe.servings, servings)
   const servingsPicker = (className: string) => (
-    <div className={cn('items-center gap-3', className)}>
-      <span className="flex-1 font-semibold">Servings</span>
-      <Stepper label="Servings" value={servings} min={1} max={50} onChange={setServings} />
+    <div className={cn('flex-col gap-3', className)}>
+      <div className="flex items-center gap-3">
+        <span className="flex-1 font-semibold">Servings</span>
+        <Stepper label="Servings" value={servings} min={1} max={50} onChange={setServings} />
+      </div>
+      {hasSpoonAmounts(ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} />}
     </div>
   )
 
@@ -76,10 +80,10 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
       <Body className="gap-[22px] wide:grid wide:grid-cols-[2fr_3fr] wide:items-start wide:gap-6">
         <div className="flex flex-col gap-[22px]">
           {servingsPicker('flex wide:hidden')}
-          {ingredients.length === 0 ? <p className="text-muted-foreground">No ingredients yet.</p> : <Section title="Ingredients"><Ingredients list={ingredients} isSplit={false} /></Section>}
+          {ingredients.length === 0 ? <p className="text-muted-foreground">No ingredients yet.</p> : <Section title="Ingredients"><Ingredients list={ingredients} isSplit={false} measures={measures} /></Section>}
         </div>
         <Section title="Steps">
-          {data.steps.length === 0 ? <p className="text-muted-foreground">No steps yet.</p> : <Steps steps={data.steps} ingredients={ingredients} timers={timers} />}
+          {data.steps.length === 0 ? <p className="text-muted-foreground">No steps yet.</p> : <Steps steps={data.steps} ingredients={ingredients} timers={timers} measures={measures} />}
         </Section>
         {recipe.note && <Section title="Note" className="wide:col-span-2"><Card className="py-3"><p className="whitespace-pre-line">{recipe.note}</p></Card></Section>}
         {data.usedIn.length > 0 && (

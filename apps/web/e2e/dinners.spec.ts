@@ -806,3 +806,45 @@ test('emptying Hours does not save the recipe', async ({ app, browser }) => {
   expect(app.read('recipes')).toHaveLength(0)
   await expect(page.getByLabel('Hours', { exact: true })).toBeVisible()
 })
+
+test('cups and spoons read Loose or Exact for each recipe, and the choice is kept', async ({ app, browser }) => {
+  const pancakes = randomUUID()
+  const rice = randomUUID()
+  app.run('addRecipe', { recipeId: pancakes, name: 'Pancakes', servings: 4, recipe: { ingredients: [{ food: 'Milk', amount: 0.75, unit: 'cup' }], steps: [{ text: 'Whisk in ¾ cup milk.' }] } })
+  app.run('addRecipe', { recipeId: rice, name: 'Plain rice', servings: 4, recipe: { ingredients: [{ food: 'Rice', amount: 300, unit: 'g' }], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+
+  await page.goto(`/recipe?id=${pancakes}`)
+  await button(page, 'One fewer: Servings').click()
+  await button(page, 'One fewer: Servings').click()
+  await expect(page.getByText('⅓ cup', { exact: true })).toBeVisible()
+  await expect(page.getByText('Whisk in ⅓ cup milk.')).toBeVisible()
+  await page.getByRole('radio', { name: 'Exact' }).click()
+  await expect(page.getByText('¼ cup + 2 tbsp', { exact: true })).toBeVisible()
+  await expect(page.getByText('Whisk in ¼ cup + 2 tbsp milk.')).toBeVisible()
+  await expect.poll(() => app.read('recipe', { recipeId: pancakes }).recipe.measures).toBe('exact')
+
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Exact' })).toBeChecked()
+  await expect(page.getByText('¾ cup', { exact: true })).toBeVisible()
+
+  await page.goto(`/recipe?id=${rice}`)
+  await expect(page.getByRole('heading', { name: 'Plain rice' })).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Cups & spoons' })).toHaveCount(0)
+})
+
+test('the cups and spoons choice on one dinner tab leaves the other tab alone', async ({ app, browser }) => {
+  const dinnerId = randomUUID()
+  const sauce = randomUUID()
+  const side = randomUUID()
+  const recipe = (steps: { text: string }[]) => ({ ingredients: [{ food: 'Milk', amount: 0.375, unit: 'cup' }], steps })
+  app.run('addDinner', { dinnerId, name: 'Supper', type: 'Carb', servings: 4, recipes: [{ label: 'Sauce', recipeId: sauce, new: { name: 'White sauce', recipe: recipe([]) } }, { label: 'Side', recipeId: side, new: { name: 'Soft rolls', recipe: recipe([]) } }] })
+  const { page } = await app.phone(browser, 'alex')
+
+  await page.goto(`/dinner?id=${dinnerId}&tab=${sauce}`)
+  await page.getByRole('radio', { name: 'Exact' }).click()
+  await expect(page.getByText('¼ cup + 2 tbsp', { exact: true })).toBeVisible()
+  await page.goto(`/dinner?id=${dinnerId}&tab=${side}`)
+  await expect(page.getByRole('radio', { name: 'Loose' })).toBeChecked()
+  await expect(page.getByText('⅓ cup', { exact: true })).toBeVisible()
+})

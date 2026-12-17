@@ -27,6 +27,12 @@ Breakfast, lunch and snacks follow a rotation that changes with the mood. Nobody
 - The next open trip is the first one from today on. A past one only counts if nothing on it was ticked or skipped.
 - Something from the rotation is tracked as in stock, low or out from the first time it is bought, because "1 dinner" of cereal means nothing. A snack kind's, or a breakfast recipe's, other foods, such as bacon, are counted as before, since dinners use them too. So is food the pantry already counted.
 
+## Cups and spoons
+
+- A recipe shows cups, tablespoons and teaspoons as sizes a kitchen has, as Loose (the nearest size within 15%) or Exact (within 2%, else a cup plus spoons such as `¼ cup + 2 tbsp`). Each recipe remembers its choice, Loose at first.
+- The switch sits under Servings on a recipe, under the recipe's name on a dinner tab, and under "Amounts for N" on a breakfast. It shows only when the recipe has a cup, tbsp or tsp amount.
+- Display only: stored amounts, the recipe form and the shopping item form keep the plain amount. The shopping list, and a dinner's breakdown on a list item, always read Exact.
+
 ## Prep ahead and alerts
 
 - A recipe can need prep ahead: `Overnight`, or a number of hours (over 1, up to 72, in half hours). It shows as a tag on the recipe and on its dinner tab.

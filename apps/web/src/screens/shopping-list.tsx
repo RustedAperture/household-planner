@@ -1,6 +1,6 @@
 'use client'
 
-import { byDepartment, byStore, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
+import { byDepartment, byStore, checksFor, formatMoney, listChangesOf, longDate, measureText, monthDay, statusMark, statusOf, tripTotals, type Check, type ListItem, type ShoppingSnapshot } from '@planner/core/domain'
 import { Ban, Check as CheckIcon, ChevronRight, CloudOff, TriangleAlert, Undo2, Utensils, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -314,7 +314,7 @@ export function ForDinners({ names }: { names: string[] }) {
 
 /** "×3" for things you count, "454 g" for the rest, and nothing for a single one. */
 export function shortAmount(item: ListItem): string {
-  const text = formatAmount(item)
+  const text = measureText(item, 'exact')
   if (text === '1') return ''
   return /^\d+$/.test(text) ? `×${text}` : text
 }

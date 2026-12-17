@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, formatNumber } from '@planner/core/domain'
+import { formatNumber, measureText } from '@planner/core/domain'
 import { Pencil, Plus, ShoppingCart } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
@@ -12,7 +12,7 @@ import { Body, Column, Columns, Empty, Footer, PAGE, Photo, Screen, TabLinks, To
 import { PhotoField } from '@/components/photo-field'
 import { Button, cn, Field, IconButton, Input, Row, Rows, Section, Words } from '@/components/ui'
 import { AddRecipeSheet, RecipeRows, useRecipeDraft, type ListedRecipe } from './dinner-forms'
-import { Ingredients, pickTab, Steps, tabName, timersOf, useTimers } from './recipe-parts'
+import { hasSpoonAmounts, Ingredients, MeasuresSwitch, pickTab, Steps, tabName, timersOf, useMeasures, useTimers } from './recipe-parts'
 import { AddBreakfast, isLow, needs, useUsedUp, type BreakfastItem } from './usuals'
 
 const LIST = '/dinners?show=breakfast'
@@ -38,6 +38,7 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
   const timers = useTimers()
   const { markUsedUp, isBusy } = useUsedUp()
   const recipe = b.recipes.find((r) => r.recipeId === tab) ?? b.recipes[0]
+  const { measures, change: changeMeasures } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
   const toBuy = recipe?.ingredients.filter((i) => !i.isAtHome) ?? []
   const atHome = recipe?.ingredients.flatMap((i) => (i.stock ? [{ ...i, stock: i.stock }] : [])) ?? []
   return (
@@ -68,15 +69,16 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
             <div className="flex flex-col gap-1">
               <Link href={`/recipe?id=${recipe.recipeId}`} className="text-lg leading-tight font-semibold text-inherit no-underline">{recipe.name}</Link>
               <span className="text-[15px] text-muted-foreground">{`Amounts for ${formatNumber(recipe.servings)}`}</span>
+              {hasSpoonAmounts(recipe.ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} />}
             </div>
             {recipe.ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
-            {toBuy.length > 0 && <Section title="To buy"><Ingredients list={toBuy} isSplit={false} /></Section>}
+            {toBuy.length > 0 && <Section title="To buy"><Ingredients list={toBuy} isSplit={false} measures={measures} /></Section>}
             {atHome.length > 0 && (
               <Section title="At home">
                 <Rows>
                   {atHome.map((i) => (
                     <Row key={i.id} className="gap-2">
-                      <Words title={i.food} sub={[formatAmount(i), isLow(i) && 'Low'].filter(Boolean).join(', ')} />
+                      <Words title={i.food} sub={[measureText(i, measures), isLow(i) && 'Low'].filter(Boolean).join(', ')} />
                       <Button look="outline" size="small" disabled={isBusy} aria-label={`${i.food} used up`} onClick={() => void markUsedUp(i.food, i.stock)}>Used up</Button>
                     </Row>
                   ))}
@@ -85,7 +87,7 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
             )}
           </div>
           <Section title="Steps">
-            {recipe.steps.length === 0 ? <p className="text-muted-foreground">No steps yet.</p> : <Steps steps={recipe.steps} ingredients={recipe.ingredients} timers={timersOf(timers, recipe.recipeId)} />}
+            {recipe.steps.length === 0 ? <p className="text-muted-foreground">No steps yet.</p> : <Steps steps={recipe.steps} ingredients={recipe.ingredients} timers={timersOf(timers, recipe.recipeId)} measures={measures} />}
           </Section>
         </Body>
       )}

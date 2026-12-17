@@ -1,26 +1,26 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, formatNumber, stepText, type Ingredient, type Step } from '@planner/core/domain'
+import { formatAmount, formatNumber, measureText, normalUnit, stepText, type Ingredient, type Measures, type Step } from '@planner/core/domain'
 import { Clock } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { go } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Waiting } from '@/components/parts'
-import { Badge, Button, Input, Row, Rows, SearchField, Sheet, StepperRow, Words } from '@/components/ui'
+import { Badge, Button, cn, Input, Row, Rows, SearchField, Segments, Sheet, StepperRow, Words } from '@/components/ui'
 
 /** An ingredient as a screen shows it. A planned day adds what changed, and what is at home or on the list. */
 export type ShownIngredient = Ingredient & { was?: string | null; boughtInstead?: string | null; isAtHome?: boolean; isOnList?: boolean }
 
-export function Steps({ steps, ingredients, timers }: { steps: readonly Step[]; ingredients: readonly Ingredient[]; timers: Timers }) {
+export function Steps({ steps, ingredients, timers, measures }: { steps: readonly Step[]; ingredients: readonly Ingredient[]; timers: Timers; measures?: Measures }) {
   return (
     <ol className="divide-y rounded-[14px] border bg-card px-4">
       {steps.map((s) => (
         <li key={s.id} className="flex gap-3.5 py-4">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-link">{steps.indexOf(s) + 1}</span>
           <div className="flex flex-1 flex-col items-start gap-2.5">
-            <p className="text-lg leading-[1.45]">{stepText(s.text, ingredients)}</p>
+            <p className="text-lg leading-[1.45]">{stepText(s.text, ingredients, measures)}</p>
             {s.minutes ? <StepTimer minutes={s.minutes} timer={timers.of(s.id)} onStart={() => timers.start(s.id, s.minutes!)} onStop={() => timers.stop(s.id)} /> : null}
           </div>
         </li>
@@ -29,7 +29,7 @@ export function Steps({ steps, ingredients, timers }: { steps: readonly Step[]; 
   )
 }
 
-export function Ingredients({ list, isSplit }: { list: readonly ShownIngredient[]; isSplit: boolean }) {
+export function Ingredients({ list, isSplit, measures }: { list: readonly ShownIngredient[]; isSplit: boolean; measures?: Measures }) {
   return (
     <Rows>
       {list.map((i) => (
@@ -37,10 +37,34 @@ export function Ingredients({ list, isSplit }: { list: readonly ShownIngredient[
           <span className="font-medium">{i.boughtInstead ? `${i.boughtInstead} instead of ${i.food.toLowerCase()}` : i.food}</span>
           {i.was && <span className="text-sm text-muted-foreground line-through"><span className="sr-only">was </span>{i.was}</span>}
           {isSplit && !i.isOnList && !i.isAtHome && !i.isOptional && <Badge look="warning">Not on list</Badge>}
-          <span className="flex-1 text-right text-[15px] text-muted-foreground">{[formatAmount(i), i.isOptional && 'optional'].filter(Boolean).join(', ')}</span>
+          <span className="flex-1 text-right text-[15px] text-muted-foreground">{[measures ? measureText(i, measures) : formatAmount(i), i.isOptional && 'optional'].filter(Boolean).join(', ')}</span>
         </Row>
       ))}
     </Rows>
+  )
+}
+
+/** Whether a recipe has an amount the Exact / Loose choice can change. */
+export const hasSpoonAmounts = (ingredients: readonly Ingredient[]) => ingredients.some((i) => ['cup', 'tbsp', 'tsp'].includes(normalUnit(i.unit)))
+
+/** Saves how a recipe shows cups and spoons. The new choice shows at once and goes back if saving fails. */
+export function useMeasures(recipeId: string, saved: Measures) {
+  const [pending, setPending] = useState<{ recipeId: string; measures: Measures } | null>(null)
+  const update = useChange('updateRecipe')
+  const change = async (next: Measures) => {
+    setPending({ recipeId, measures: next })
+    await update.run({ recipeId, measures: next })
+    setPending(null)
+  }
+  return { measures: pending?.recipeId === recipeId ? pending.measures : saved, change }
+}
+
+export function MeasuresSwitch({ measures, onChange }: { measures: Measures; onChange: (measures: Measures) => void }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="flex-1 font-semibold">Cups &amp; spoons</span>
+      <Segments isCompact label="Cups & spoons" options={['Exact', 'Loose'] as const} value={measures === 'exact' ? 'Exact' : 'Loose'} onChange={(label) => onChange(label === 'Exact' ? 'exact' : 'loose')} />
+    </div>
   )
 }
 
