@@ -27,8 +27,9 @@ const Gone = () => <Body><Empty>This breakfast was removed.</Empty></Body>
 
 export function Breakfast() {
   const { get, search } = useRoute()
-  const { data, error, refetch, breakfast } = useBreakfast(get('id'))
-  if (!data || !breakfast) return <Screen><Top title="Breakfast" parent={LIST} />{data ? <Gone /> : <Waiting error={error} onRetry={refetch} />}</Screen>
+  const usualId = get('id')
+  const { data, error, refetch, breakfast } = useBreakfast(usualId)
+  if (!data || !breakfast) return <Screen><Top title="Breakfast" parent={LIST} />{data || !usualId ? <Gone /> : <Waiting error={error} onRetry={refetch} />}</Screen>
   return <Details breakfast={breakfast} trip={data.trip} tab={get('tab')} search={search} />
 }
 
