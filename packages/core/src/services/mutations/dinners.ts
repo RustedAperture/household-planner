@@ -359,7 +359,7 @@ export const dinnerMutations = {
     area: 'dinners',
     input: z.object({
       plannedId: id,
-      /** Stars for each recipe cooked that day. Null means none. */
+      /** Stars for the recipes named; the others keep theirs. Null clears one. */
       ratings: z.record(id, stars.nullable()).optional(),
       /** Stars for an easy dinner, which counts only for one. */
       rating: stars.nullable().optional(),
@@ -374,7 +374,7 @@ export const dinnerMutations = {
       const dinner = change.need('dinner', planned.dinnerId!)
       const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
       if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
-      const ratings = input.ratings ? Object.fromEntries(Object.entries(input.ratings).filter((entry): entry is [string, number] => entry[1] !== null)) : planned.ratings
+      const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
       const rating = input.rating === undefined ? planned.rating : input.rating
       change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? rating : null, note: input.note ?? planned.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {

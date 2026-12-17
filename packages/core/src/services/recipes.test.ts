@@ -284,6 +284,16 @@ describe('rating', () => {
     })
   })
 
+  it('keeps the other recipes stars when one is re-rated or cleared', () => {
+    const { home, fries, plannedId, tacosMain } = cookedTacos()
+    const stars = () => read(home.db, home.alex, 'rating', { plannedId }, home.now).recipes.map((r) => r.rating)
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [fries]: 4 } })
+    expect(stars()).toEqual([5, 4])
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: null } })
+    expect(stars()).toEqual([null, 4])
+  })
+
   it('keeps the stars when only the note is corrected', () => {
     const { home, fries, plannedId, tacosMain } = cookedTacos()
     home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })

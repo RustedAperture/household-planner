@@ -298,7 +298,7 @@ function StarRow({ label, isShown, value, onChange }: { label: string; isShown?:
 function RateForm({ data }: { data: QueryResult<'rating'> }) {
   const [rating, setRating] = useState(data.rating)
   const [isRated, setIsRated] = useState(false)
-  // Only the recipes this person rated, so saving keeps what the other one gave meanwhile.
+  // Only the recipes this person rated; the server keeps the stars of the rest.
   const [given, setGiven] = useState(new Map<string, number | null>())
   const [note, setNote] = useState(data.note)
   // Only what this person changed, so saving keeps what the other one counted meanwhile.
