@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { checkPrepOnce } from '@planner/core'
 import { migrateDatabase, openDatabase, type Database } from '@planner/database'
 import { env } from './env'
 
@@ -9,6 +10,7 @@ export function db(): Database {
   if (!shared.plannerDatabase) {
     const opened = openDatabase(path.join(env.dataDir, 'planner.db'))
     migrateDatabase(opened, env.migrationsDir)
+    checkPrepOnce(opened, Date.now())
     shared.plannerDatabase = opened
   }
   return shared.plannerDatabase

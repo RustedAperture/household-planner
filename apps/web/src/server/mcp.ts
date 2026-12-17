@@ -78,7 +78,7 @@ interface Write {
 
 const WRITES: Record<string, Write> = {
   add_recipe: { name: 'addRecipe', newId: 'recipeId', about: 'Save a new recipe to the library: a sauce, a side, a main or baking. "servings" is what the amounts make. Write amounts inside the steps the same way as in the ingredients ("300 g mushrooms") so they scale together. Dinners then use it by recipeId.' },
-  update_recipe: { name: 'updateRecipe', about: 'Change a recipe’s name, source, link, note, tags or photo.' },
+  update_recipe: { name: 'updateRecipe', about: 'Change a recipe’s name, source, link, note, tags, photo or prep ahead (null, {kind:"overnight"} or {kind:"hours",hours} over 1 and up to 72 in halves).' },
   edit_recipe: { name: 'editRecipe', about: 'Replace a recipe’s ingredients and steps, for every dinner and date ("all") or for one planned day ("day"). "all" with a plannedId also makes that day’s own version the recipe. Keep the ids of parts you did not remove. seenRev is "rev" from get_recipe or get_dinner. "servings" is what it was opened with.' },
   remove_recipe: { name: 'removeRecipe', about: 'Remove a recipe from the library. It is refused while a dinner still uses it, and the message names those dinners.', isRemoving: true },
   add_dinner: { name: 'addDinner', newId: 'dinnerId', about: 'Save a new dinner made of recipes. "recipes" is the list in order. Each has a label such as Main, Side or Sauce and the recipeId of one in the library. To make a recipe at the same time, choose a new uuid as its recipeId and add "new" with its name, recipe and optional servings. Tags are its cuisine and anything else to find it by. Use ones that list_dinners already shows where they fit.' },
@@ -116,7 +116,7 @@ const WRITES: Record<string, Write> = {
   set_budget_note: { name: 'setBudgetNote', about: 'Say in a word or two what a draft’s costs in one budget were for, such as "Christmas". It shows under the store in the budget. Anything longer goes in the receipt’s own note.' },
   update_receipt_line: { name: 'updateReceiptLine', about: 'Change what one draft line is: its name, category, matching list item, kind, dinners it makes, pay periods to split it over, or the few words that say what it was for in the budget.' },
   remove_receipt: { name: 'removeReceipt', about: 'Remove a draft receipt.', isRemoving: true },
-  set_weekly_plan: { name: 'setWeeklyPlan', about: 'Change how many dinners of each type a week has, gym days and favourite sources.' },
+  set_weekly_plan: { name: 'setWeeklyPlan', about: 'Change how many dinners of each type a week has, gym days, favourite sources and dinner time, in minutes after midnight.' },
   save_preferred_item: { name: 'savePreferredItem', newId: 'preferredItemId', isIdOptional: true, about: 'Save brands to prefer or avoid for an item, and how many to keep on hand.' },
   save_store: { name: 'saveStore', newId: 'storeId', isIdOptional: true, about: 'Save a preferred store.' },
 }

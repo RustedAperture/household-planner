@@ -19,7 +19,7 @@ import {
 } from '../../domain'
 import { RuleError, type Change, type Entity } from '../change'
 import { recipesOf } from '../recipes'
-import { amount, id, name, note, servings, tags, unit, webAddress } from '../inputs'
+import { amount, id, name, note, prepAhead, servings, tags, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
 import { peopleOf } from '../trips'
@@ -118,6 +118,7 @@ export const newRecipe = z.object({
   note: details.note.default(''),
   tags: tags.default([]),
   photoId: id.nullish(),
+  prepAhead: prepAhead.optional(),
   recipe: recipeInput,
 })
 
@@ -133,6 +134,7 @@ export function insertRecipe(change: Change, input: z.output<typeof newRecipe>) 
     note: input.note,
     tags: oneSpelling(change, input.tags, { entity: 'recipe', id: input.recipeId }),
     photoId: input.photoId ?? null,
+    prepAhead: input.prepAhead ?? null,
     createdAt: change.now,
   })
 }
@@ -165,7 +167,7 @@ export const recipeMutations = {
 
   updateRecipe: mutation({
     area: 'dinners',
-    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
+    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional(), prepAhead: prepAhead.optional() }),
     run(change, { recipeId, ...patch }) {
       needRecipe(change, recipeId)
       change.update('recipe', recipeId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags, { entity: 'recipe', id: recipeId }) }) })

@@ -15,3 +15,6 @@ export const servings = z.number().min(0.5).max(50)
 export const department = z.string().trim().min(1).max(40)
 export const tags = z.array(z.string().trim().min(1).max(40)).max(12)
 export const webAddress = z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)])
+export const prepAhead = z
+  .discriminatedUnion('kind', [z.object({ kind: z.literal('overnight') }), z.object({ kind: z.literal('hours'), hours: z.number().gt(1).max(72).multipleOf(0.5) })])
+  .nullable()

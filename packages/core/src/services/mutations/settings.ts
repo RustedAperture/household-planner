@@ -210,6 +210,7 @@ export const settingsMutations = {
       dinnersPerWeek: z.object({ Protein: z.int().min(0).max(7), 'Vegetarian protein': z.int().min(0).max(7), Vegetarian: z.int().min(0).max(7), Carb: z.int().min(0).max(7) }),
       gymDays: z.array(z.enum(WEEK as unknown as [string, ...string[]])).max(7),
       favouriteSources: z.array(name).max(100),
+      dinnerTime: z.int().min(0).max(1439).optional(),
     }),
     run(change, input) {
       if (Object.values(input.dinnersPerWeek).reduce((a, b) => a + b, 0) > 7) throw new RuleError('too-many', 'A week has seven dinners.')

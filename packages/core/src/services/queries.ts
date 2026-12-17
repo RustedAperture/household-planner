@@ -255,7 +255,7 @@ export const queries = {
       const usedIn = db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().filter((d) => d.recipes.some((on) => on.recipeId === r.id))
       return {
         rev: householdOf(db, householdId).rev,
-        recipe: { id: r.id, name: r.name, servings: r.servings, source: r.source, sourceUrl: r.sourceUrl, note: r.note, tags: r.tags, photoId: r.photoId, rating: recipeRatings(db, householdId).get(r.id) ?? 0 },
+        recipe: { id: r.id, name: r.name, servings: r.servings, source: r.source, sourceUrl: r.sourceUrl, note: r.note, tags: r.tags, photoId: r.photoId, prepAhead: r.prepAhead, rating: recipeRatings(db, householdId).get(r.id) ?? 0 },
         ingredients: r.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })),
         steps: r.recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, r.recipe.ingredients) })),
         original: originalOfRecipe(r),
@@ -384,6 +384,7 @@ export const queries = {
             name: r.name,
             source: row?.source ?? '',
             sourceUrl: row?.sourceUrl ?? '',
+            prepAhead: row?.prepAhead ?? null,
             rating: rated.get(r.recipeId) ?? 0,
             servings: row?.servings ?? servings,
             fromBatch: r.fromBatch,
@@ -741,6 +742,7 @@ export const queries = {
       return {
         household: home.name,
         timeZone: home.timeZone,
+        dinnerTime: home.dinnerTime,
         dinnersPerWeek: home.dinnersPerWeek,
         gymDays: home.gymDays,
         favouriteSources: home.favouriteSources,

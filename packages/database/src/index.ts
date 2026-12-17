@@ -8,7 +8,7 @@ import * as schema from './schema'
 
 export { schema }
 export { and, eq } from 'drizzle-orm'
-export type { AgentAccess, Cooked, CookedRecipe, CookedSauce, DinnerRecipe, MonthSplit, OldCooked, Openings, RecipeDocument, SavedPrint } from './schema'
+export type { AgentAccess, Cooked, CookedRecipe, CookedSauce, DinnerRecipe, MonthSplit, OldCooked, Openings, PrepAhead, RecipeDocument, SavedPrint } from './schema'
 
 export function openDatabase(file: string) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })

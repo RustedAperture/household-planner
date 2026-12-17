@@ -9,6 +9,9 @@ const json = <T>(name: string) => text(name, { mode: 'json' }).$type<T>()
 /** Milliseconds since 1970. Calendar days are text, YYYY-MM-DD. Money is integer cents. */
 const time = (name: string) => integer(name)
 
+/** How long before dinner to start: the night before, or this many hours (over 1, up to 72, in halves). */
+export type PrepAhead = { kind: 'overnight' } | { kind: 'hours'; hours: number }
+
 export interface AgentAccess {
   dinners: boolean
   shopping: boolean
@@ -34,6 +37,8 @@ export const household = sqliteTable('household', {
   nonFoodDepartments: json<string[]>('non_food_departments').notNull().default([]),
   agentAccess: json<AgentAccess>('agent_access').notNull(),
   agentNote: text('agent_note').notNull().default(''),
+  /** Minutes after midnight, in the household's time zone. */
+  dinnerTime: integer('dinner_time').notNull().default(1080),
   createdAt: time('created_at').notNull(),
 })
 
@@ -420,6 +425,8 @@ export const recipe = sqliteTable(
     note: text('note').notNull().default(''),
     tags: json<string[]>('tags').notNull().default([]),
     photoId: text('photo_id'),
+    /** Null when the recipe needs no early start. */
+    prepAhead: json<PrepAhead>('prep_ahead'),
     createdAt: time('created_at').notNull(),
     removedAt: time('removed_at'),
   },
@@ -867,4 +874,34 @@ export const databaseInfo = sqliteTable('database_info', {
   recipesMovedAt: time('recipes_moved_at'),
   /** When breakfast kinds became recipes. Null in a database that started after the move. */
   breakfastsMovedAt: time('breakfasts_moved_at'),
+  /** When existing recipes were read for prep ahead. Null until the first start after that feature arrived. */
+  prepCheckedAt: time('prep_checked_at'),
 })
+
+/** A phone that gets notifications for a member. */
+export const pushPhone = sqliteTable(
+  'push_phone',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    memberId: text('member_id').notNull(),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: time('created_at').notNull(),
+  },
+  (t) => [key(t), link(t, t.memberId, () => member), uniqueIndex('push_phone_endpoint').on(t.endpoint)],
+)
+
+/** A prep alert that has been decided on. Its row is written before it is pushed, so it is never sent twice. */
+export const prepAlert = sqliteTable(
+  'prep_alert',
+  {
+    householdId: householdId(),
+    day: text('day').notNull(),
+    recipeId: text('recipe_id').notNull(),
+    sendAt: time('send_at').notNull(),
+    sentAt: time('sent_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.day, t.recipeId, t.sendAt] })],
+)

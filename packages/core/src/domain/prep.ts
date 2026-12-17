@@ -1,7 +1,8 @@
+import type { PrepAhead } from '@planner/database'
 import { NUMBER_PATTERN, parseNumber } from './amounts'
 import { addDays, type Day, instantAt } from './dates'
 
-export type PrepAhead = { kind: 'overnight' } | { kind: 'hours'; hours: number }
+export type { PrepAhead }
 
 const MAX_HOURS = 72
 const MIN_HOURS_EXCLUSIVE = 1
