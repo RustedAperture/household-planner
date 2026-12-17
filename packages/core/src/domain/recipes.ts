@@ -1,6 +1,30 @@
 import type { Cooked, CookedRecipe, OldCooked } from '@planner/database'
 import type { Day } from './dates'
-import { scaleIngredients, type Recipe } from './recipe'
+import { addAmounts } from './amounts'
+import { foodKey } from './food'
+import { scaleIngredients, type Ingredient, type Recipe } from './recipe'
+
+/** The foods to buy for a breakfast at this many servings. */
+export function breakfastFoods(
+  recipes: readonly { servings: number; ingredients: readonly Ingredient[] }[],
+  servings: number,
+): { name: string; amount: number | null; unit: string; isOptional: boolean }[] {
+  const foods = new Map<string, { name: string; amount: number | null; unit: string; isOptional: boolean }>()
+  for (const recipe of recipes) {
+    for (const i of scaleIngredients(recipe.ingredients, recipe.servings, servings)) {
+      const key = foodKey(i.food)
+      const have = foods.get(key)
+      if (!have) {
+        foods.set(key, { name: i.food, amount: i.amount, unit: i.unit, isOptional: i.isOptional ?? false })
+        continue
+      }
+      const total = addAmounts(have, i)
+      if (total) [have.amount, have.unit] = [total.amount, total.unit]
+      have.isOptional &&= i.isOptional ?? false
+    }
+  }
+  return [...foods.values()]
+}
 
 /** One recipe of a planned day. `servings` is what the recipe is written for, and `recipe` already has the day's change. */
 export interface DayRecipe {

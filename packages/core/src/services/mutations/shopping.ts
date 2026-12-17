@@ -50,17 +50,23 @@ const markMutation = (kind: 'tickItem' | 'clearItem' | 'skipItem') =>
     },
   })
 
-function putOnList(change: Change, tripId: string, foods: readonly string[]): string[] {
+type Food = string | { name: string; amount: number | null; unit: string }
+
+/** A plain name, or a name with the amount to buy. */
+const foodToAdd = z.union([name, z.object({ name, amount, unit })])
+
+function putOnList(change: Change, tripId: string, foods: readonly Food[]): string[] {
   const { db, householdId } = change
   const onList = new Set(tripItems(db, householdId, tripId).filter((i) => i.removedAt === null).map((i) => i.foodKey))
   let position = lastPosition(db, householdId, tripId)
   const added: string[] = []
   for (const food of foods) {
-    const key = foodKey(food)
+    const { name: foodName, ...quantity } = typeof food === 'string' ? { name: food, amount: null, unit: '' } : food
+    const key = foodKey(foodName)
     if (!key || onList.has(key)) continue
     onList.add(key)
-    change.insert('tripItem', { id: randomUUID(), tripId, name: food, foodKey: key, covers: 0, addedBy: change.actor.userId, createdAt: change.at, position: ++position, ...knownDetails(db, householdId, key, food, { amount: null, unit: '' }) })
-    added.push(food)
+    change.insert('tripItem', { id: randomUUID(), tripId, name: foodName, foodKey: key, ...quantity, covers: 0, addedBy: change.actor.userId, createdAt: change.at, position: ++position, ...knownDetails(db, householdId, key, foodName, quantity) })
+    added.push(foodName)
   }
   return added
 }
@@ -68,7 +74,7 @@ function putOnList(change: Change, tripId: string, foods: readonly string[]): st
 export const shoppingMutations = {
   createTrip: mutation({
     area: 'shopping',
-    input: z.object({ tripId: id, ...tripDates, foods: z.array(name).max(40).default([]) }),
+    input: z.object({ tripId: id, ...tripDates, foods: z.array(foodToAdd).max(40).default([]) }),
     run(change, input) {
       checkDates(input)
       refuseSameDay(change, input.shopOn)
@@ -173,7 +179,7 @@ export const shoppingMutations = {
   /** Puts foods on a list with their last price and store. What is already on it stays as it is. */
   addFoods: mutation({
     area: 'shopping',
-    input: z.object({ tripId: id, foods: z.array(name).min(1).max(40) }),
+    input: z.object({ tripId: id, foods: z.array(foodToAdd).min(1).max(40) }),
     run(change, { tripId, foods }) {
       if (openTrip(change, tripId).doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that list. Try again for the next one.')
       return { added: putOnList(change, tripId, foods) }

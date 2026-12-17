@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { addAmounts, formatAmount, parseAmount } from './amounts'
-import { changeForDay, editRecipe, linkStep, originalOf, recipeForDay, scaleIngredients, stepText, type Recipe } from './recipe'
-import { cookedRecipes, planBatches, type DayRecipe } from './recipes'
+import { changeForDay, editRecipe, linkStep, originalOf, recipeForDay, scaleIngredients, stepText, type Ingredient, type Recipe } from './recipe'
+import { breakfastFoods, cookedRecipes, planBatches, type DayRecipe } from './recipes'
 
 const pasta: Recipe = {
   ingredients: [
@@ -193,5 +193,36 @@ describe('batches', () => {
     ])
     const cooked = { name: 'Wings', servings: 2, recipes: [{ recipeId: 'wings', label: 'Main', name: 'Wings', recipe: recipe('Chicken wings'), fromBatch: 0 }] }
     expect(cookedRecipes(cooked, 'wings')).toBe(cooked.recipes)
+  })
+})
+
+describe('breakfastFoods', () => {
+  const eggs = (amount: number | null, extra: Partial<Ingredient> = {}): Ingredient => ({ id: 'e', food: 'Eggs', amount, unit: '', ...extra })
+
+  it('scales each recipe to the servings', () => {
+    expect(breakfastFoods([{ servings: 4, ingredients: [eggs(4)] }], 2)).toEqual([{ name: 'Eggs', amount: 2, unit: '', isOptional: false }])
+  })
+
+  it('adds the same food across recipes', () => {
+    const foods = breakfastFoods([{ servings: 2, ingredients: [eggs(2)] }, { servings: 2, ingredients: [eggs(1, { food: 'egg' })] }], 2)
+    expect(foods).toEqual([{ name: 'Eggs', amount: 3, unit: '', isOptional: false }])
+  })
+
+  it('keeps an ingredient with no amount without one', () => {
+    expect(breakfastFoods([{ servings: 3, ingredients: [eggs(null)] }], 5)[0]!.amount).toBeNull()
+  })
+
+  it('keeps the first amount when units cannot be added', () => {
+    const foods = breakfastFoods([{ servings: 2, ingredients: [eggs(2)] }, { servings: 2, ingredients: [eggs(100, { unit: 'g' })] }], 2)
+    expect(foods).toEqual([{ name: 'Eggs', amount: 2, unit: '', isOptional: false }])
+  })
+
+  it.each([
+    [true, false, false],
+    [false, true, false],
+    [true, true, true],
+  ])('is optional only when every use is: %s and %s', (first, second, expected) => {
+    const foods = breakfastFoods([{ servings: 2, ingredients: [eggs(1, { isOptional: first })] }, { servings: 2, ingredients: [eggs(1, { isOptional: second })] }], 2)
+    expect(foods[0]!.isOptional).toBe(expected)
   })
 })
