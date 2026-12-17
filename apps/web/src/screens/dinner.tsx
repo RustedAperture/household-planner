@@ -10,7 +10,7 @@ import { back, go, Link, useRoute } from '@/client/router'
 import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
 import { Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
-import { Ingredients, LabelInput, nextLabel, RecipeChoices, Steps, tabName, timersOf, useTimers, type ShownIngredient } from './recipe-parts'
+import { Ingredients, LabelInput, nextLabel, pickTab, RecipeChoices, Steps, tabName, timersOf, useTimers, type ShownIngredient } from './recipe-parts'
 
 type DinnerData = QueryResult<'dinner'>
 type ShownRecipe = DinnerData['recipes'][number]
@@ -41,11 +41,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
     if (planned && !planned.isCooked) return setDayServings.run({ plannedId: planned.id, servings: next }).then((done) => !done && setServings(data.servings))
   }
   const recipe = data.recipes.find((r) => r.recipeId === tab) ?? data.recipes[0]
-  const pickTab = (name: string) => {
-    const params = new URLSearchParams(search)
-    params.set('tab', data.recipes.find((r) => tabName(r, data.recipes) === name)!.recipeId)
-    go(`?${params}`, { isReplacing: true })
-  }
+  const openTab = (name: string) => pickTab(name, data.recipes, search)
   const isWholeFromBatch = (r: ShownRecipe) => r.fromBatch >= data.servings
   // A recipe a batch covers part of shows the amounts the server worked out, whatever the stepper says.
   const ingredients = recipe ? (recipe.fromBatch > 0 ? recipe.ingredients : scaleIngredients(recipe.ingredients, data.servings, servings) as ShownIngredient[]) : []
@@ -91,7 +87,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
             isScrolling
             tabs={data.recipes.map((r) => [tabName(r, data.recipes), ''])}
             at={tabName(recipe, data.recipes)}
-            onPick={pickTab}
+            onPick={openTab}
             dot={{ on: data.recipes.filter((r) => timers.started.some((id) => id.startsWith(`${r.recipeId}/`))).map((r) => tabName(r, data.recipes)), label: 'Timer running' }}
           />
         </div>
@@ -130,7 +126,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
             ) : <Button onClick={() => {
               setIsCooking(true)
               const first = data.recipes.find((r) => !isWholeFromBatch(r) && r.steps.length > 0)
-              if (!showsSteps && first) pickTab(tabName(first, data.recipes))
+              if (!showsSteps && first) openTab(tabName(first, data.recipes))
             }}>Start cooking</Button>}
           {(data.history.length > 0 || recipe?.original) && <Button look="outline" size="icon" icon={History} aria-label="History" onClick={() => setOpen('history')} />}
         </div>

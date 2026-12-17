@@ -12,7 +12,7 @@ import { Body, Column, Columns, Empty, Footer, PAGE, Photo, Screen, TabLinks, To
 import { PhotoField } from '@/components/photo-field'
 import { Button, cn, Field, IconButton, Input, Row, Rows, Section, Words } from '@/components/ui'
 import { AddRecipeSheet, RecipeRows, useRecipeDraft, type ListedRecipe } from './dinner-forms'
-import { Ingredients, Steps, tabName, timersOf, useTimers } from './recipe-parts'
+import { Ingredients, pickTab, Steps, tabName, timersOf, useTimers } from './recipe-parts'
 import { AddBreakfast, isLow, needs, useUsedUp, type BreakfastItem } from './usuals'
 
 const LIST = '/dinners?show=breakfast'
@@ -37,11 +37,6 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
   const timers = useTimers()
   const { markUsedUp, isBusy } = useUsedUp()
   const recipe = b.recipes.find((r) => r.recipeId === tab) ?? b.recipes[0]
-  const pickTab = (name: string) => {
-    const params = new URLSearchParams(search)
-    params.set('tab', b.recipes.find((r) => tabName(r, b.recipes) === name)!.recipeId)
-    go(`?${params}`, { isReplacing: true })
-  }
   const toBuy = recipe?.ingredients.filter((i) => !i.isAtHome) ?? []
   const atHome = recipe?.ingredients.flatMap((i) => (i.stock ? [{ ...i, stock: i.stock }] : [])) ?? []
   return (
@@ -61,7 +56,7 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
             isScrolling
             tabs={b.recipes.map((r) => [tabName(r, b.recipes), ''])}
             at={tabName(recipe, b.recipes)}
-            onPick={pickTab}
+            onPick={(name) => pickTab(name, b.recipes, search)}
             dot={{ on: b.recipes.filter((r) => timers.started.some((id) => id.startsWith(`${r.recipeId}/`))).map((r) => tabName(r, b.recipes)), label: 'Timer running' }}
           />
         </div>

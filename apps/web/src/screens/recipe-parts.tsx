@@ -5,6 +5,7 @@ import { formatAmount, formatNumber, stepText, type Ingredient, type Step } from
 import { Clock } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
+import { go } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Waiting } from '@/components/parts'
 import { Badge, Button, Input, Row, Rows, SearchField, Sheet, StepperRow, Words } from '@/components/ui'
@@ -55,6 +56,13 @@ export const timersOf = (timers: Timers, recipeId: string): Timers => ({
 
 /** A tab is named by its label, and by its recipe too when another tab has the same label. */
 export const tabName = <R extends { label: string; name: string }>(r: R, all: readonly R[]) => (all.filter((o) => o.label === r.label).length > 1 ? `${r.label}: ${r.name}` : r.label)
+
+/** Opens the tab called `name`, keeping the rest of the page's address in `search`. */
+export function pickTab<R extends { label: string; name: string; recipeId: string }>(name: string, recipes: readonly R[], search: string) {
+  const params = new URLSearchParams(search)
+  params.set('tab', recipes.find((r) => tabName(r, recipes) === name)!.recipeId)
+  go(`?${params}`, { isReplacing: true })
+}
 
 /** Timers by step. They hold the end time, so a sleeping screen does not slow them down. */
 export function useTimers() {
