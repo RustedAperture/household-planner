@@ -362,8 +362,8 @@ export interface RecipeDocument {
   steps: { id: string; text: string; minutes?: number | null }[]
 }
 
-/** A sauce as it was used on one day: made with the dinner, or from a batch. */
-interface CookedSauce {
+/** A sauce as it was used on one day, in a snapshot cooked before recipes moved: made with the dinner, or from a batch. */
+export interface CookedSauce {
   sauceId: string
   name: string
   makes: number
@@ -371,24 +371,70 @@ interface CookedSauce {
   recipe: RecipeDocument
 }
 
+/** What was cooked before recipes moved into their own table. */
+export interface OldCooked {
+  name: string
+  servings: number
+  recipe: RecipeDocument
+  sauces?: CookedSauce[]
+}
+
+export interface DinnerRecipe {
+  recipeId: string
+  /** Free text, such as Main, Side or Sauce. */
+  label: string
+}
+
+export interface CookedRecipe {
+  recipeId: string
+  label: string
+  name: string
+  /** The part made fresh, already scaled to the day. */
+  recipe: RecipeDocument
+  /** Servings taken from a batch. */
+  fromBatch: number
+}
+
+export interface Cooked {
+  name: string
+  servings: number
+  recipes: CookedRecipe[]
+}
+
+export const recipe = sqliteTable(
+  'recipe',
+  {
+    householdId: householdId(),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    /** What the recipe is written for. */
+    servings: real('servings').notNull().default(2),
+    source: text('source').notNull().default(''),
+    sourceUrl: text('source_url').notNull().default(''),
+    isOwn: bool('is_own').notNull().default(false),
+    recipe: json<RecipeDocument>('recipe').notNull(),
+    /** Kept the first time the recipe is changed, so the household can always see it. */
+    original: json<{ recipe: RecipeDocument; servings: number }>('original'),
+    note: text('note').notNull().default(''),
+    tags: json<string[]>('tags').notNull().default([]),
+    photoId: text('photo_id'),
+    createdAt: time('created_at').notNull(),
+    removedAt: time('removed_at'),
+  },
+  (t) => [key(t), link(t, t.photoId, () => photo)],
+)
+
 export const dinner = sqliteTable(
   'dinner',
   {
     householdId: householdId(),
     id: text('id').notNull(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy', 'Sauce', 'Baking'] }).notNull(),
+    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy'] }).notNull(),
+    /** The usual servings for a planned day. */
     servings: real('servings').notNull().default(2),
-    /** For a sauce: how many dinners one batch is enough for. */
-    makes: integer('makes').notNull().default(1),
-    /** The sauces it is always served with. */
-    sauceIds: json<string[]>('sauce_ids').notNull().default([]),
-    source: text('source').notNull().default(''),
-    sourceUrl: text('source_url').notNull().default(''),
-    isOwn: bool('is_own').notNull().default(false),
-    recipe: json<RecipeDocument>('recipe').notNull(),
-    /** Kept the first time the dinner is changed, so the household can always see it. */
-    original: json<{ recipe: RecipeDocument; servings: number }>('original'),
+    /** In order. An easy dinner has no Main, but can list recipes such as a sauce. */
+    recipes: json<DinnerRecipe[]>('recipes').notNull().default([]),
     note: text('note').notNull().default(''),
     /** Cuisine and anything else the household finds dinners by. */
     tags: json<string[]>('tags').notNull().default([]),
@@ -410,15 +456,19 @@ export const plannedDinner = sqliteTable(
     /** Null means eating out. */
     dinnerId: text('dinner_id'),
     servings: real('servings').notNull(),
-    dayChange: json<unknown>('day_change'),
-    /** The sauces for this day only. Null follows the dinner. */
-    sauceIds: json<string[]>('sauce_ids'),
+    /** The recipes for this day only. Null follows the dinner. */
+    recipes: json<DinnerRecipe[]>('recipes'),
+    /** This day's edits to each recipe, keyed by recipe id. */
+    dayChanges: json<Record<string, unknown>>('day_changes'),
     cookedAt: time('cooked_at'),
     cookedBy: text('cooked_by'),
-    /** The exact version that was cooked, so later edits do not change history. */
-    cooked: json<{ name: string; servings: number; recipe: RecipeDocument; sauces?: CookedSauce[] }>('cooked'),
+    /** The exact version that was cooked, so later edits do not change history. Days cooked before recipes moved keep the old shape. */
+    cooked: json<Cooked | OldCooked>('cooked'),
     /** The household said it was not cooked, so the app does not ask again. */
     isCookedAnswered: bool('is_cooked_answered').notNull().default(false),
+    /** Stars for each recipe, keyed by recipe id. */
+    ratings: json<Record<string, number>>('ratings'),
+    /** Stars for an easy dinner, which has no recipe of its own. */
     rating: integer('rating'),
     note: text('note').notNull().default(''),
     /** From when a rating could have a photo. No longer shown, but not thrown away. */
@@ -433,21 +483,21 @@ export const plannedDinner = sqliteTable(
   ],
 )
 
-/** Sauce made on its own and kept for later dinners. */
-export const sauceBatch = sqliteTable(
-  'sauce_batch',
+/** A recipe made on its own and kept for later dinners. */
+export const recipeBatch = sqliteTable(
+  'recipe_batch',
   {
     householdId: householdId(),
     id: text('id').notNull(),
-    sauceId: text('sauce_id').notNull(),
+    recipeId: text('recipe_id').notNull(),
     /** What it was made from, so a purchase that syncs late still counts it. */
     foods: json<string[]>('foods').notNull(),
-    makes: integer('makes').notNull(),
+    servings: real('servings').notNull(),
     madeAt: time('made_at').notNull(),
     madeBy: text('made_by').notNull(),
     removedAt: time('removed_at'),
   },
-  (t) => [key(t), link(t, t.sauceId, () => dinner)],
+  (t) => [key(t), link(t, t.recipeId, () => recipe)],
 )
 
 // Pantry
@@ -465,6 +515,11 @@ export const pantryItem = sqliteTable(
     /** Worked out from the movements each time they change. Null means nobody knows yet. */
     dinnersLeft: integer('dinners_left'),
     level: text('level', { enum: ['in', 'low', 'out'] }),
+    /**
+     * A batch of that recipe; its dinnersLeft counts servings. Not linked in SQLite, which cannot add a
+     * two-column link to an existing table, so the changes check it.
+     */
+    recipeId: text('recipe_id'),
     /** When someone saw it needs eating. Food bought after that makes it fresh again. */
     useSoonSince: time('use_soon_since'),
     note: text('note').notNull().default(''),
@@ -558,14 +613,14 @@ export const tripItemNeed = sqliteTable(
   ],
 )
 
-/** A baking recipe put on a shopping trip. Its list plans the recipe as needed on the shopping day until it is baked. */
+/** A recipe put on a shopping trip. Its list plans the recipe as needed on the shopping day until it is made. */
 export const tripBake = sqliteTable(
   'trip_bake',
   {
     householdId: householdId(),
     id: text('id').notNull(),
     tripId: text('trip_id').notNull(),
-    dinnerId: text('dinner_id').notNull(),
+    recipeId: text('recipe_id').notNull(),
     bakedAt: time('baked_at'),
     bakedBy: text('baked_by'),
     /** What it was baked from, so a purchase that syncs late still counts it. */
@@ -573,7 +628,7 @@ export const tripBake = sqliteTable(
     createdAt: time('created_at').notNull(),
     removedAt: time('removed_at'),
   },
-  (t) => [key(t), link(t, t.tripId, () => trip), link(t, t.dinnerId, () => dinner), index('trip_bake_trip').on(t.householdId, t.tripId)],
+  (t) => [key(t), link(t, t.tripId, () => trip), link(t, t.recipeId, () => recipe), index('trip_bake_trip').on(t.householdId, t.tripId)],
 )
 
 export const itemMark = sqliteTable(
@@ -804,4 +859,8 @@ export const pricePoint = sqliteTable(
 )
 
 /** One row. Its id changes when a backup is restored, so phones know that older data is the right data. */
-export const databaseInfo = sqliteTable('database_info', { id: text('id').primaryKey() })
+export const databaseInfo = sqliteTable('database_info', {
+  id: text('id').primaryKey(),
+  /** When recipes moved out of dinners. Null in a database that started after the move. */
+  recipesMovedAt: time('recipes_moved_at'),
+})

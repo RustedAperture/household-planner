@@ -8,7 +8,7 @@ import * as schema from './schema'
 
 export { schema }
 export { and, eq } from 'drizzle-orm'
-export type { AgentAccess, MonthSplit, Openings, RecipeDocument, SavedPrint } from './schema'
+export type { AgentAccess, Cooked, CookedRecipe, CookedSauce, DinnerRecipe, MonthSplit, OldCooked, Openings, RecipeDocument, SavedPrint } from './schema'
 
 export function openDatabase(file: string) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
@@ -25,5 +25,6 @@ export type Database = ReturnType<typeof openDatabase>
 
 export function migrateDatabase(db: Database, migrationsFolder: string) {
   migrate(db, { migrationsFolder })
-  if (!db.select().from(schema.databaseInfo).get()) db.insert(schema.databaseInfo).values({ id: randomUUID() }).run()
+  // Only the id, so a test can migrate as far as an older migration whose database_info lacks later columns.
+  if (!db.sqlite.prepare('SELECT id FROM database_info').get()) db.sqlite.prepare('INSERT INTO database_info (id) VALUES (?)').run(randomUUID())
 }
