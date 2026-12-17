@@ -63,6 +63,13 @@ const SIGNED_OUT: readonly string[] = ['/join', '/sign-in']
 /** One question to answer, with no menu beside it. */
 const ALONE: readonly string[] = ['/welcome', '/consent']
 
+/** A screen's address without its open tab: picking a tab keeps the screen, so a dinner's timers keep running. */
+function withoutTab(search: string) {
+  const params = new URLSearchParams(search)
+  params.delete('tab')
+  return params.toString()
+}
+
 export function App() {
   useEffect(watchKeyboard, [])
   useEffect(watchBand, [])
@@ -81,7 +88,7 @@ function Frame() {
   useNewVersion()
   const CurrentScreen = SCREENS[path as Path]
   if (!CurrentScreen) return <Waiting error={new Error('There is nothing here.')} />
-  const screen = <Suspense fallback={null}><CurrentScreen key={path === '/trip' || path === '/' ? path : `${path}?${search}`} /></Suspense>
+  const screen = <Suspense fallback={null}><CurrentScreen key={path === '/trip' || path === '/' ? path : `${path}?${withoutTab(search)}`} /></Suspense>
   return SIGNED_OUT.includes(path) ? screen : <SignedIn path={path} search={search}>{screen}</SignedIn>
 }
 

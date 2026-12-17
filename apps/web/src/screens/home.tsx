@@ -192,7 +192,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
               {isEasy && day.day <= today ? (
                 <Button look="outline" className={main} icon={Star} disabled={cooked.isBusy} onClick={markCooked}>Rate dinner</Button>
               ) : (
-                <Button look="outline" className={main} href={isToday ? `${dinnerHref}&tab=steps` : dinnerHref}>{isToday ? 'Start cooking' : 'Open dinner'}</Button>
+                <Button look="outline" className={main} href={isToday ? `${dinnerHref}&cooking=yes` : dinnerHref}>{isToday ? 'Start cooking' : 'Open dinner'}</Button>
               )}
               <Button look="outline" className={side} icon={ArrowLeftRight} href={`/pick?day=${day.day}`}>Change</Button>
             </>

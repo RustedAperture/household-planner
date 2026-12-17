@@ -43,12 +43,12 @@ test('a list keeps its place through an item, its dinner, and back', async ({ de
 test('a field stays clear of the bottom bar when the keyboard opens', async ({ app, browser }) => {
   const { page } = await app.phone(browser, 'alex')
   const { width } = page.viewportSize()!
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   const field = page.getByLabel('Link', { exact: true })
   await field.focus()
   await page.setViewportSize({ width, height: 380 })
   await expect.poll(async () => {
-    const [box, bar] = [(await field.boundingBox())!, (await page.getByRole('button', { name: 'Save dinner' }).boundingBox())!]
+    const [box, bar] = [(await field.boundingBox())!, (await page.getByRole('button', { name: 'Save recipe' }).boundingBox())!]
     return bar.y - (box.y + box.height)
   }).toBeGreaterThan(14)
 })

@@ -28,7 +28,7 @@ import {
 import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
-import { plannedBetween, ratings, type DinnerRow, type PlannedRow } from './dinners'
+import { dayRating, plannedBetween, ratings, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, month, periodKey } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
@@ -162,7 +162,7 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     day: planned.day,
     servings: planned.servings,
     isCooked: planned.cookedAt !== null,
-    rating: planned.rating,
+    rating: dayRating(planned),
     dinner: d ? dinnerCard(db, householdId, d, rated) : null,
   }
 }
@@ -378,7 +378,7 @@ export const queries = {
         planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isRemoved: planned.removedAt !== null } : null,
         servings,
         isOnOpenList: trips.length > 0,
-        history: history.map((p) => ({ plannedId: p.id, day: p.day, rating: p.rating, note: p.note })),
+        history: history.map((p) => ({ plannedId: p.id, day: p.day, rating: dayRating(p), note: p.note })),
       }
     },
   }),

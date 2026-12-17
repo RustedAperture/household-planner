@@ -21,6 +21,9 @@ export function plannedBetween(db: Reader, householdId: string, first: Day, last
 
 const average = (stars: readonly number[]) => (stars.length ? Math.round(stars.reduce((a, b) => a + b, 0) / stars.length) : 0)
 
+/** The stars given on one cooked day: an easy dinner's own, or the average of its recipes'. Null when none were given. */
+export const dayRating = (p: { rating: number | null; ratings: Record<string, number> | null }) => p.rating ?? (average(Object.values(p.ratings ?? {})) || null)
+
 /** One shared rating per dinner: the average of its recipes' stars, or for an easy dinner, of every time it was rated. */
 export function ratings(db: Reader, householdId: string): Map<string, { rating: number; isFavourite: boolean }> {
   const ofRecipe = recipeRatings(db, householdId)

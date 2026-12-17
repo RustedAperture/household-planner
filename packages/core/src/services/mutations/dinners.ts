@@ -242,7 +242,7 @@ export const dinnerMutations = {
 
   updateDinner: mutation({
     area: 'dinners',
-    input: z.object({ dinnerId: id, name: name.optional(), type: z.enum(DINNER_TYPES).optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
+    input: z.object({ dinnerId: id, name: name.optional(), type: z.enum(DINNER_TYPES).optional(), servings: servings.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
     run(change, { dinnerId, ...patch }) {
       const dinner = change.need('dinner', dinnerId)
       if (dinner.type === 'Easy' && patch.type) throw new RuleError('bad-type', 'An easy dinner has no other type.')

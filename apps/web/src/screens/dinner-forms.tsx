@@ -11,7 +11,8 @@ import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Sheet, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
+import { LabelInput, nextLabel, RecipeChoices } from './recipe-parts'
 
 interface IngredientRow {
   key: string
@@ -113,14 +114,14 @@ function TagField({ tags, onChange, dinnerId }: { tags: string[]; onChange: (tag
 }
 
 export function NewDinner() {
-  const [kind, setKind] = useState<'easy' | 'steps'>('steps')
+  const [kind, setKind] = useState<'easy' | 'recipes'>('recipes')
   const { get } = useRoute()
   const day = get('day')
   return (
     <Screen>
       <Top title="New dinner" sub={day && `For ${longDate(day)}`} parent={day ? `/?day=${day}` : '/dinners'} />
       <div role="radiogroup" aria-label="Kind" className={cn(PAGE, 'grid grid-cols-2 gap-2.5 px-5 pt-1 pb-[22px]')}>
-        {([['easy', 'Easy', Clock], ['steps', 'With steps', Pencil]] as const).map(([value, label, Icon]) => (
+        {([['easy', 'Easy', Clock], ['recipes', 'With recipes', Pencil]] as const).map(([value, label, Icon]) => (
           <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={cn('flex h-21 flex-col items-center justify-center gap-2 rounded-xl text-[15px] font-medium', kind === value ? 'border-[1.5px] border-link bg-primary-soft text-link' : 'border bg-card')}>
             <Icon aria-hidden size={22} />
             {label}
@@ -131,6 +132,7 @@ export function NewDinner() {
     </Screen>
   )
 }
+
 
 /** A dinner made for a day goes straight on it, and leads back to where the day was chosen. */
 function leave(day: string | undefined, name: string, otherwise: string) {
@@ -252,91 +254,222 @@ const importedRow = (i: FilledRecipe['ingredients'][number]): IngredientRow => {
   return { key: newKey(), amount: text, food: i.food, ...(i.isOptional && { isOptional: true }), exact: { text, amount: i.amount, unit: i.unit } }
 }
 
-function DinnerForm({ day }: { day?: string }) {
-  const [dinnerId] = useState(newKey)
-  const [name, setName] = useState('')
-  const [type, setType] = useState<RecipeType>('Protein')
-  const [servings, setServings] = useState('2')
-  const [source, setSource] = useState('')
-  const [sourceUrl, setSourceUrl] = useState('')
-  const [rows, setRows] = useState<IngredientRow[]>(() => [{ key: newKey(), amount: '', food: '' }])
-  const [steps, setSteps] = useState<StepRow[]>(() => [{ key: newKey(), minutes: '' }])
-  const [photoId, setPhotoId] = useState<string | null>(null)
-  const [tags, setTags] = useState<string[]>([])
-  const [note, setNote] = useState('')
-  const addDinner = useChange('addDinner')
+
+interface ListedRecipe { key: string; label: string; recipeId: string; name: string }
+
+interface DinnerDraft {
+  dinnerId: string
+  about: { name: string; type: string; servings: string; tags: string[]; photoId: string | null; note: string }
+  rows: ListedRecipe[]
+  /** What a saved dinner had when the form opened, so saving sends only what changed. Null for a new dinner. */
+  was: { about: DinnerDraft['about']; recipes: { label: string; recipeId: string }[] } | null
+}
+
+const DRAFT_KEY = 'planner-dinner-draft:'
+
+/** A dinner form left to write a new recipe. `at` is the form's address, to come back to. */
+const draftOf = (id: string | undefined): (DinnerDraft & { at: string }) | null => (id ? JSON.parse(sessionStorage.getItem(DRAFT_KEY + id) ?? 'null') : null)
+const keepDraft = (id: string, draft: DinnerDraft & { at: string }) => sessionStorage.setItem(DRAFT_KEY + id, JSON.stringify(draft))
+
+function startDraft(opened?: QueryResult<'dinner'>): DinnerDraft {
+  if (!opened) return { dinnerId: newKey(), about: { name: '', type: 'Protein', servings: '2', tags: [], photoId: null, note: '' }, rows: [], was: null }
+  const { dinner } = opened
+  const about = { name: dinner.name, type: dinner.type, servings: String(dinner.servings), tags: dinner.tags, photoId: dinner.photoId, note: dinner.note }
+  const rows = opened.recipes.map(({ recipeId, label, name }) => ({ key: recipeId, recipeId, label, name }))
+  return { dinnerId: dinner.id, about, rows, was: { about, recipes: rows.map(({ label, recipeId }) => ({ label, recipeId })) } }
+}
+
+function RecipeRows({ rows, onChange }: { rows: ListedRecipe[]; onChange: (rows: ListedRecipe[]) => void }) {
+  const { list, row, grip } = useReorder<HTMLDivElement>(rows.length, (from, to) => onChange(moved(rows, from, to)))
   return (
-    <form className="flex flex-1 flex-col" onSubmit={async (event) => {
+    <div ref={list} className="-mr-2.5 -ml-3.5 flex flex-col gap-2.5 empty:hidden">
+      {rows.map((r, i) => (
+        <div key={r.key} style={row(i).style} className={cn('flex items-center gap-2', row(i).className)}>
+          <Grip label={`Move ${r.name}, ${i + 1} of ${rows.length}`} className="h-11 w-8" {...grip(i)} />
+          <LabelInput name={r.name} value={r.label} onChange={(label) => onChange(rows.map((o) => (o.key === r.key ? { ...o, label } : o)))} />
+          <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
+          <IconButton icon={X} label={`Remove ${r.name}`} className="-ml-1.5 text-muted-foreground" onClick={() => onChange(rows.filter((o) => o.key !== r.key))} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function DinnerForm({ day, opened }: { day?: string; /** The dinner being edited. Without it, the form makes a new one. */ opened?: QueryResult<'dinner'> }) {
+  const { path, get, search } = useRoute()
+  const [draftId] = useState(() => get('draft') ?? newKey())
+  const [draft, setDraft] = useState<DinnerDraft>(() => draftOf(get('draft')) ?? startDraft(opened))
+  const [isPicking, setIsPicking] = useState(false)
+  const { dinnerId, about, rows, was } = draft
+  const isEasy = about.type === 'Easy'
+  const set = (patch: Partial<DinnerDraft['about']>) => setDraft({ ...draft, about: { ...about, ...patch } })
+  const setRows = (next: ListedRecipe[]) => setDraft({ ...draft, rows: next })
+  const addDinner = useChange('addDinner')
+  const update = useChange('updateDinner')
+  const setRecipes = useChange('setRecipes')
+  const isBusy = addDinner.isBusy || update.isBusy || setRecipes.isBusy
+
+  /** Keeps this form under its draft's id, so the new recipe's form can add it and come back here. */
+  const newRecipe = () => {
+    const params = new URLSearchParams(search)
+    params.set('draft', draftId)
+    const at = `${path}?${params}`
+    keepDraft(draftId, { ...draft, at })
+    go(at, { isReplacing: true })
+    go(`/recipes/new?for=${draftId}`)
+  }
+  const save = async () => {
+    const recipes = rows.map(({ label, recipeId }) => ({ label: label.trim(), recipeId }))
+    if (!isEasy && recipes.length === 0) return toast('Add a recipe first.')
+    if (!was) {
+      if (!(await addDinner.run({ dinnerId, ...about, type: about.type as RecipeType, servings: Number(about.servings), recipes, day }))) return
+      sessionStorage.removeItem(DRAFT_KEY + draftId)
+      return leave(day, about.name, `/dinner?id=${dinnerId}`)
+    }
+    // Only what this person changed, or it would put back what the other one changed since.
+    const changed = Object.entries(about).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(was.about[field as keyof typeof about]))
+    if (changed.length > 0 && !(await update.run({ dinnerId, ...Object.fromEntries(changed), ...(about.servings !== was.about.servings && { servings: Number(about.servings) }) }))) return
+    if (JSON.stringify(recipes) !== JSON.stringify(was.recipes) && !(await setRecipes.run({ dinnerId, scope: 'all', recipes }))) return
+    sessionStorage.removeItem(DRAFT_KEY + draftId)
+    back(`/dinner?id=${dinnerId}`)
+  }
+
+  return (
+    <form className="flex flex-1 flex-col" onSubmit={(event) => {
       event.preventDefault()
-      if (await addDinner.run({ dinnerId, type, tags, servings: Number(servings), day, name, source, sourceUrl, photoId, note, recipe: toRecipe(rows, steps) })) leave(day, name, `/dinner?id=${dinnerId}`)
+      void save()
     }}>
       <Body className="gap-[22px]">
         <Columns>
           <Column>
-            <Field label="Name"><Input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="Type"><Choose label="Type" value={type} options={typeOptions} onChange={setType} /></Field>
-              <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>
-            </div>
-            <TagField tags={tags} onChange={setTags} />
-            <Section title="Ingredients"><IngredientFields rows={rows} onChange={setRows} /></Section>
+            <Field label="Name"><Input required maxLength={120} value={about.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+            {!isEasy && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="Type"><Choose label="Type" value={about.type as RecipeType} options={typeOptions} onChange={(type) => set({ type })} /></Field>
+                <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={about.servings} onChange={(e) => set({ servings: e.target.value })} /></Field>
+              </div>
+            )}
+            <Section title="Recipes">
+              <RecipeRows rows={rows} onChange={setRows} />
+              <Button look="outline" size="small" icon={Plus} onClick={() => setIsPicking(true)}>Add recipe</Button>
+            </Section>
           </Column>
           <Column>
-            <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
-            <Field label="Note"><TextArea maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="From"><Input placeholder="Our own" maxLength={120} value={source} onChange={(e) => setSource(e.target.value)} /></Field>
-              <Field label="Link"><Input type="url" placeholder="https://" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} /></Field>
-            </div>
-            <PhotoField photoId={photoId} onPhoto={setPhotoId} />
+            <TagField tags={about.tags} onChange={(tags) => set({ tags })} dinnerId={dinnerId} />
+            <Field label="Note"><TextArea maxLength={4000} value={about.note} onChange={(e) => set({ note: e.target.value })} /></Field>
+            <PhotoField photoId={about.photoId} onPhoto={(photoId) => set({ photoId })} />
           </Column>
         </Columns>
       </Body>
-      <Footer><Button type="submit" disabled={addDinner.isBusy}>Save dinner</Button></Footer>
+      <Footer><Button type="submit" disabled={isBusy}>{was ? 'Save' : 'Save dinner'}</Button></Footer>
+      <AnimatePresence>
+      {isPicking && (
+        <Sheet key="pick" title="Add recipe" isOpen onClose={() => setIsPicking(false)}>
+          <Button look="outline" icon={Plus} onClick={newRecipe}>New recipe</Button>
+          <RecipeChoices chosen={rows.map((r) => r.recipeId)} onPick={({ id, name }) => {
+            setRows([...rows, { key: id, recipeId: id, name, label: nextLabel(rows.length) }])
+            setIsPicking(false)
+          }} />
+        </Sheet>
+      )}
+      </AnimatePresence>
     </form>
+  )
+}
+
+export function EditDinner() {
+  const dinnerId = useRoute().get('id')
+  const { data, error, refetch, isFetchedAfterMount } = useRead('dinner', { dinnerId }, { isAskedAgain: true })
+  // The form keeps what it opened with, so a change from the other phone cannot wipe out typing.
+  const [opened, setOpened] = useState<QueryResult<'dinner'>>()
+  if (data && isFetchedAfterMount && !error && !opened) setOpened(data)
+  return (
+    <Screen>
+      <Top title="Edit dinner" parent={`/dinner?id=${dinnerId}`} />
+      {opened ? <DinnerForm opened={opened} /> : <Waiting error={error} onRetry={refetch} />}
+    </Screen>
   )
 }
 
 const LIBRARY = '/dinners?show=recipes'
 
 export function NewRecipe() {
-  return <Screen><Top title="New recipe" parent={LIBRARY} /><RecipeForm /></Screen>
+  const forDraft = useRoute().get('for')
+  return <Screen><Top title="New recipe" parent={draftOf(forDraft)?.at ?? LIBRARY} /><RecipeForm forDraft={forDraft} /></Screen>
+}
+
+/** A recipe as one planned day has it, with what that day changed. */
+interface DayVersion {
+  planned: NonNullable<QueryResult<'dinner'>['planned']>
+  rev: number
+  /** The servings made fresh that day, which its amounts are for. */
+  servings: number
+  recipe: QueryResult<'dinner'>['recipes'][number]
+}
+
+function dayVersion(data: QueryResult<'dinner'> | undefined, recipeId: string): DayVersion | undefined {
+  const recipe = data?.recipes.find((r) => r.recipeId === recipeId)
+  if (!data?.planned || !recipe) return undefined
+  const servings = data.servings - recipe.fromBatch
+  // A day a batch covers has nothing made fresh to change.
+  return servings > 0 ? { planned: data.planned, rev: data.rev, servings, recipe } : undefined
 }
 
 export function EditRecipe() {
-  const recipeId = useRoute().get('id') ?? ''
-  const { data, error, refetch, isFetchedAfterMount } = useRead('recipe', { recipeId }, { isAskedAgain: true })
+  const { get } = useRoute()
+  const recipeId = get('id') ?? ''
+  const plannedId = get('planned')
+  const recipe = useRead('recipe', { recipeId }, { isAskedAgain: true })
+  const dinner = useRead('dinner', { plannedId }, { isAskedAgain: true, isOn: plannedId !== undefined })
   // The form keeps what it opened with, so a change from the other phone cannot wipe out typing. That has to
   // be what the server has now, or the typed amounts would be for servings it no longer has.
-  const [opened, setOpened] = useState<QueryResult<'recipe'>>()
-  if (data && isFetchedAfterMount && !error && !opened) setOpened(data)
+  const [opened, setOpened] = useState<{ recipe: QueryResult<'recipe'>; day?: DayVersion }>()
+  const isFresh = (read: { data?: unknown; isFetchedAfterMount: boolean; error: Error | null }) => read.data !== undefined && read.isFetchedAfterMount && !read.error
+  if (!opened && isFresh(recipe) && (!plannedId || isFresh(dinner))) setOpened({ recipe: recipe.data!, day: dayVersion(dinner.data, recipeId) })
+  const day = opened?.day
   return (
     <Screen>
-      <Top title="Edit recipe" parent={`/recipe?id=${recipeId}`} />
-      {opened ? <RecipeForm opened={opened} /> : <Waiting error={error} onRetry={refetch} />}
+      <Top title="Edit recipe" sub={day && `For ${longDate(day.planned.day)}`} parent={plannedId ? `/dinner?planned=${plannedId}&tab=${recipeId}` : `/recipe?id=${recipeId}`} />
+      {opened ? <RecipeForm opened={opened.recipe} day={day} /> : <Waiting error={recipe.error ?? dinner.error} onRetry={() => void (recipe.error ? recipe.refetch() : dinner.refetch())} />}
     </Screen>
   )
 }
 
 const emptyRow = (): IngredientRow => ({ key: newKey(), amount: '', food: '' })
 const emptyStep = (): StepRow => ({ key: newKey(), minutes: '' })
+const ingredientRow = (i: Ingredient & { text: string; was?: string | null }): IngredientRow => ({ key: i.id, id: i.id, food: i.food, amount: i.text, isOptional: i.isOptional, was: i.was, exact: { text: i.text, amount: i.amount, unit: i.unit } })
+const stepRow = (s: { id: string; text: string; minutes?: number | null }): StepRow => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })
 
-function RecipeForm({ opened }: { /** The recipe being edited. Without it, the form makes a new one. */ opened?: QueryResult<'recipe'> }) {
+function RecipeForm({ opened, day, forDraft }: {
+  /** The recipe being edited. Without it, the form makes a new one. */
+  opened?: QueryResult<'recipe'>
+  /** The planned day it was opened from, whose version it shows. */
+  day?: DayVersion
+  /** The dinner draft a new recipe is added to. */
+  forDraft?: string
+}) {
   const [recipeId] = useState(() => opened?.recipe.id ?? newKey())
   const [about, setAbout] = useState(() => {
     const r = opened?.recipe
     return { name: r?.name ?? '', source: r?.source ?? '', sourceUrl: r?.sourceUrl ?? '', note: r?.note ?? '', photoId: r?.photoId ?? null }
   })
   const [tags, setTags] = useState(opened?.recipe.tags ?? [])
-  // A new recipe's servings are typed. An opened one's amounts are for its own servings until "Serves" says otherwise.
+  // A new recipe's servings are typed. An opened one's amounts are for the servings it opened with until "Serves" says otherwise.
   const [servings, setServings] = useState('2')
-  const [serves, setServes] = useState(opened?.recipe.servings ?? 2)
-  const isResized = opened !== undefined && serves !== opened.recipe.servings
-  const [rows, setRows] = useState<IngredientRow[]>(() => opened ? opened.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: i.text, isOptional: i.isOptional, exact: { text: i.text, amount: i.amount, unit: i.unit } })) : [emptyRow()])
-  const [steps, setSteps] = useState<StepRow[]>(() => opened ? opened.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })) : [emptyStep()])
+  const openedServings = day?.servings ?? opened?.recipe.servings ?? 2
+  const [serves, setServes] = useState(openedServings)
+  const isResized = opened !== undefined && serves !== openedServings
+  const [rows, setRows] = useState<IngredientRow[]>(() => {
+    const list = day?.recipe.ingredients ?? opened?.ingredients
+    return list ? list.map(ingredientRow) : [emptyRow()]
+  })
+  const [steps, setSteps] = useState<StepRow[]>(() => {
+    const list = day?.recipe.steps ?? opened?.steps
+    return list ? list.map(stepRow) : [emptyStep()]
+  })
   const [openedRecipe] = useState(() => JSON.stringify(toRecipe(rows, steps)))
   const [importedPhotoId, setImportedPhotoId] = useState<string | null>(null)
-  const [conflict, setConflict] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
   const library = useRead('recipes')
   const add = useChange('addRecipe')
   const update = useChange('updateRecipe')
@@ -355,36 +488,44 @@ function RecipeForm({ opened }: { /** The recipe being edited. Without it, the f
   }
 
   const saveNew = async () => {
-    if (await add.run({ recipeId, servings: Number(servings), tags, ...about, recipe: toRecipe(rows, steps) })) go(`/recipe?id=${recipeId}`, { isReplacing: true })
+    if (!(await add.run({ recipeId, servings: Number(servings), tags, ...about, recipe: toRecipe(rows, steps) }))) return
+    const draft = draftOf(forDraft)
+    if (!draft) return go(`/recipe?id=${recipeId}`, { isReplacing: true })
+    keepDraft(forDraft!, { ...draft, rows: [...draft.rows, { key: recipeId, recipeId, name: about.name.trim(), label: nextLabel(draft.rows.length) }] })
+    back(draft.at)
   }
-  const saveEdit = async (was: QueryResult<'recipe'>, isOverwriting = false) => {
+  const saveEdit = async (was: QueryResult<'recipe'>, scope: 'all' | 'day', isOverwriting = false) => {
     // Only what this person changed, or it would put back what the other one changed since.
     const before: Record<string, unknown> = was.recipe
     const changed = Object.entries({ ...about, tags }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(before[field]))
+    if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Change the rest for all dates.')
     if (changed.length > 0 && !(await update.run({ recipeId, ...Object.fromEntries(changed) }))) return
     const recipe = toRecipe(rows, steps)
-    if (isResized || JSON.stringify(recipe) !== openedRecipe) {
-      const done = await edit.run({ recipeId, scope: 'all', servings: was.recipe.servings, ...(isResized && { serves }), recipe, seenRev: was.rev, isOverwriting }, {
+    // Saving one day's version for every date needs no typing. But someone who only renamed it did not ask for that.
+    const isDayForAll = scope === 'all' && day?.recipe.isChangedForDay && changed.length === 0
+    if (isDayForAll || isResized || JSON.stringify(recipe) !== openedRecipe) {
+      const done = await edit.run({ recipeId, plannedId: day?.planned.id ?? null, scope, servings: openedServings, ...(isResized && { serves }), recipe, seenRev: day?.rev ?? was.rev, isOverwriting }, {
         onRefused(refusal) {
           if (refusal.code !== 'changed-since' || isOverwriting) return false
-          setConflict(refusal.message)
+          setConflict({ scope, message: refusal.message })
           return true
         },
       })
       if (!done) return
     }
-    back(`/recipe?id=${recipeId}`)
+    back(day ? `/dinner?planned=${day.planned.id}&tab=${recipeId}` : `/recipe?id=${recipeId}`)
   }
 
   return (
     <form className="flex flex-1 flex-col" onSubmit={(event) => {
       event.preventDefault()
-      void (opened ? saveEdit(opened) : saveNew())
+      void (opened ? saveEdit(opened, 'all') : saveNew())
     }}>
       <Body className="gap-[22px]">
         <Columns>
           <Column>
             {!opened && <ImportBox onFill={fill} />}
+            {opened && opened.usedIn.length > 1 && <p className="text-[15px] text-muted-foreground">{`Used in ${opened.usedIn.length} dinners`}</p>}
             <Field label="Name"><Input required maxLength={120} value={about.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             {!opened && <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>}
             <WordList label="Tags" values={tags} onChange={setTags} options={tagsOf((library.data ?? []).filter((r) => r.id !== recipeId))} maxLength={40} />
@@ -404,104 +545,17 @@ function RecipeForm({ opened }: { /** The recipe being edited. Without it, the f
           </Column>
         </Columns>
       </Body>
-      <Footer><Button type="submit" disabled={isBusy}>{opened ? 'Save' : 'Save recipe'}</Button></Footer>
-      <AnimatePresence>
-      {conflict && opened && <Confirm key="conflict" title="Replace their change?" text={conflict} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void saveEdit(opened, true)} />}
-      </AnimatePresence>
-    </form>
-  )
-}
-
-export function EditDinner() {
-  const { get } = useRoute()
-  const { data, error, refetch, isFetchedAfterMount } = useRead('dinner', { dinnerId: get('id'), plannedId: get('planned') }, { isAskedAgain: true })
-  // The form keeps what it opened with, so a change from the other phone cannot wipe out typing. That has to
-  // be what the server has now: amounts typed for 3 servings are wrong on a day that was just set to 4.
-  const [opened, setOpened] = useState<QueryResult<'dinner'>>()
-  if (data && isFetchedAfterMount && !error && !opened) setOpened(data)
-  if (!opened) return <Screen><Top title="Edit dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
-  return <EditForm data={opened} />
-}
-
-function EditForm({ data }: { data: QueryResult<'dinner'> }) {
-  const { dinner, planned } = data
-  const isEasy = dinner.type === 'Easy'
-  const isBaking = dinner.type === 'Baking'
-  const isSauce = data.batch !== null
-  const [makes, setMakes] = useState(data.batch?.makes ?? 1)
-  const parent = planned ? `/dinner?planned=${planned.id}` : `/dinner?id=${dinner.id}`
-  const [rows, setRows] = useState<IngredientRow[]>(() => data.ingredients.map((i) => ({ key: i.id, id: i.id, food: i.food, amount: formatAmount(i), isOptional: i.isOptional, was: i.was, exact: { text: formatAmount(i), amount: i.amount, unit: i.unit } })))
-  const [steps, setSteps] = useState<StepRow[]>(() => data.steps.map((s) => ({ key: s.id, id: s.id, linked: s.text, minutes: s.minutes ? String(s.minutes) : '' })))
-  const [openedRecipe] = useState(() => JSON.stringify(toRecipe(rows, steps)))
-  const [about, setAbout] = useState({ name: dinner.name, type: dinner.type as RecipeType, source: dinner.source, sourceUrl: dinner.sourceUrl, note: dinner.note })
-  const [serves, setServes] = useState(data.servings)
-  const isResized = serves !== data.servings
-  const [tags, setTags] = useState(dinner.tags)
-  const [photoId, setPhotoId] = useState(dinner.photoId)
-  const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
-  const editRecipe = useChange('editRecipe')
-  const update = useChange('updateDinner')
-  const isBusy = editRecipe.isBusy || update.isBusy
-
-  const save = async (scope: 'all' | 'day', isOverwriting = false) => {
-    // Only what this person changed, or it would put back what the other one changed since.
-    const opened: Record<string, unknown> = { ...dinner, makes: data.batch?.makes ?? 1 }
-    const changed = Object.entries({ ...about, makes, tags, photoId }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(opened[field]))
-    if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Change the rest from the Food page.')
-    if (changed.length > 0 && !(await update.run({ dinnerId: dinner.id, ...Object.fromEntries(changed) }))) return
-    const recipe = toRecipe(rows, steps)
-    // Saving one day's version for every date needs no typing. But someone who only wrote a note did not ask for that.
-    const isDayForAll = scope === 'all' && planned?.isChangedForDay && changed.length === 0
-    if (!isEasy && (isDayForAll || isResized || JSON.stringify(recipe) !== openedRecipe)) {
-      const done = await editRecipe.run({ dinnerId: dinner.id, plannedId: planned?.id ?? null, scope, servings: data.servings, ...(isResized && { serves }), recipe, seenRev: data.rev, isOverwriting }, {
-        onRefused(refusal) {
-          if (refusal.code !== 'changed-since' || isOverwriting) return false
-          setConflict({ scope, message: refusal.message })
-          return true
-        },
-      })
-      if (!done) return
-    }
-    back(parent)
-  }
-
-  return (
-    <Screen>
-      <Top title={isSauce ? 'Edit sauce' : isBaking ? 'Edit recipe' : 'Edit dinner'} parent={parent} />
-      <Body>
-        <Columns>
-          <Column>
-            {isSauce && <StepperRow label="Dinners a batch makes" value={makes} min={1} max={30} onChange={setMakes} />}
-            {!isEasy && <Section title="Ingredients" side={!isSauce && !isBaking && <span className="flex items-center gap-2.5 font-medium">Serves<Stepper isSmall label="Serves" value={serves} min={1} max={24} onChange={setServes} /></span>}>
-              {isResized && <p className="text-sm text-muted-foreground">The amounts stay as they are, for {serves} now.</p>}
-              <IngredientFields rows={rows} onChange={setRows} />
-            </Section>}
-          </Column>
-          <Column>
-            {!isEasy && <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>}
-            <Section title="About" className="gap-4">
-              <Field label="Name"><Input value={about.name} maxLength={120} onChange={(e) => setAbout({ ...about, name: e.target.value })} /></Field>
-              {!isEasy && !isSauce && !isBaking && <Field label="Type"><Choose label="Type" value={about.type} options={typeOptions} onChange={(type) => setAbout({ ...about, type })} /></Field>}
-              {!isSauce && !isBaking && <TagField tags={tags} onChange={setTags} dinnerId={dinner.id} />}
-              <div className="grid grid-cols-2 gap-2.5">
-                <Field label="From"><Input value={about.source} maxLength={120} onChange={(e) => setAbout({ ...about, source: e.target.value })} /></Field>
-                <Field label="Link"><Input type="url" placeholder="https://" value={about.sourceUrl} onChange={(e) => setAbout({ ...about, sourceUrl: e.target.value })} /></Field>
-              </div>
-              <Field label="Note"><TextArea value={about.note} onChange={(e) => setAbout({ ...about, note: e.target.value })} /></Field>
-              <PhotoField photoId={photoId} onPhoto={setPhotoId} />
-            </Section>
-          </Column>
-        </Columns>
-      </Body>
       <Footer>
-        <div className="flex flex-col gap-2.5 wide:flex-row wide:*:flex-1">
-          <Button disabled={isBusy} onClick={() => void save('all')}>{planned ? 'Save for all dates' : 'Save'}</Button>
-          {planned && !planned.isCooked && !isEasy && <Button look="outline" disabled={isBusy} onClick={() => void save('day')}>Only for {monthDay(planned.day)}</Button>}
-        </div>
+        {opened && day ? (
+          <div className="flex flex-col gap-2.5 wide:flex-row wide:*:flex-1">
+            <Button disabled={isBusy} onClick={() => void saveEdit(opened, 'all')}>Save for all dates</Button>
+            {!day.planned.isCooked && <Button look="outline" disabled={isBusy} onClick={() => void saveEdit(opened, 'day')}>Only for {monthDay(day.planned.day)}</Button>}
+          </div>
+        ) : <Button type="submit" disabled={isBusy}>{opened ? 'Save' : 'Save recipe'}</Button>}
       </Footer>
       <AnimatePresence>
-      {conflict && <Confirm key="conflict" title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void save(conflict.scope, true)} />}
+      {conflict && opened && <Confirm key="conflict" title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void saveEdit(opened, conflict.scope, true)} />}
       </AnimatePresence>
-    </Screen>
+    </form>
   )
 }

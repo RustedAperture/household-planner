@@ -3,11 +3,11 @@
 import type { QueryResult } from '@planner/core'
 import { formatAmount, formatNumber, stepText, type Ingredient, type Step } from '@planner/core/domain'
 import { Clock } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Waiting } from '@/components/parts'
-import { Badge, Button, Row, Rows, Sheet, StepperRow } from '@/components/ui'
+import { Badge, Button, Input, Row, Rows, Sheet, StepperRow, Words } from '@/components/ui'
 
 /** An ingredient as a screen shows it. A planned day adds what changed, and what is at home or on the list. */
 export type ShownIngredient = Ingredient & { was?: string | null; boughtInstead?: string | null; isAtHome?: boolean; isOnList?: boolean }
@@ -68,6 +68,8 @@ export function useTimers() {
   }, [ends, now])
   useEffect(() => () => void sound.current?.close(), [])
   return {
+    /** Steps whose timer is running, or done and not yet cleared. */
+    started: Object.keys(ends),
     of: (id: string) => (ends[id] === undefined ? null : Math.max(0, Math.ceil((ends[id] - now) / 1000))),
     start(id: string, minutes: number) {
       // Browsers only allow sound that begins with a tap.
@@ -140,3 +142,28 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
 
 /** What is left of a recipe's batches at home. */
 export const leftAtHome = (servings: number) => `${formatNumber(servings)} serving${servings === 1 ? '' : 's'} left at home`
+
+const LABELS = ['Main', 'Side', 'Sauce']
+
+/** A recipe's label in a dinner. Any text will do; the usual ones are offered. */
+export function LabelInput({ name, value, onChange }: { /** The recipe it labels. */ name: string; value: string; onChange: (label: string) => void }) {
+  const labels = useId()
+  return (
+    <>
+      <Input required maxLength={40} list={labels} autoComplete="off" aria-label={`Label for ${name}`} placeholder="Label" value={value} onChange={(e) => onChange(e.target.value)} className="w-28 shrink-0" />
+      <datalist id={labels}>{LABELS.map((l) => <option key={l} value={l} />)}</datalist>
+    </>
+  )
+}
+
+/** A label for a recipe added to a dinner's list. */
+export const nextLabel = (count: number) => (count === 0 ? 'Main' : 'Side')
+
+/** The library to pick a recipe from, without the ones already chosen. */
+export function RecipeChoices({ chosen, onPick }: { chosen: readonly string[]; onPick: (recipe: { id: string; name: string }) => void }) {
+  const { data, error, refetch } = useRead('recipes')
+  if (!data) return <Waiting error={error} onRetry={refetch} />
+  const left = data.filter((r) => !chosen.includes(r.id))
+  if (left.length === 0) return <p className="text-muted-foreground">No other recipes yet.</p>
+  return <Rows>{left.map((r) => <Row key={r.id} onClick={() => onPick(r)}><Words title={r.name} sub={r.tags.join(', ')} /></Row>)}</Rows>
+}

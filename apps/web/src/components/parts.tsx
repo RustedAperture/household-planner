@@ -150,14 +150,14 @@ const TABS = {
   Trip: [['Shopping', '/trips'], ['Receipts', '/receipts']],
 } as const
 
-export function TabLinks({ id, tabs, at, onPick, isScrolling }: { /** Names the highlight, so it slides from this row's tab to the same row's next one. */ id: string; tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean }) {
+export function TabLinks({ id, tabs, at, onPick, isScrolling, dot }: { /** Names the highlight, so it slides from this row's tab to the same row's next one. */ id: string; tabs: readonly (readonly [string, string])[]; at: string; onPick?: (name: string) => void; /** Tabs keep their own width and the row slides sideways when they do not fit. */ isScrolling?: boolean; /** A dot on these tabs, read out as `label`. */ dot?: { on: readonly string[]; label: string } }) {
   const fade = useEdgeFade()
   useEffect(() => {
     if (isScrolling) fade.ref.current?.querySelector('[aria-pressed="true"], [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [isScrolling, at, fade.ref])
   const items = tabs.map(([name, href]) => {
     const classes = cn('relative flex h-11 items-center justify-center rounded-[9px] text-[15px] font-medium no-underline', isScrolling ? 'flex-auto shrink-0 px-4' : 'flex-1', name === at ? 'text-foreground' : 'text-muted-foreground')
-    const inside = <><Thumb id={id} isOn={name === at} /><span className="relative">{name}</span></>
+    const inside = <><Thumb id={id} isOn={name === at} /><span className="relative">{name}</span>{dot?.on.includes(name) && <span role="img" aria-label={dot.label} className="relative ml-1.5 size-2 shrink-0 rounded-full bg-link" />}</>
     return onPick ? (
       <button key={name} type="button" aria-pressed={name === at} className={classes} onClick={() => onPick(name)}>{inside}</button>
     ) : (

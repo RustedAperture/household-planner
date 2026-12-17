@@ -510,7 +510,7 @@ test('a changed dinner only changes the list once someone says so', async ({ app
   const today = app.read('home').today
   const dinners = [['Tacos', 'Corn tortillas'], ['Soup', 'Leeks']].map(([name, food]) => {
     const dinnerId = randomUUID()
-    app.run('addDinner', { dinnerId, name: name!, type: 'Carb', recipe: { ingredients: [{ food: food! }], steps: [] } })
+    app.run('addDinner', { dinnerId, name: name!, type: 'Carb', recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name: name!, recipe: { ingredients: [{ food: food! }], steps: [] } } }] })
     return dinnerId
   })
   const day = addDays(today, 1)
@@ -539,7 +539,7 @@ test('days far ahead are planned for a trip, and its dates are still there after
   const today = app.read('home').today
   const [first, last] = [addDays(today, 20), addDays(today, 22)]
   const pasta = randomUUID()
-  app.run('addDinner', { dinnerId: pasta, name: 'Garlic pasta', type: 'Carb', recipe: { ingredients: [{ food: 'Spaghetti' }], steps: [] } })
+  app.run('addDinner', { dinnerId: pasta, name: 'Garlic pasta', type: 'Carb', recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name: 'Garlic pasta', recipe: { ingredients: [{ food: 'Spaghetti' }], steps: [] } } }] })
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/trips/new')
   await page.getByLabel('Last dinner').fill(last)

@@ -88,7 +88,7 @@ const WRITES: Record<string, Write> = {
   add_easy_dinner: { name: 'addEasyDinner', newId: 'dinnerId', about: 'Save a ready-made dinner such as frozen pizza, with brands and how many to keep on hand.' },
   save_breakfast_or_snack: { name: 'saveUsual', newId: 'usualId', isIdOptional: true, about: 'Add a breakfast, lunch or snack to pick from, or replace one by its id. Lunch goes under Breakfast. Each kind has its own foods to buy, such as a salmon bagel.' },
   remove_breakfast_or_snack: { name: 'removeUsual', about: 'Take one out of the rotation.', isRemoving: true },
-  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s name, type, note, tags or photo. Its recipes change with set_recipes.' },
+  update_dinner: { name: 'updateDinner', about: 'Change a dinner’s name, type, servings, note, tags or photo. Its recipes change with set_recipes.' },
   remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner. Its recipes and history stay.', isRemoving: true },
   plan_dinner: { name: 'planDinner', about: 'Put a dinner on a day. It replaces what was planned there.' },
   plan_eating_out: { name: 'planEatingOut', about: 'Mark a day as eating out.' },

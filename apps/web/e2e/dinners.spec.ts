@@ -9,8 +9,18 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 
 function addPasta(app: App) {
   const dinnerId = randomUUID()
-  app.run('addDinner', { dinnerId, name: 'Garlic pasta', type: 'Carb', servings: 2, recipe: { ingredients: [{ food: 'Spaghetti', amount: 200, unit: 'g' }, { food: 'Parsley', amount: 1, unit: 'bunch' }], steps: [{ text: 'Boil 200 g spaghetti.', minutes: 9 }] } })
-  return dinnerId
+  const recipeId = randomUUID()
+  const recipe = { ingredients: [{ food: 'Spaghetti', amount: 200, unit: 'g' }, { food: 'Parsley', amount: 1, unit: 'bunch' }], steps: [{ text: 'Boil 200 g spaghetti.', minutes: 9 }] }
+  app.run('addDinner', { dinnerId, name: 'Garlic pasta', type: 'Carb', servings: 2, recipes: [{ label: 'Main', recipeId, new: { name: 'Garlic pasta', recipe } }] })
+  return { dinnerId, recipeId }
+}
+
+/** A one-recipe dinner whose recipe has the dinner's name. */
+function addOneRecipeDinner(app: App, name: string, recipe: { ingredients: { food: string; amount: number; unit: string }[]; steps: { text: string; minutes?: number }[] }) {
+  const dinnerId = randomUUID()
+  const recipeId = randomUUID()
+  app.run('addDinner', { dinnerId, name, type: 'Vegetarian', recipes: [{ label: 'Main', recipeId, new: { name, recipe } }] })
+  return { dinnerId, recipeId }
 }
 
 test('a dinner is planned, cooked and rated, and the other phone follows along', async ({ app, browser }) => {
@@ -42,10 +52,65 @@ test('a dinner is planned, cooked and rated, and the other phone follows along',
   expect(app.read('dinners')[0]).toMatchObject({ rating: 4, isFavourite: true })
 })
 
+test('a dinner is built from recipes, shows each in a tab, and one day swaps a recipe', async ({ app, browser }) => {
+  const fries = randomUUID()
+  app.run('addRecipe', { recipeId: fries, name: 'Fries', recipe: { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [{ text: 'Bake the potatoes.', minutes: 25 }] } })
+  app.run('addRecipe', { recipeId: randomUUID(), name: 'Salad', recipe: { ingredients: [{ food: 'Lettuce', amount: 1, unit: '' }], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  const tabs = page.getByRole('button', { name: /^(Main|Side)/ })
+  const mainTab = page.getByRole('button', { name: /^Main/ })
+
+  await page.goto('/dinners/new')
+  await page.getByLabel('Name', { exact: true }).fill('Burgers')
+  await button(page, 'Add recipe').click()
+  await button(page, 'New recipe').click()
+  await expect(page.getByLabel('Import from link')).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Beef patties')
+  await page.getByPlaceholder('Amount').fill('500 g')
+  await page.getByPlaceholder('Ingredient').fill('Ground beef')
+  await page.getByLabel('Step 1', { exact: true }).fill('Fry the patties.')
+  await page.getByLabel('Timer for step 1, in minutes').fill('8')
+  await button(page, 'Save recipe').click()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Burgers')
+  await expect(page.getByLabel('Label for Beef patties')).toHaveValue('Main')
+  await button(page, 'Add recipe').click()
+  await page.getByRole('dialog', { name: 'Add recipe' }).getByRole('button', { name: /^Fries/ }).click()
+  await expect(page.getByLabel('Label for Fries')).toHaveValue('Side')
+  await button(page, 'Save dinner').click()
+
+  await expect(tabs).toHaveText(['Main', 'Side'])
+  await button(page, 'Start a 8 minute timer').click()
+  await button(page, 'Side').click()
+  await expect(page.getByText('Bake the potatoes.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`tab=${fries}`))
+  await expect(mainTab.getByRole('img', { name: 'Timer running' })).toBeVisible()
+  await mainTab.click()
+  await expect(button(page, /left. Stop the timer/)).toBeVisible()
+
+  const dinnerId = app.read('dinners').find((d) => d.name === 'Burgers')!.id
+  const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
+  await page.goto(`/dinner?planned=${plannedId}`)
+  await button(page, 'Change recipes').click()
+  await button(page, 'Swap Fries').click()
+  await page.getByRole('dialog', { name: 'Pick a recipe' }).getByRole('button', { name: /^Salad/ }).click()
+  await page.getByRole('dialog', { name: 'Change recipes' }).getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await button(page, 'Side').click()
+  await expect(page.getByRole('link', { name: 'Salad' })).toBeVisible()
+  expect(app.read('dinner', { plannedId }).recipes.map((r) => r.name)).toEqual(['Beef patties', 'Salad'])
+
+  app.run('addDinner', { dinnerId: randomUUID(), name: 'Fish and chips', type: 'Protein', recipes: [{ label: 'Side', recipeId: fries }] })
+  await page.goto(`/dinner?id=${dinnerId}&tab=${fries}`)
+  await expect(page.getByRole('link', { name: 'Fries' })).toBeVisible()
+  await page.getByRole('link', { name: 'Edit recipe' }).click()
+  await expect(page.getByText('Used in 2 dinners')).toBeVisible()
+})
+
 test('a change for one day leaves the other days alone, and servings scale the steps', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
+  const { dinnerId, recipeId } = addPasta(app)
   const { today } = app.read('home')
   const [one, two] = [1, 2].map((n) => app.run('planDinner', { day: addDays(today, n), dinnerId }).plannedId as string)
+  const amountOn = (query: { plannedId: string } | { dinnerId: string }) => app.read('dinner', query).recipes[0]!.ingredients[0]!.amount
   const { page } = await app.phone(browser, 'alex')
 
   await page.goto(`/dinner?planned=${one}`)
@@ -56,7 +121,7 @@ test('a change for one day leaves the other days alone, and servings scale the s
   })
   await button(page, 'One more: Servings').click()
   await button(page, 'One more: Servings').click()
-  await page.getByRole('link', { name: 'Edit dinner' }).click()
+  await page.getByRole('link', { name: 'Edit recipe' }).click()
   await expect(page.getByRole('group', { name: 'Serves' })).toHaveText('4')
   await page.unroute('**/api/change')
   await page.getByLabel('Amount of Spaghetti').fill('500 g')
@@ -69,26 +134,25 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await onlyThisDay.click()
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
   await expect(page.getByText('500 g', { exact: true })).toBeVisible()
-  expect(app.read('dinner', { plannedId: two }).ingredients[0]!.amount).toBe(200)
+  expect(amountOn({ plannedId: two })).toBe(200)
 
-  await page.goto(`/dinner/edit?planned=${two}`)
+  await page.goto(`/recipe/edit?id=${recipeId}&planned=${two}`)
   await page.getByLabel('Amount of Spaghetti').fill('300 g')
   await button(page, 'Save for all dates').click()
   await expect(page.getByText('300 g', { exact: true })).toBeVisible()
-  expect(app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(300)
-  expect(app.read('dinner', { plannedId: one }).ingredients[0]!.amount).toBe(500)
+  expect(amountOn({ dinnerId })).toBe(300)
+  expect(amountOn({ plannedId: one })).toBe(500)
 
-  await page.goto(`/dinner/edit?planned=${one}`)
+  await page.goto(`/recipe/edit?id=${recipeId}&planned=${one}`)
   await page.getByLabel('Note').fill('Salt the water.')
   await button(page, 'Save for all dates').click()
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
-  const other = app.read('dinner', { plannedId: two })
-  expect([other.dinner.note, other.ingredients[0]!.amount]).toEqual(['Salt the water.', 300])
+  expect([app.read('recipe', { recipeId }).recipe.note, amountOn({ plannedId: two })]).toEqual(['Salt the water.', 300])
 
-  await page.goto(`/dinner/edit?planned=${one}`)
+  await page.goto(`/recipe/edit?id=${recipeId}&planned=${one}`)
   await button(page, 'Save for all dates').click()
   // 500 g for the 4 servings of that day is 250 g for 2.
-  await expect.poll(() => app.read('dinner', { plannedId: two }).ingredients[0]!.amount).toBe(250)
+  await expect.poll(() => amountOn({ plannedId: two })).toBe(250)
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
 
   await button(page, 'History').click()
@@ -96,16 +160,33 @@ test('a change for one day leaves the other days alone, and servings scale the s
   await expect(page.getByRole('dialog', { name: 'Original recipe' })).toContainText('200 g')
 })
 
+test('a batch that covers part of a day leaves the rest to edit at the servings made fresh', async ({ app, browser }) => {
+  const { dinnerId, recipeId } = addPasta(app)
+  const { plannedId } = app.run('planDinner', { day: addDays(app.read('home').today, 1), dinnerId, servings: 4 })
+  app.run('makeBatch', { batchId: randomUUID(), recipeId })
+  const { page } = await app.phone(browser, 'alex')
+
+  await page.goto(`/dinner?planned=${plannedId}`)
+  await expect(page.getByText('2 from your batch, the rest made fresh')).toBeVisible()
+  await expect(page.getByText('200 g', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Edit recipe' }).click()
+  await expect(page.getByRole('group', { name: 'Serves' })).toHaveText('2')
+  await page.getByLabel('Amount of Spaghetti').fill('240 g')
+  await button(page, /^Only for/).click()
+  await expect(page.getByText('240 g', { exact: true })).toBeVisible()
+  expect(app.read('recipe', { recipeId }).ingredients[0]!.amount).toBe(200)
+})
+
 test('ingredients go in the order they were dragged into, past the edge of the screen, for one day or all of them', async ({ app, browser }) => {
-  const dinnerId = randomUUID()
   const foods = Array.from({ length: 18 }, (_, i) => `Food ${i + 1}`)
-  app.run('addDinner', { dinnerId, name: 'Big stew', type: 'Vegetarian', recipe: { ingredients: foods.map((food, i) => ({ food, amount: i + 1, unit: '' })), steps: [] } })
+  const { dinnerId, recipeId } = addOneRecipeDinner(app, 'Big stew', { ingredients: foods.map((food, i) => ({ food, amount: i + 1, unit: '' })), steps: [] })
   const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
   const { page } = await app.phone(browser, 'alex')
   const handle = (name: string) => page.getByRole('button', { name: new RegExp(`^Move ${name},`) })
   const typed = () => page.getByLabel('Ingredient', { exact: true }).evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value))
+  const foodsOf = (query: { plannedId: string } | { dinnerId: string }) => app.read('dinner', query).recipes[0]!.ingredients.map((i) => i.food)
 
-  await page.goto(`/dinner/edit?planned=${plannedId}`)
+  await page.goto(`/recipe/edit?id=${recipeId}&planned=${plannedId}`)
   await handle('Food 18').scrollIntoViewIfNeeded()
   const box = (await handle('Food 18').boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -119,30 +200,31 @@ test('ingredients go in the order they were dragged into, past the edge of the s
   expect(await typed()).toEqual(turned)
   await button(page, /^Only for/).click()
   await expect(page.getByRole('heading', { name: 'Big stew' })).toBeVisible()
-  expect(app.read('dinner', { plannedId }).ingredients.map((i) => i.food)).toEqual(turned)
-  expect(app.read('dinner', { dinnerId }).ingredients.map((i) => i.food)).toEqual(foods)
+  expect(foodsOf({ plannedId })).toEqual(turned)
+  expect(foodsOf({ dinnerId })).toEqual(foods)
 
-  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await page.goto(`/recipe/edit?id=${recipeId}`)
   await handle('Food 1').press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await button(page, 'One more: Serves').click()
   await button(page, 'Save').click()
-  await expect.poll(() => app.read('dinner', { dinnerId }).servings).toBe(3)
-  expect(app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(2)
-  await expect.poll(() => app.read('dinner', { dinnerId }).ingredients.slice(0, 4).map((i) => i.food)).toEqual(['Food 2', 'Food 3', 'Food 1', 'Food 4'])
+  await expect.poll(() => app.read('recipe', { recipeId }).recipe.servings).toBe(3)
+  const saved = app.read('recipe', { recipeId }).ingredients
+  expect(saved[0]!.amount).toBe(2)
+  expect(saved.slice(0, 4).map((i) => i.food)).toEqual(['Food 2', 'Food 3', 'Food 1', 'Food 4'])
 })
 
 test('steps go in the order they were dragged into, with their timers, for one day or all of them', async ({ app, browser }) => {
-  const dinnerId = randomUUID()
-  const steps = [{ text: 'Chop.' }, { text: 'Fry.' }, { text: 'Simmer.', minutes: 20 }]
-  app.run('addDinner', { dinnerId, name: 'Quick curry', type: 'Vegetarian', recipe: { ingredients: [], steps } })
+  const { dinnerId, recipeId } = addOneRecipeDinner(app, 'Quick curry', { ingredients: [], steps: [{ text: 'Chop.' }, { text: 'Fry.' }, { text: 'Simmer.', minutes: 20 }] })
   const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
   const { page } = await app.phone(browser, 'alex')
   const handle = (n: number) => page.getByRole('button', { name: `Move step ${n} of 3` })
-  const saved = (query: { plannedId: string } | { dinnerId: string }) => app.read('dinner', query).steps.map((s) => [s.text, s.minutes ?? null])
+  const saved = (query: { plannedId: string } | { dinnerId: string }) => app.read('dinner', query).recipes[0]!.steps.map((s) => [s.text, s.minutes ?? null])
 
-  await page.goto(`/dinner/edit?planned=${plannedId}`)
+  await page.goto(`/recipe/edit?id=${recipeId}&planned=${plannedId}`)
   if (process.env.SHOTS) await page.getByRole('region', { name: 'Steps' }).screenshot({ path: `${process.env.SHOTS}/step-order.png` })
+  // The bar with the two save buttons covers the bottom of the page.
+  await handle(2).evaluate((grip) => grip.scrollIntoView({ block: 'center' }))
   const from = (await handle(3).boundingBox())!
   const to = (await handle(1).boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
@@ -155,35 +237,38 @@ test('steps go in the order they were dragged into, with their timers, for one d
   expect(saved({ plannedId })).toEqual([['Simmer.', 20], ['Chop.', null], ['Fry.', null]])
   expect(saved({ dinnerId })).toEqual([['Chop.', null], ['Fry.', null], ['Simmer.', 20]])
 
-  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await page.goto(`/recipe/edit?id=${recipeId}`)
   await handle(1).press('ArrowDown')
   await button(page, 'Save').click()
   await expect.poll(() => saved({ dinnerId })).toEqual([['Fry.', null], ['Chop.', null], ['Simmer.', 20]])
 })
 
-test('two people editing one recipe are told before anything is replaced',async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
+test('two people editing one recipe are told before anything is replaced', async ({ app, browser }) => {
+  const { recipeId } = addPasta(app)
+  const amount = () => app.read('recipe', { recipeId }).ingredients[0]!.amount
   const { page } = await app.phone(browser, 'alex')
-  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  await page.goto(`/recipe/edit?id=${recipeId}`)
   await page.getByLabel('Amount of Spaghetti').fill('300 g')
-  const open = app.read('dinner', { dinnerId })
-  app.run('editRecipe', { dinnerId, plannedId: null, scope: 'all', servings: 2, seenRev: open.rev, recipe: { ingredients: [{ id: open.ingredients[0]!.id, food: 'Spaghetti', amount: 180, unit: 'g' }], steps: [] } }, app.sam)
+  const open = app.read('recipe', { recipeId })
+  app.run('editRecipe', { recipeId, plannedId: null, scope: 'all', servings: 2, seenRev: open.rev, recipe: { ingredients: [{ id: open.ingredients[0]!.id, food: 'Spaghetti', amount: 180, unit: 'g' }], steps: [] } }, app.sam)
   await button(page, 'Save').click()
   await expect(page.getByRole('dialog', { name: 'Replace their change?' })).toContainText('Sam')
-  expect(app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(180)
+  expect(amount()).toBe(180)
   await button(page, 'Replace it').click()
-  await expect.poll(() => app.read('dinner', { dinnerId }).ingredients[0]!.amount).toBe(300)
+  await expect.poll(amount).toBe(300)
 })
 
 test('dinners are added by hand, moved, swapped and cleared', async ({ app, browser }) => {
+  app.run('addRecipe', { recipeId: randomUUID(), name: 'Black beans', recipe: { ingredients: [{ food: 'Black beans', amount: 1, unit: 'can' }], steps: [] } })
   const { page } = await app.phone(browser, 'alex')
   const { today } = app.read('home')
   await page.goto('/dinners/new')
   await page.getByLabel('Name', { exact: true }).fill('Bean tacos')
   await page.getByRole('combobox', { name: 'Type' }).selectOption('Vegetarian')
-  await page.getByPlaceholder('Amount').fill('1 can')
-  await page.getByPlaceholder('Ingredient').fill('Black beans')
-  await page.getByLabel('Step 1', { exact: true }).fill('Warm 1 can black beans.')
+  await button(page, 'Save dinner').click()
+  await expect(page.getByText('Add a recipe first.')).toBeVisible()
+  await button(page, 'Add recipe').click()
+  await page.getByRole('dialog', { name: 'Add recipe' }).getByRole('button', { name: /^Black beans/ }).click()
   await button(page, 'Save dinner').click()
   await expect(page.getByRole('heading', { name: 'Bean tacos' })).toBeVisible()
   await button(page, 'Plan this dinner').click()
@@ -284,6 +369,8 @@ test('a recipe is added in its own tab, found by its tag, made as a batch, and k
 
   const friesId = app.read('recipes').find((r) => r.name === 'Fries')!.id
   app.run('addDinner', { dinnerId: randomUUID(), name: 'Burgers', type: 'Protein', recipes: [{ label: 'Side', recipeId: friesId }] })
+  // The test writes straight to the database, which tells no open screen.
+  await page.reload()
   await expect(page.getByRole('region', { name: 'Used in' })).toContainText('Burgers')
   await button(page, 'Remove recipe').click()
   await page.getByRole('dialog', { name: 'Remove Fries?' }).getByRole('button', { name: 'Remove' }).click()
@@ -307,7 +394,7 @@ test('a recipe is edited from its own screen', async ({ app, browser }) => {
 })
 
 test('a photo is cropped when it is added, and again later from the whole photo', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
+  const { dinnerId } = addPasta(app)
   const { page } = await app.phone(browser, 'alex')
   // Red on the left, blue on the right.
   const half = (background: string) => sharp({ create: { width: 400, height: 400, channels: 3, background } }).png().toBuffer()
@@ -451,7 +538,7 @@ test('a bagel has kinds, and the chosen one goes on the list', async ({ app, bro
 })
 
 test('a dinner is tagged, then found by its tag', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
+  const { dinnerId } = addPasta(app)
   app.run('addEasyDinner', { dinnerId: randomUUID(), name: 'Frozen dumplings', tags: ['Asian'] })
   const { page } = await app.phone(browser, 'alex')
   const dinners = page.getByRole('listitem')
@@ -479,17 +566,17 @@ test('a dinner is tagged, then found by its tag', async ({ app, browser }) => {
 })
 
 test('saving a dinner keeps what the other person changed while it was open', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
+  const { dinnerId, recipeId } = addPasta(app)
   const { page } = await app.phone(browser, 'alex')
   await page.goto(`/dinner/edit?id=${dinnerId}`)
   await page.getByLabel('Note').fill('Extra garlic')
   app.run('updateDinner', { dinnerId, tags: ['Italian'] }, app.sam)
-  app.run('editRecipe', { dinnerId, scope: 'all', servings: 2, recipe: { ingredients: [{ food: 'Spaghetti', amount: 300, unit: 'g' }], steps: [] }, seenRev: app.read('dinner', { dinnerId }).rev }, app.sam)
+  app.run('editRecipe', { recipeId, scope: 'all', servings: 2, recipe: { ingredients: [{ food: 'Spaghetti', amount: 300, unit: 'g' }], steps: [] }, seenRev: app.read('recipe', { recipeId }).rev }, app.sam)
   await button(page, 'Save').click()
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
-  const { dinner, ingredients } = app.read('dinner', { dinnerId })
+  const { dinner, recipes } = app.read('dinner', { dinnerId })
   expect(dinner).toMatchObject({ note: 'Extra garlic', tags: ['Italian'] })
-  expect(ingredients.map((i) => i.text)).toEqual(['300 g'])
+  expect(recipes[0]!.ingredients.map((i) => i.text)).toEqual(['300 g'])
 })
 
 test('a recipe goes on a trip, its list buys what it needs, and it is made', async ({ app, browser }) => {
@@ -512,7 +599,7 @@ test('a recipe goes on a trip, its list buys what it needs, and it is made', asy
   await ask.getByRole('button', { name: 'Update list' }).click()
   await expect(ask).toHaveCount(0)
   expect(app.list(tripId).map((i) => i.name)).toEqual(['Chocolate chips'])
-  await expect(page.getByRole('region', { name: 'Baking' })).toContainText('Brownies')
+  await expect(page.getByRole('region', { name: 'Recipes' })).toContainText('Brownies')
 
   await page.getByRole('link', { name: /Chocolate chips/ }).click()
   await page.getByRole('dialog', { name: 'Chocolate chips' }).getByRole('link', { name: /Brownies/ }).click()
@@ -528,7 +615,7 @@ test('a recipe goes on a trip, its list buys what it needs, and it is made', asy
 
   await page.goto(`/trip?id=${tripId}`)
   await button(page, 'Take Brownies off this trip').click()
-  await expect(page.getByRole('region', { name: 'Baking' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Recipes' })).toHaveCount(0)
   await expect(ask).toContainText('Remove chocolate chips')
 })
 
@@ -613,6 +700,8 @@ test('a site that refuses the app opens the paste box', async ({ importApp: app,
 test('offline, the paste box is open and Import waits for a connection', async ({ importApp: app, browser }) => {
   const { page, context } = await app.phone(browser, 'alex')
   await page.goto('/recipes/new')
+  // Offline, the form's code could not load.
+  await expect(page.getByLabel('Import from link')).toBeVisible()
   await context.setOffline(true)
 
   await expect(page.getByText('Needs a connection')).toBeVisible()
