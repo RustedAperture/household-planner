@@ -54,7 +54,7 @@ describe('due alerts', () => {
     ['at 20:59', at('2026-12-02', 20, 59), true],
     ['at 19:59', at('2026-12-02', 19, 59), false],
     ['at 21:01', at('2026-12-02', 21, 1), false],
-  ])('overnight is %s: %s', (_label, now, isDue) => {
+  ])('overnight is due %s', (_label, now, isDue) => {
     const { home } = tacosWith(OVERNIGHT)
     expect(dueAlerts(home.db, now)).toHaveLength(isDue ? 1 : 0)
   })
@@ -149,7 +149,7 @@ describe('due alerts', () => {
   })
 
   it('uses the recipe a day was swapped to, not the one it replaced', () => {
-    const { home, dinnerId, plannedId, recipeId } = tacosWith(OVERNIGHT)
+    const { home, dinnerId, plannedId } = tacosWith(OVERNIGHT)
     const plain = addRecipe(home, 'Plain rice', null)
     home.run(home.alex, 'setRecipes', { dinnerId, plannedId, scope: 'day', recipes: [{ label: 'Main', recipeId: plain }] })
     expect(dueAlerts(home.db, at('2026-12-02', 20))).toEqual([])
@@ -158,20 +158,19 @@ describe('due alerts', () => {
     home.run(home.alex, 'setRecipes', { dinnerId, plannedId, scope: 'day', recipes: [{ label: 'Main', recipeId: swappedTo }] })
     const [alert] = dueAlerts(home.db, at('2026-12-02', 20))
     expect(alert!.recipeIds).toEqual([swappedTo])
-    expect(alert!.recipeIds).not.toContain(recipeId)
   })
 })
 
 describe('sending prep alerts', () => {
   it('pushes once to each phone, and not again', async () => {
-    const { home } = tacosWith(OVERNIGHT)
+    const { home, plannedId } = tacosWith(OVERNIGHT)
     phoneFor(home, home.alex, 'alex-phone')
     phoneFor(home, home.sam, 'sam-phone')
     const { calls, push } = fakePush()
     const now = at('2026-12-02', 20, 5)
     expect(await sendPrepAlerts(home.db, now, push)).toBe(1)
     expect(calls.map((c) => c.endpoint).sort()).toEqual(['alex-phone', 'sam-phone'])
-    expect(JSON.parse(calls[0]!.payload)).toMatchObject({ title: 'Prep ahead', body: 'Start Marinated chicken tonight for tomorrow’s Tacos.' })
+    expect(JSON.parse(calls[0]!.payload)).toMatchObject({ title: 'Prep ahead', body: 'Start Marinated chicken tonight for tomorrow’s Tacos.', url: `/dinner?planned=${plannedId}` })
     expect(await sendPrepAlerts(home.db, now + MINUTE, push)).toBe(0)
     expect(calls).toHaveLength(2)
   })

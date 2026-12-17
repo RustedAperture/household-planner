@@ -1,5 +1,5 @@
 import { schema, type Database } from '@planner/database'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { addDays, clockText, dayIn, instantAt, prepSendAt, weekday, type Day } from '../domain'
 import type { Actor, Reader } from './change'
 import { plannedBetween } from './dinners'
@@ -47,7 +47,7 @@ export function dueAlerts(db: Reader, now: number): PrepAlert[] {
     const last = addDays(today, DAYS_AHEAD)
     const recipes = recipesToCook(db, home.id, today, last)
     const library = recipeRows(db, home.id)
-    const done = new Set(db.select().from(prepAlert).where(eq(prepAlert.householdId, home.id)).all().map((a) => `${a.day}|${a.recipeId}|${a.sendAt}`))
+    const done = new Set(db.select().from(prepAlert).where(and(eq(prepAlert.householdId, home.id), gte(prepAlert.day, today))).all().map((a) => `${a.day}|${a.recipeId}|${a.sendAt}`))
     for (const { planned, dinner } of plannedBetween(db, home.id, today, last)) {
       if (!dinner) continue
       const groups = new Map<number, { recipeId: string; name: string }[]>()
@@ -86,8 +86,11 @@ export async function sendPrepAlerts(
   push: (phone: PushPhone, payload: string) => Promise<'sent' | 'gone' | 'failed'>,
 ): Promise<number> {
   const alerts = dueAlerts(db, now)
+  // Every alert is recorded before the first push, so an overlapping run finds them all done.
   for (const alert of alerts) {
     db.insert(prepAlert).values(alert.recipeIds.map((recipeId) => ({ householdId: alert.householdId, day: alert.day, recipeId, sendAt: alert.sendAt, sentAt: now }))).onConflictDoNothing().run()
+  }
+  for (const alert of alerts) {
     const members = db.select({ id: member.id }).from(member).where(and(eq(member.householdId, alert.householdId), isNull(member.removedAt))).all()
     const phones = db.select().from(pushPhone).where(and(eq(pushPhone.householdId, alert.householdId), inArray(pushPhone.memberId, members.map((m) => m.id)))).all()
     const payload = JSON.stringify({ title: alert.title, body: alert.body, url: alert.url })
