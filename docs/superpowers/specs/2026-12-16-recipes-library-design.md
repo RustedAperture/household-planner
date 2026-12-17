@@ -27,6 +27,7 @@ The same fries or honey garlic sauce shows up in many dinners. Today each dinner
 
 - Importing several links into one dinner (project 2, next).
 - The overnight or more-than-an-hour prep alert (project 3).
+- Breakfasts built from recipes. The owner wants it, as the very next project after this one, using this library. Nothing here should make that harder.
 - A dinner-level rating separate from its recipes.
 - Per-recipe servings on a planned day: the day has one servings number.
 
