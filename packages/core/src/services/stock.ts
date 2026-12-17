@@ -9,7 +9,7 @@ import { liveMarks } from './marks'
 import { householdOf } from './periods'
 import { askOf, linesOf } from './receipts'
 
-const { plannedDinner, sauceBatch, tripBake, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
+const { plannedDinner, recipeBatch, tripBake, usual, pantryItem, pantryMovement, receipt, receiptLine, tripItem, tripItemNeed, checkAnswer, budgetCategory } = schema
 
 export type PantryRow = Row<'pantryItem'>
 type MovementRow = typeof pantryMovement.$inferInsert
@@ -175,7 +175,7 @@ function takeCookedSince(change: Change, pantryItemId: string, at: number) {
     }
     takeCooked(change, planned, [item])
   }
-  for (const batch of db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), isNull(sauceBatch.removedAt), gte(sauceBatch.madeAt, at))).all()) takeBatch(change, batch, [item])
+  for (const batch of db.select().from(recipeBatch).where(and(eq(recipeBatch.householdId, householdId), isNull(recipeBatch.removedAt), gte(recipeBatch.madeAt, at))).all()) takeBatch(change, batch, [item])
   for (const bake of db.select().from(tripBake).where(and(eq(tripBake.householdId, householdId), isNull(tripBake.removedAt), gte(tripBake.bakedAt, at))).all()) takeBatch(change, { id: bake.id, foods: bake.foods, madeAt: bake.bakedAt! }, [item])
 }
 

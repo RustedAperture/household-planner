@@ -395,7 +395,7 @@ describe('making the list from the dinners', () => {
     home.run(home.alex, 'swapItem', { itemId, name: 'Beef' })
     home.run(home.alex, 'tickItem', { itemId, seen: [] })
     expect(home.pantry()).toEqual({ Beef: 1 })
-    expect(read(home.db, home.alex, 'dinner', { plannedId: curry }, home.now).ingredients[0]).toMatchObject({ isAtHome: true, boughtInstead: 'Beef' })
+    expect(read(home.db, home.alex, 'dinner', { plannedId: curry }, home.now).recipes[0]!.ingredients[0]).toMatchObject({ isAtHome: true, boughtInstead: 'Beef' })
     expect(listChangesOf(home.shopping(tripId))).toBeNull()
     planOn('2026-12-14', 'Chicken soup')
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ add: ['Chicken'] })
@@ -510,8 +510,9 @@ describe('making the list from the dinners', () => {
     const tripId = home.addTrip()
     const limes = () => home.shopping(tripId).items[0]!
     const setOptional = (isOptional: boolean) => {
-      const { ingredients, rev } = read(home.db, home.alex, 'dinner', { dinnerId }, home.now)
-      home.run(home.alex, 'editRecipe', { dinnerId, plannedId: null, scope: 'all', servings: 2, seenRev: rev, recipe: { ingredients: ingredients.map((i) => ({ id: i.id, food: i.food, unit: i.unit, amount: i.amount, isOptional })), steps: [] } })
+      const { recipes, rev } = read(home.db, home.alex, 'dinner', { dinnerId }, home.now)
+      const { recipeId, ingredients } = recipes[0]!
+      home.run(home.alex, 'editRecipe', { recipeId, plannedId: null, scope: 'all', servings: 2, seenRev: rev, recipe: { ingredients: ingredients.map((i) => ({ id: i.id, food: i.food, unit: i.unit, amount: i.amount, isOptional })), steps: [] } })
     }
     setOptional(false)
     expect(listChangesOf(home.shopping(tripId))).toMatchObject({ change: ['Limes'] })

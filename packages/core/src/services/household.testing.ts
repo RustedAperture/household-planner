@@ -62,7 +62,7 @@ export function testHousehold() {
     },
     addDinner(name: string, ingredients: { food: string; amount?: number | null; unit?: string; isOptional?: boolean }[], servings = 2) {
       const dinnerId = randomUUID()
-      run(alex, 'addDinner', { dinnerId, name, type: 'Carb', servings, recipe: { ingredients, steps: [] } })
+      run(alex, 'addDinner', { dinnerId, name, type: 'Carb', servings, recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name, servings, recipe: { ingredients, steps: [] } } }] })
       return dinnerId
     },
     addReceipt(input: Partial<MutationInputs['saveReceipt']> & Pick<MutationInputs['saveReceipt'], 'lines'>) {

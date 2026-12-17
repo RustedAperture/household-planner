@@ -2,6 +2,7 @@ import type { Database } from '@planner/database'
 import { shoppingMutations } from './services/mutations/shopping'
 import { undoMutations } from './services/mutations/undo'
 import { dinnerMutations } from './services/mutations/dinners'
+import { recipeMutations } from './services/mutations/recipes'
 import { pantryMutations } from './services/mutations/pantry'
 import { readingMutations } from './services/mutations/reading'
 import { importMutations, receiptMutations } from './services/mutations/receipts'
@@ -17,6 +18,7 @@ export const mutations = {
   ...shoppingMutations,
   ...undoMutations,
   ...dinnerMutations,
+  ...recipeMutations,
   ...pantryMutations,
   ...receiptMutations,
   ...readingMutations,

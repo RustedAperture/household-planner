@@ -25,32 +25,32 @@ import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
-import { dinnersToCook } from './sauces'
+import { dinnersToCook } from './recipes'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
-const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, member } = schema
+const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, recipe, member } = schema
 
-/** Baking on a trip, while the trip and the recipe are still there. */
+/** Recipes on a trip, while the trip and the recipe are still there. */
 export function bakesOn(db: Reader, householdId: string, tripId: string) {
   return db
-    .select({ id: tripBake.id, dinnerId: tripBake.dinnerId, name: dinner.name, bakedAt: tripBake.bakedAt, day: trip.shopOn, recipe: dinner.recipe })
+    .select({ id: tripBake.id, recipeId: tripBake.recipeId, name: recipe.name, bakedAt: tripBake.bakedAt, day: trip.shopOn, recipe: recipe.recipe })
     .from(tripBake)
-    .innerJoin(dinner, and(eq(dinner.householdId, tripBake.householdId), eq(dinner.id, tripBake.dinnerId)))
+    .innerJoin(recipe, and(eq(recipe.householdId, tripBake.householdId), eq(recipe.id, tripBake.recipeId)))
     .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
-    .where(and(eq(tripBake.householdId, householdId), eq(tripBake.tripId, tripId), isNull(tripBake.removedAt), isNull(dinner.removedAt), isNull(trip.removedAt)))
-    .orderBy(dinner.name)
+    .where(and(eq(tripBake.householdId, householdId), eq(tripBake.tripId, tripId), isNull(tripBake.removedAt), isNull(recipe.removedAt), isNull(trip.removedAt)))
+    .orderBy(recipe.name)
     .all()
 }
 
 
 /** The recipe's entry on the latest trip it is on, baked or not. */
-export function latestBake(db: Reader, householdId: string, dinnerId: string) {
+export function latestBake(db: Reader, householdId: string, recipeId: string) {
   return (
     db
       .select({ id: tripBake.id, tripId: tripBake.tripId, shopOn: trip.shopOn, bakedAt: tripBake.bakedAt })
       .from(tripBake)
       .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
-      .where(and(eq(tripBake.householdId, householdId), eq(tripBake.dinnerId, dinnerId), isNull(tripBake.removedAt), isNull(trip.removedAt)))
+      .where(and(eq(tripBake.householdId, householdId), eq(tripBake.recipeId, recipeId), isNull(tripBake.removedAt), isNull(trip.removedAt)))
       .orderBy(desc(trip.shopOn), desc(tripBake.createdAt))
       .get() ?? null
   )
@@ -65,9 +65,9 @@ function whatNeeds(db: Reader, householdId: string) {
     .all()
     .map((p) => ({ ...p, bakingId: undefined }))
   const bakes = db
-    .select({ id: tripBake.id, bakingId: dinner.id, day: trip.shopOn, name: dinner.name, removedAt: tripBake.removedAt, recipeRemovedAt: dinner.removedAt })
+    .select({ id: tripBake.id, bakingId: recipe.id, day: trip.shopOn, name: recipe.name, removedAt: tripBake.removedAt, recipeRemovedAt: recipe.removedAt })
     .from(tripBake)
-    .innerJoin(dinner, and(eq(dinner.householdId, tripBake.householdId), eq(dinner.id, tripBake.dinnerId)))
+    .innerJoin(recipe, and(eq(recipe.householdId, tripBake.householdId), eq(recipe.id, tripBake.recipeId)))
     .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
     .where(eq(tripBake.householdId, householdId))
     .all()
@@ -430,7 +430,7 @@ export function shoppingSnapshot(db: Reader, actor: Actor, tripId: string, now =
       budgetCents: food ? tripBudget(db, householdId, food.id, loadPeriods(db, householdId).ofTrip(row.shopOn)) : null,
     },
     items,
-    bakes: bakesOn(db, householdId, tripId).map(({ id, dinnerId, name, bakedAt }) => ({ id, dinnerId, name, bakedAt })),
+    bakes: bakesOn(db, householdId, tripId).map(({ id, recipeId, name, bakedAt }) => ({ id, dinnerId: recipeId, name, bakedAt })),
     checks: row.doneAt === null ? serverChecks(db, householdId, row, now) : [],
     answered: answersOf(db, householdId, tripId).map((a) => a.id.slice(tripId.length + 1)),
   }

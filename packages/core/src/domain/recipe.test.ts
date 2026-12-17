@@ -1,6 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { addAmounts, formatAmount, parseAmount } from './amounts'
 import { changeForDay, editRecipe, linkStep, originalOf, recipeForDay, scaleIngredients, stepText, type Recipe } from './recipe'
+import { cookedRecipes, planBatches, type DayRecipe } from './recipes'
 
 const pasta: Recipe = {
   ingredients: [
@@ -143,5 +144,54 @@ describe('changing one day', () => {
     expect(originalOf({ id: 'garlic', food: 'Garlic', amount: 3, unit: 'clove' }, pasta)).toBe('2 cloves')
     expect(originalOf({ id: 'garlic', food: 'Shallot', amount: 2, unit: 'clove' }, pasta)).toBe('Garlic')
     expect(originalOf(pasta.ingredients[0]!, pasta)).toBeNull()
+  })
+})
+
+describe('batches', () => {
+  const peanut: DayRecipe = { recipeId: 'peanut', label: 'Sauce', name: 'Peanut sauce', servings: 4, recipe: { ingredients: [{ id: 'nut', food: 'Peanuts', amount: 100, unit: 'g' }], steps: [{ id: 's', text: 'Blend.' }] } }
+  const day = (plannedId: string, on: string, servings: number, label = 'Sauce') => ({ plannedId, day: on, servings, recipes: [{ ...peanut, label }] })
+  const planned = (days: ReturnType<typeof day>[], left: number) => {
+    const plan = planBatches(days, new Map(left > 0 ? [['peanut', left]] : []))
+    return days.map((d) => plan.get(d.plannedId)![0]!).map((r) => [r.fromBatch, r.fresh.ingredients.map((i) => i.amount)])
+  }
+
+  it('covers each day from a batch in day order', () => {
+    expect(planned([day('wed', '2026-12-16', 2), day('mon', '2026-12-14', 2), day('tue', '2026-12-15', 2)], 8)).toEqual([[2, []], [2, []], [2, []]])
+  })
+
+  it('makes the rest of a day fresh when the batch runs short', () => {
+    expect(planned([day('mon', '2026-12-14', 3)], 2)).toEqual([[2, [25]]])
+  })
+
+  it('gives a batch shared by two dinners to the first day, and the next one is made fresh', () => {
+    expect(planned([day('tue', '2026-12-15', 2), day('mon', '2026-12-14', 2, 'Side')], 2)).toEqual([[0, [50]], [2, []]])
+  })
+
+  it('scales a fresh recipe to the day without a batch', () => {
+    expect(planned([day('mon', '2026-12-14', 6)], 0)).toEqual([[0, [150]]])
+  })
+
+  it('keeps the steps when nothing is made fresh', () => {
+    expect(planBatches([day('mon', '2026-12-14', 2)], new Map([['peanut', 8]])).get('mon')![0]!.fresh.steps).toEqual(peanut.recipe.steps)
+  })
+
+  it('reads a dinner cooked before recipes moved', () => {
+    const recipe = (food: string) => ({ ingredients: [{ id: food, food, amount: 1, unit: '' }], steps: [] })
+    const old = {
+      name: 'Wings',
+      servings: 3,
+      recipe: recipe('Chicken wings'),
+      sauces: [
+        { sauceId: 'dip', name: 'Garlic dip', makes: 1, isFresh: true, recipe: recipe('Sour cream') },
+        { sauceId: 'peanut', name: 'Peanut sauce', makes: 4, isFresh: false, recipe: recipe('Peanuts') },
+      ],
+    }
+    expect(cookedRecipes(old, 'wings')).toEqual([
+      { recipeId: 'wings', label: 'Main', name: 'Wings', recipe: recipe('Chicken wings'), fromBatch: 0 },
+      { recipeId: 'dip', label: 'Sauce', name: 'Garlic dip', recipe: recipe('Sour cream'), fromBatch: 0 },
+      { recipeId: 'peanut', label: 'Sauce', name: 'Peanut sauce', recipe: { ingredients: [], steps: [] }, fromBatch: 3 },
+    ])
+    const cooked = { name: 'Wings', servings: 2, recipes: [{ recipeId: 'wings', label: 'Main', name: 'Wings', recipe: recipe('Chicken wings'), fromBatch: 0 }] }
+    expect(cookedRecipes(cooked, 'wings')).toBe(cooked.recipes)
   })
 })

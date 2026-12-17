@@ -1,9 +1,10 @@
-import { schema } from '@planner/database'
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne, notInArray } from 'drizzle-orm'
+import { schema, type CookedRecipe } from '@planner/database'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
   budgetShares,
+  cookedRecipes,
   dayIn,
   dayRange,
   daysBetween,
@@ -13,11 +14,13 @@ import {
   formatAmount,
   monthName,
   originalOf,
-  recipeForDay,
+  planBatches,
+  scaleIngredients,
   shiftPeriod,
   stepText,
   summarizeTrip,
   tripTotals,
+  type Day,
   type DayChange,
   type Period,
   type PeriodKey,
@@ -25,7 +28,7 @@ import {
 import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
-import { plannedBetween, ratings, recipeOn, type DinnerRow, type PlannedRow } from './dinners'
+import { plannedBetween, ratings, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, month, periodKey } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
@@ -36,11 +39,11 @@ import { currentMonth, forecastFor, payableCard } from './forecast'
 import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
-import { allSauces, batchesAtHome, sauceIdsOn, saucesToCook, toSauce } from './sauces'
+import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesToCook, type RecipeRow } from './recipes'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
-const { trip, receipt, dinner, plannedDinner, sauceBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+const { trip, receipt, dinner, plannedDinner, recipe, sauceBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
 const PLAN_DAYS = 14
 
@@ -119,12 +122,13 @@ function budget(db: Reader, householdId: string, period: PeriodKey) {
 
 function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: ReturnType<typeof ratings>) {
   const stock = d.type === 'Easy' ? findByFood(pantryItems(db, householdId), easyFood(db, householdId, d)) : undefined
+  const first = d.recipes[0] && recipeRow(db, householdId, d.recipes[0].recipeId)
   return {
     id: d.id,
     name: d.name,
     type: d.type,
-    source: d.source,
-    isOwn: d.isOwn,
+    source: first?.source ?? '',
+    isOwn: first?.isOwn ?? false,
     photoId: d.photoId,
     servings: d.servings,
     tags: d.tags,
@@ -133,6 +137,21 @@ function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: Return
     atHome: d.type === 'Easy' ? { count: stock?.dinnersLeft ?? 0, place: stock?.place ?? 'Freezer' } : null,
   }
 }
+
+/** A dinner's recipes as cooked, as planned for its day, or as the dinner lists them, with what a batch covers. */
+function shownRecipes(db: Reader, householdId: string, planned: PlannedRow | undefined, d: DinnerRow, rows: ReadonlyMap<string, RecipeRow>, today: Day): CookedRecipe[] {
+  if (planned?.cooked) return cookedRecipes(planned.cooked, d.id)
+  const covered = planned && planned.removedAt === null ? recipesToCook(db, householdId, planned.day < today ? planned.day : today, planned.day).get(planned.id) : undefined
+  const recipes = covered ?? planBatches([{ plannedId: d.id, day: today, servings: planned?.servings ?? d.servings, recipes: dayRecipes(rows, planned, d) }], planned ? new Map() : batchesAtHome(db, householdId)).get(d.id)!
+  return recipes.map(({ recipeId, label, name, fresh, fromBatch }) => ({ recipeId, label, name, recipe: fresh, fromBatch }))
+}
+
+const recipeRow = (db: Reader, householdId: string, recipeId: string): RecipeRow | undefined =>
+  db.select().from(recipe).where(and(eq(recipe.householdId, householdId), eq(recipe.id, recipeId))).get()
+
+/** The version kept from before the first edit. */
+const originalOfRecipe = ({ original }: RecipeRow) =>
+  original ? { servings: original.servings, ingredients: original.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })), steps: original.recipe.steps.map((s) => stepText(s.text, original.recipe.ingredients)) } : null
 
 const easyFood = (db: Reader, householdId: string, d: DinnerRow) =>
   (d.preferredItemId && db.select({ key: preferredItem.foodKey }).from(preferredItem).where(and(eq(preferredItem.householdId, householdId), eq(preferredItem.id, d.preferredItemId))).get()?.key) || foodKey(d.name)
@@ -147,9 +166,6 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     dinner: d ? dinnerCard(db, householdId, d, rated) : null,
   }
 }
-
-/** Null means a sauce that is only tracked as in stock, so nobody counts it. */
-const dinnersLeft = (count: number) => (Number.isFinite(count) ? count : null)
 
 const people = (db: Reader, householdId: string) => peopleOf(db, householdId).filter((p) => p.removedAt === null).map(({ userId, name, position }) => ({ userId, name, position }))
 
@@ -208,29 +224,45 @@ export const queries = {
     input: z.object({}),
     run(db, { householdId }) {
       const rated = ratings(db, householdId)
-      return db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt), notInArray(dinner.type, ['Sauce', 'Baking']))).orderBy(dinner.name).all().map((d) => dinnerCard(db, householdId, d, rated)).sort((a, b) => Number(b.type === 'Easy') - Number(a.type === 'Easy') || a.name.localeCompare(b.name))
+      return db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().map((d) => dinnerCard(db, householdId, d, rated)).sort((a, b) => Number(b.type === 'Easy') - Number(a.type === 'Easy') || a.name.localeCompare(b.name))
     },
   }),
 
-  sauces: query({
+  recipes: query({
     input: z.object({}),
     run(db, { householdId }) {
-      const all = allSauces(db, householdId)
-      const left = batchesAtHome(db, householdId, all)
-      return all.map((s) => ({ id: s.id, name: s.name, source: s.source, isOwn: s.isOwn, photoId: s.photoId, makes: s.makes, dinnersLeft: dinnersLeft(left.get(s.id)!) }))
+      const rated = recipeRatings(db, householdId)
+      const left = batchesAtHome(db, householdId)
+      return allRecipes(db, householdId).map((r) => ({
+        id: r.id,
+        name: r.name,
+        photoId: r.photoId,
+        tags: r.tags,
+        rating: rated.get(r.id) ?? 0,
+        source: r.source,
+        isOwn: r.isOwn,
+        servingsLeft: left.get(r.id) ?? 0,
+        bake: latestBake(db, householdId, r.id),
+      }))
     },
   }),
 
-  baking: query({
-    input: z.object({}),
-    run(db, { householdId }) {
-      return db
-        .select({ id: dinner.id, name: dinner.name, photoId: dinner.photoId })
-        .from(dinner)
-        .where(and(eq(dinner.householdId, householdId), eq(dinner.type, 'Baking'), isNull(dinner.removedAt)))
-        .orderBy(dinner.name)
-        .all()
-        .map((b) => ({ ...b, bake: latestBake(db, householdId, b.id) }))
+  recipe: query({
+    input: z.object({ recipeId: id }),
+    run(db, { householdId }, { recipeId }) {
+      const r = recipeRow(db, householdId, recipeId)
+      if (!r) throw new RuleError('not-found', 'That recipe is no longer here.')
+      const usedIn = db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().filter((d) => d.recipes.some((on) => on.recipeId === r.id))
+      return {
+        rev: householdOf(db, householdId).rev,
+        recipe: { id: r.id, name: r.name, servings: r.servings, source: r.source, sourceUrl: r.sourceUrl, note: r.note, tags: r.tags, photoId: r.photoId, rating: recipeRatings(db, householdId).get(r.id) ?? 0 },
+        ingredients: r.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })),
+        steps: r.recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, r.recipe.ingredients) })),
+        original: originalOfRecipe(r),
+        usedIn: usedIn.map((d) => ({ dinnerId: d.id, name: d.name })),
+        servingsLeft: batchesAtHome(db, householdId).get(r.id) ?? 0,
+        bake: latestBake(db, householdId, r.id),
+      }
     },
   }),
 
@@ -291,7 +323,8 @@ export const queries = {
       const d = dinnerId ? db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, dinnerId))).get() : undefined
       if (!d || (input.plannedId && !planned)) throw new RuleError('not-found', 'That dinner is no longer here.')
 
-      const recipe = planned ? recipeOn(planned, d) : { ...d.recipe, servings: d.servings }
+      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const servings = planned?.cooked?.servings ?? planned?.servings ?? d.servings
       const trips = planned ? tripsOf(db, householdId).filter((t) => t.doneAt === null && t.firstDinner <= planned.day && planned.day <= t.lastDinner) : []
       const list = trips[0] ? listItems(db, householdId, trips[0].id) : []
       const atHome = new Set(
@@ -302,7 +335,6 @@ export const queries = {
       const swapped = standIns(db, householdId).filter((s) => s.plannedId === planned?.id)
       for (const s of swapped) if (atHome.has(foodKey(s.name))) atHome.add(s.food)
       const boughtInstead = (food: string) => swapped.find((s) => s.food === foodKey(food))?.name ?? null
-      const base = planned?.dayChange ? { ...d.recipe, ingredients: d.recipe.ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * recipe.servings) / d.servings })) } : null
       const history = db
         .select()
         .from(plannedDinner)
@@ -311,42 +343,41 @@ export const queries = {
         .all()
         .filter((p) => p.cookedAt !== null)
       const isOnList = (food: string) => list.some((l) => l.foodKey === food || l.dinners.some((n) => n.plannedId === planned?.id && hasNeed(db, householdId, l.id, n.plannedId, food)))
-      const today = dayIn(householdOf(db, householdId).timeZone, now)
-      const all = allSauces(db, householdId)
-      const batches = batchesAtHome(db, householdId, d.type === 'Sauce' ? [d] : all)
-      const sauces = planned?.cookedAt
-        ? (planned.cooked?.sauces ?? [])
-        : planned
-          ? (saucesToCook(db, householdId, planned.day < today ? planned.day : today, planned.day).get(planned.id) ?? [])
-          : sauceIdsOn(null, d).flatMap((id) => all.filter((s) => s.id === id).map((s) => ({ ...toSauce(s), isFresh: batches.get(s.id)! <= 0 })))
+      const rows = recipeRows(db, householdId)
+      const rated = recipeRatings(db, householdId)
+      const changes = (planned?.dayChanges ?? {}) as Record<string, DayChange>
       return {
         rev: householdOf(db, householdId).rev,
-        dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId)), sourceUrl: d.sourceUrl, note: d.note },
-        /** Only for a sauce itself. */
-        batch: d.type === 'Sauce' ? { makes: d.makes, dinnersLeft: dinnersLeft(batches.get(d.id)!) } : null,
-        /** Only for baking: its entry on the latest trip. */
-        bake: d.type === 'Baking' ? latestBake(db, householdId, d.id) : null,
-        sauces: sauces.map((s) => ({
-          id: s.sauceId,
-          name: s.name,
-          makes: s.makes,
-          isFresh: s.isFresh,
-          ingredients: s.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i), was: null, boughtInstead: boughtInstead(i.food), isAtHome: atHome.has(foodKey(i.food)), isOnList: isOnList(foodKey(i.food)) })),
-          steps: s.recipe.steps.map((step) => ({ ...step, shown: stepText(step.text, s.recipe.ingredients) })),
-        })),
-        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isChangedForDay: planned.dayChange !== null, isRemoved: planned.removedAt !== null } : null,
-        servings: recipe.servings,
-        ingredients: recipe.ingredients.map((i) => ({
-          ...i,
-          text: formatAmount(i),
-          was: originalOf(i, base),
-          boughtInstead: boughtInstead(i.food),
-          isAtHome: atHome.has(foodKey(i.food)),
-          isOnList: isOnList(foodKey(i.food)),
-        })),
-        steps: recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, recipe.ingredients) })),
+        dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId)), note: d.note },
+        recipes: shownRecipes(db, householdId, planned, d, rows, today).map((r) => {
+          const row = rows.get(r.recipeId)
+          // The amounts a day changed are compared with the recipe at as many servings as are made fresh.
+          const base = changes[r.recipeId] && row ? { ...row.recipe, ingredients: scaleIngredients(row.recipe.ingredients, row.servings, servings - r.fromBatch) } : null
+          return {
+            recipeId: r.recipeId,
+            label: r.label,
+            name: r.name,
+            source: row?.source ?? '',
+            sourceUrl: row?.sourceUrl ?? '',
+            rating: rated.get(r.recipeId) ?? 0,
+            servings: row?.servings ?? servings,
+            fromBatch: r.fromBatch,
+            ingredients: r.recipe.ingredients.map((i) => ({
+              ...i,
+              text: formatAmount(i),
+              was: originalOf(i, base),
+              boughtInstead: boughtInstead(i.food),
+              isAtHome: atHome.has(foodKey(i.food)),
+              isOnList: isOnList(foodKey(i.food)),
+            })),
+            steps: r.recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, r.recipe.ingredients) })),
+            original: row ? originalOfRecipe(row) : null,
+            isChangedForDay: changes[r.recipeId] !== undefined,
+          }
+        }),
+        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isRemoved: planned.removedAt !== null } : null,
+        servings,
         isOnOpenList: trips.length > 0,
-        original: d.original ? { servings: d.original.servings, ingredients: d.original.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })), steps: d.original.recipe.steps.map((s) => stepText(s.text, d.original!.recipe.ingredients)) } : null,
         history: history.map((p) => ({ plannedId: p.id, day: p.day, rating: p.rating, note: p.note })),
       }
     },
@@ -380,10 +411,10 @@ export const queries = {
     run(db, { householdId }, _, now) {
       const today = dayIn(householdOf(db, householdId).timeZone, now)
       const dinners = plannedBetween(db, householdId, today, addDays(today, 60)).filter((p) => p.dinner && !p.planned.cookedAt)
-      const sauces = saucesToCook(db, householdId, today, addDays(today, 60))
+      const recipes = recipesToCook(db, householdId, today, addDays(today, 60))
       const usedOn = ({ planned, dinner: d }: (typeof dinners)[number]): string[] => [
-        ...(d!.type === 'Easy' ? [easyFood(db, householdId, d!)] : recipeForDay(d!.recipe, planned.dayChange as DayChange | null).ingredients.map((g) => foodKey(g.food))),
-        ...(sauces.get(planned.id) ?? []).flatMap((s) => (s.isFresh ? s.recipe.ingredients.map((g) => foodKey(g.food)) : [foodKey(s.name)])),
+        ...(d!.type === 'Easy' ? [easyFood(db, householdId, d!)] : []),
+        ...(recipes.get(planned.id) ?? []).flatMap((r) => r.fresh.ingredients.map((g) => foodKey(g.food))),
       ]
       const swapped = standIns(db, householdId)
       const foods = new Map(dinners.map((p) => [p, usedOn(p).map((food) => foodKey(swapped.find((s) => s.plannedId === p.planned.id && s.food === food)?.name ?? food))]))

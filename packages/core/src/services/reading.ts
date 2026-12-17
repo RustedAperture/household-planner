@@ -8,7 +8,7 @@ import { foodCategory } from './periods'
 import { aliasesFor, linesOf, rawKey, type LineRow, type ReceiptRow } from './receipts'
 import { foodCategories } from './stock'
 
-const { dinner, member, pantryItem, preferredItem, receipt, receiptLine, receiptReading, store, storeAlias, tripItem } = schema
+const { member, pantryItem, preferredItem, receipt, receiptLine, receiptReading, recipe, store, storeAlias, tripItem } = schema
 
 /** Photos that are not receipts yet, the newest first. */
 export const openReadings = (db: Reader, householdId: string) =>
@@ -54,7 +54,7 @@ export function knownFoods(db: Reader, householdId: string): string[] {
     ...db.select({ name: pantryItem.name }).from(pantryItem).where(eq(pantryItem.householdId, householdId)).all().map((i) => i.name),
     ...db.select({ name: preferredItem.name }).from(preferredItem).where(eq(preferredItem.householdId, householdId)).all().map((i) => i.name),
     ...bought.filter((l) => l.nameFrom !== 'none' && !l.isNameUnsure).map((l) => l.name),
-    ...db.select({ recipe: dinner.recipe }).from(dinner).where(eq(dinner.householdId, householdId)).all().flatMap((d) => d.recipe.ingredients.map((i) => i.food)),
+    ...db.select({ recipe: recipe.recipe }).from(recipe).where(eq(recipe.householdId, householdId)).all().flatMap((r) => r.recipe.ingredients.map((i) => i.food)),
   ]
   return [...new Map(names.toReversed().map((n) => [foodKey(n), n.charAt(0).toUpperCase() + n.slice(1)])).values()].sort((a, b) => a.localeCompare(b))
 }
