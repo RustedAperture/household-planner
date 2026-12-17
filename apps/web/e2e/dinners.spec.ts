@@ -711,3 +711,76 @@ test('a link that is already saved says so', async ({ importApp: app, pages, bro
   await expect(page.getByRole('link', { name: 'Chow mein' })).toHaveAttribute('href', `/recipe?id=${recipeId}`)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chow mein')
 })
+
+const prepGroup = (page: Page) => page.getByRole('radiogroup', { name: 'Prep ahead' })
+
+test('importing a page whose steps say overnight sets Prep ahead, and the recipe shows it', async ({ importApp: app, pages, browser }) => {
+  pages.add('/ribs', { body: recipePage({ name: 'Sticky ribs', recipeIngredient: ['1 rack ribs'], recipeInstructions: [{ '@type': 'HowToStep', text: 'Marinate overnight.' }] }) })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/recipes/new')
+  await page.getByLabel('Import from link').fill(`${pages.url}/ribs`)
+  await button(page, 'Import').click()
+  await expect(prepGroup(page).getByRole('radio', { name: 'Overnight' })).toBeChecked()
+
+  await button(page, 'Save recipe').click()
+  await expect(page.getByRole('heading', { name: 'Sticky ribs' })).toBeVisible()
+  await expect(page.getByText('Overnight', { exact: true })).toBeVisible()
+})
+
+test('a hint offers the prep the steps say, and Set it fills it in', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/recipes/new')
+  const hint = page.getByText('Steps say 4 hours ahead. Set it?')
+  await page.getByLabel('Step 1', { exact: true }).fill('Chill 4 hours.')
+  await expect(hint).toBeVisible()
+  await button(page, 'Set it').click()
+  await expect(prepGroup(page).getByRole('radio', { name: 'Hours ahead' })).toBeChecked()
+  await expect(page.getByLabel('Hours', { exact: true })).toHaveValue('4')
+  await expect(hint).toHaveCount(0)
+})
+
+test('choosing None hides the hint until the steps change', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/recipes/new')
+  await page.getByLabel('Step 1', { exact: true }).fill('Chill 4 hours.')
+  await button(page, 'Set it').click()
+  await prepGroup(page).getByRole('radio', { name: 'None' }).click()
+  await expect(page.getByText(/^Steps say/)).toHaveCount(0)
+  await page.getByLabel('Step 1', { exact: true }).fill('Chill 6 hours.')
+  await expect(page.getByText('Steps say 6 hours ahead. Set it?')).toBeVisible()
+})
+
+test('a recipe set to None loses its Overnight tag', async ({ app, browser }) => {
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Ribs', prepAhead: { kind: 'overnight' }, recipe: { ingredients: [{ food: 'Ribs', amount: 1, unit: 'rack' }], steps: [{ text: 'Cook.' }] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/recipe?id=${recipeId}`)
+  await expect(page.getByText('Overnight', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Edit recipe' }).click()
+  await prepGroup(page).getByRole('radio', { name: 'None' }).click()
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: 'Ribs' })).toBeVisible()
+  await expect(page.getByText('Overnight', { exact: true })).toHaveCount(0)
+  expect(app.read('recipe', { recipeId }).recipe.prepAhead).toBeNull()
+})
+
+test('a dinner tab shows how far ahead its recipe needs prep', async ({ app, browser }) => {
+  const dinnerId = randomUUID()
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Braise', prepAhead: { kind: 'hours', hours: 4 }, recipe: { ingredients: [{ food: 'Beef', amount: 1, unit: 'kg' }], steps: [{ text: 'Braise.' }] } })
+  app.run('addDinner', { dinnerId, name: 'Braise', type: 'Protein', recipes: [{ label: 'Main', recipeId }] })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/dinner?id=${dinnerId}`)
+  await expect(page.getByText('4 h ahead', { exact: true })).toBeVisible()
+})
+
+test('the weekly plan saves a dinner time', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/settings/weekly')
+  await page.getByLabel('Dinner time').fill('18:30')
+  await button(page, 'Save').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  expect(app.read('settings').dinnerTime).toBe(1110)
+  await page.goto('/settings/weekly')
+  await expect(page.getByLabel('Dinner time')).toHaveValue('18:30')
+})

@@ -55,6 +55,7 @@ const SCREENS: Record<Path, ComponentType> = {
   '/settings/phone': from(() => import('@/screens/household'), 'NewPhone'),
   '/settings/agent': from(() => import('@/screens/agent'), 'Agent'),
   '/settings/appearance': from(() => import('@/screens/settings'), 'Appearance'),
+  '/settings/notifications': from(() => import('@/screens/notifications'), 'Notifications'),
   '/join': from(() => import('@/screens/sign-in'), 'Join'),
   '/sign-in': from(() => import('@/screens/sign-in'), 'SignIn'),
   '/welcome': from(() => import('@/screens/sign-in'), 'Welcome'),

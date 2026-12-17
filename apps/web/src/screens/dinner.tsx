@@ -1,14 +1,14 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatNumber, longDate, monthDay, scaleIngredients, shortDate } from '@planner/core/domain'
+import { formatNumber, longDate, monthDay, prepLabel, scaleIngredients, shortDate } from '@planner/core/domain'
 import { ArrowLeftRight, CalendarPlus, ExternalLink, History, Pencil, Plus, Star, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
-import { Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
+import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
 import { Ingredients, LabelInput, nextLabel, pickTab, RecipeChoices, Steps, tabName, timersOf, useTimers, type ShownIngredient } from './recipe-parts'
 
@@ -169,6 +169,7 @@ function RecipeHead({ recipe, isWhole, edit, isEditable }: { recipe: ShownRecipe
         {recipe.sourceUrl ? (
           <a href={recipe.sourceUrl} target="_blank" rel="noopener noreferrer" className="-my-2 flex h-11 items-center gap-[5px] text-[15px] font-medium text-link no-underline">{recipe.source || 'Recipe'}<ExternalLink aria-hidden size={15} /></a>
         ) : <span className="text-[15px] text-muted-foreground">{recipe.source || 'Our own'}</span>}
+        {recipe.prepAhead && <span className="self-start"><Badge look="primary">{prepLabel(recipe.prepAhead)}</Badge></span>}
         {recipe.rating > 0 && <Stars count={recipe.rating} />}
         {isWhole ? <span className="text-[15px] font-medium">From your batch</span>
           : recipe.fromBatch > 0 && <span className="text-[15px] text-muted-foreground">{`${formatNumber(recipe.fromBatch)} from your batch, the rest made fresh`}</span>}

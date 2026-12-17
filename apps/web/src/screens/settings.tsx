@@ -2,7 +2,7 @@
 
 import type { QueryResult } from '@planner/core'
 import { formatMoney, parseMoney, periodLabel } from '@planner/core/domain'
-import { Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
+import { Bell, Check, CreditCard, House, Landmark, ListOrdered, MessageCircle, Palette, Plus, Star, Store, Utensils, Wallet, X, type LucideIcon } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { queryClient, useChange, useRead, useSession } from '@/client/api'
@@ -30,7 +30,7 @@ export function Settings() {
     ['Shopping', [link(Star, 'Preferred items', 'items'), link(Store, 'Preferred stores', 'stores'), link(ListOrdered, 'Departments', 'departments')]],
     ['Dinners', [link(Utensils, 'Weekly plan', 'weekly')]],
     ['App', [link(House, 'Household', 'household'), link(MessageCircle, 'Agent', 'agent')]],
-    ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme in THEMES ? me.theme : 'Your own colour'} className="size-[22px] rounded-full bg-primary" />)]],
+    ['Just you', [link(Palette, 'Appearance', 'appearance', me && <span role="img" aria-label={me.theme in THEMES ? me.theme : 'Your own colour'} className="size-[22px] rounded-full bg-primary" />), link(Bell, 'Notifications', 'notifications')]],
   ]
   return (
     <Screen>

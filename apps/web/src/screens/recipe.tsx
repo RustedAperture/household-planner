@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { dayIn, scaleIngredients, shortDate } from '@planner/core/domain'
+import { dayIn, prepLabel, scaleIngredients, shortDate } from '@planner/core/domain'
 import { CookingPot, ExternalLink, Pencil, ShoppingCart } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useState } from 'react'
@@ -9,7 +9,7 @@ import { useChange, useRead } from '@/client/api'
 import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, PAGE, Photo, Screen, Stars, Top, Waiting } from '@/components/parts'
-import { Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Stepper } from '@/components/ui'
+import { Badge, Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Stepper } from '@/components/ui'
 import { BatchSheet, Ingredients, leftAtHome, Steps, useTimers } from './recipe-parts'
 
 const LIST = '/dinners?show=recipes'
@@ -55,6 +55,7 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
         <Photo id={recipe.photoId} alt="" className="size-24 rounded-[14px]" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{recipe.name}</h2>
+          {recipe.prepAhead && <span className="self-start"><Badge look="primary">{prepLabel(recipe.prepAhead)}</Badge></span>}
           {recipe.sourceUrl ? (
             <a href={recipe.sourceUrl} target="_blank" rel="noopener noreferrer" className="-my-2 flex h-11 items-center gap-[5px] text-[15px] font-medium text-link no-underline">{recipe.source || 'Recipe'}<ExternalLink aria-hidden size={15} /></a>
           ) : <span className="text-[15px] text-muted-foreground">{recipe.source || 'Our own'}</span>}

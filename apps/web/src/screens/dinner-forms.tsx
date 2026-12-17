@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, longDate, monthDay, parseAmount, readRecipeText, shortDate, siteName, stepText, tagsOf, type ImportedRecipe, type Ingredient } from '@planner/core/domain'
+import { formatAmount, longDate, monthDay, parseAmount, prepFromSteps, readRecipeText, shortDate, siteName, stepText, tagsOf, type ImportedRecipe, type Ingredient, type PrepAhead } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useId, useState, useSyncExternalStore } from 'react'
@@ -11,7 +11,7 @@ import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Sheet, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
 import { LabelInput, nextLabel, RecipeChoices } from './recipe-parts'
 
 interface IngredientRow {
@@ -448,6 +448,35 @@ export function EditRecipe() {
   )
 }
 
+
+const PREP_CHOICES = ['None', 'Overnight', 'Hours ahead'] as const
+const DEFAULT_HOURS = 4
+const prepChoice = (prep: PrepAhead | null) => (prep === null ? 'None' : prep.kind === 'overnight' ? 'Overnight' : 'Hours ahead')
+
+function PrepField({ prep, hours, hint, onPrep, onHours, onHint }: {
+  prep: PrepAhead | null
+  hours: string
+  /** What the steps say, while it is worth offering. */
+  hint: PrepAhead | null
+  onPrep: (prep: PrepAhead | null) => void
+  onHours: (hours: string) => void
+  onHint: (prep: PrepAhead) => void
+}) {
+  const choose = (choice: (typeof PREP_CHOICES)[number]) => onPrep(choice === 'None' ? null : choice === 'Overnight' ? { kind: 'overnight' } : { kind: 'hours', hours: Number(hours) || DEFAULT_HOURS })
+  return (
+    <Section title="Prep ahead">
+      <Segments label="Prep ahead" options={PREP_CHOICES} value={prepChoice(prep)} onChange={choose} />
+      {prep?.kind === 'hours' && <Field label="Hours"><Input type="number" inputMode="decimal" required min={1.5} max={72} step={0.5} value={hours} onChange={(e) => onHours(e.target.value)} /></Field>}
+      {hint && (
+        <p className="flex items-center gap-2 text-[15px] text-muted-foreground">
+          <span className="flex-1">{hint.kind === 'overnight' ? 'Steps say overnight. Set it?' : `Steps say ${hint.hours} hours ahead. Set it?`}</span>
+          <Button look="outline" size="small" onClick={() => onHint(hint)}>Set it</Button>
+        </p>
+      )}
+    </Section>
+  )
+}
+
 const emptyRow = (): IngredientRow => ({ key: newKey(), amount: '', food: '' })
 const emptyStep = (): StepRow => ({ key: newKey(), minutes: '' })
 const ingredientRow = (i: Ingredient & { text: string; was?: string | null }): IngredientRow => ({ key: i.id, id: i.id, food: i.food, amount: i.text, isOptional: i.isOptional, was: i.was, exact: { text: i.text, amount: i.amount, unit: i.unit } })
@@ -464,7 +493,7 @@ function RecipeForm({ opened, day, forDraft }: {
   const [recipeId] = useState(() => opened?.recipe.id ?? newKey())
   const [about, setAbout] = useState(() => {
     const r = opened?.recipe
-    return { name: r?.name ?? '', source: r?.source ?? '', sourceUrl: r?.sourceUrl ?? '', note: r?.note ?? '', photoId: r?.photoId ?? null }
+    return { name: r?.name ?? '', source: r?.source ?? '', sourceUrl: r?.sourceUrl ?? '', note: r?.note ?? '', photoId: r?.photoId ?? null, prepAhead: (r?.prepAhead ?? null) as PrepAhead | null }
   })
   const [tags, setTags] = useState(opened?.recipe.tags ?? [])
   // A new recipe's servings are typed. An opened one's amounts are for the servings it opened with until "Serves" says otherwise.
@@ -480,6 +509,9 @@ function RecipeForm({ opened, day, forDraft }: {
     const list = day?.recipe.steps ?? opened?.steps
     return list ? list.map(stepRow) : [emptyStep()]
   })
+  const [hours, setHours] = useState(() => (opened?.recipe.prepAhead?.kind === 'hours' ? String(opened.recipe.prepAhead.hours) : ''))
+  // The steps' text when None was chosen, so the hint stays away until the steps change.
+  const [declinedFor, setDeclinedFor] = useState<string>()
   const [openedRecipe] = useState(() => JSON.stringify(toRecipe(rows, steps)))
   const [importedPhotoId, setImportedPhotoId] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ scope: 'all' | 'day'; message: string } | null>(null)
@@ -489,6 +521,13 @@ function RecipeForm({ opened, day, forDraft }: {
   const edit = useChange('editRecipe')
   const isBusy = add.isBusy || update.isBusy || edit.isBusy
   const set = (patch: Partial<typeof about>) => setAbout({ ...about, ...patch })
+  const stepsKey = JSON.stringify(steps.map((s) => [s.typed ?? s.linked ?? '', s.minutes]))
+  const hint = about.prepAhead === null && declinedFor !== stepsKey ? prepFromSteps(steps.map((s) => ({ text: s.typed ?? s.linked ?? '', minutes: Number(s.minutes) > 0 ? Number(s.minutes) : null }))) : null
+  const setPrep = (prepAhead: PrepAhead | null) => {
+    if (prepAhead === null) setDeclinedFor(stepsKey)
+    if (prepAhead?.kind === 'hours') setHours(String(prepAhead.hours))
+    set({ prepAhead })
+  }
 
   const fill = (recipe: FilledRecipe, link: string, photo?: string | null) => {
     if (recipe.servings !== null) setServings(String(recipe.servings))
@@ -496,7 +535,9 @@ function RecipeForm({ opened, day, forDraft }: {
     setSteps(recipe.steps.length > 0 ? recipe.steps.map((text) => ({ key: newKey(), typed: text, minutes: '' })) : [emptyStep()])
     // A photo picked by hand stays when the page has none; one from an earlier import goes.
     const isPhotoReplaced = photo !== undefined && (photo !== null || about.photoId === importedPhotoId)
-    setAbout({ ...about, ...(recipe.name && { name: recipe.name.slice(0, 120) }), note: recipe.note.slice(0, 4000), source: recipe.source.slice(0, 120), sourceUrl: link, ...(isPhotoReplaced && { photoId: photo }) })
+    const prepAhead = prepFromSteps(recipe.steps.map((text) => ({ text }))) as PrepAhead | null
+    if (prepAhead?.kind === 'hours') setHours(String(prepAhead.hours))
+    setAbout({ ...about, prepAhead, ...(recipe.name && { name: recipe.name.slice(0, 120) }), note: recipe.note.slice(0, 4000), source: recipe.source.slice(0, 120), sourceUrl: link, ...(isPhotoReplaced && { photoId: photo }) })
     if (photo !== undefined) setImportedPhotoId(photo)
   }
 
@@ -549,6 +590,7 @@ function RecipeForm({ opened, day, forDraft }: {
           </Column>
           <Column>
             <Section title="Steps"><StepFields steps={steps} ingredients={toIngredients(rows)} onChange={setSteps} /></Section>
+            <PrepField prep={about.prepAhead} hours={hours} hint={hint} onPrep={setPrep} onHint={setPrep} onHours={(text) => { setHours(text); set({ prepAhead: { kind: 'hours', hours: Number(text) } }) }} />
             <Field label="Note"><TextArea maxLength={4000} value={about.note} onChange={(e) => set({ note: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-2.5">
               <Field label="From"><Input placeholder="Our own" maxLength={120} value={about.source} onChange={(e) => set({ source: e.target.value })} /></Field>

@@ -184,11 +184,15 @@ function AddDepartment({ shown, removed, holdsFood, onAdd, onClose }: { shown: s
 
 export const WeeklyPlan = () => <SettingsScreen title="Weekly plan">{(data) => <WeeklyForm data={data} />}</SettingsScreen>
 
+const clockValue = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+const clockMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
+
 function WeeklyForm({ data }: { data: SettingsData }) {
   const [counts, setCounts] = useState(data.dinnersPerWeek)
   const [gymDays, setGymDays] = useState<string[]>(data.gymDays)
   const [sources, setSources] = useState(data.favouriteSources)
   const [source, setSource] = useState('')
+  const [dinnerTime, setDinnerTime] = useState(() => clockValue(data.dinnerTime))
   const save = useChange('setWeeklyPlan')
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   const withTyped = () => (source.trim() && !sources.includes(source.trim()) ? [...sources, source.trim()] : sources)
@@ -206,6 +210,7 @@ function WeeklyForm({ data }: { data: SettingsData }) {
             </Section>
           </Column>
           <Column>
+            <Field label="Dinner time"><Input type="time" required value={dinnerTime} onChange={(e) => setDinnerTime(e.target.value)} /></Field>
             <Section title="Gym days">
               <div role="group" aria-label="Gym days" className="grid grid-cols-7 gap-[5px]">
                 {WEEK.map((day) => {
@@ -224,8 +229,8 @@ function WeeklyForm({ data }: { data: SettingsData }) {
           </Column>
         </Columns>
       </Body>
-      <Footer><Button disabled={save.isBusy} onClick={async () => {
-        if (await save.run({ dinnersPerWeek: counts, gymDays: WEEK.filter((d) => gymDays.includes(d)) as MutationInputs['setWeeklyPlan']['gymDays'], favouriteSources: withTyped() })) back('/settings')
+      <Footer><Button disabled={save.isBusy || dinnerTime === ''} onClick={async () => {
+        if (await save.run({ dinnersPerWeek: counts, gymDays: WEEK.filter((d) => gymDays.includes(d)) as MutationInputs['setWeeklyPlan']['gymDays'], favouriteSources: withTyped(), dinnerTime: clockMinutes(dinnerTime) })) back('/settings')
       }}>Save</Button></Footer>
     </>
   )

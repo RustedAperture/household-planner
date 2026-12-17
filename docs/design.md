@@ -105,6 +105,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 - A recipe lives in the shared `recipe` table. A dinner lists recipes, each with a label (`dinner.recipes`), and one planned day can list others. See [recipes.md](recipes.md).
 - Sauces and baking are recipes tagged `Sauce` and `Baking`. Any recipe can be made as a batch, counted in servings in the pantry, or put on a shopping trip. See [the baking design](superpowers/specs/2026-12-15-baking-design.md) for how trips started.
 - Breakfasts and snacks are a rotation, never planned by day. A breakfast is made of labelled library recipes; a snack can have kinds with their own foods. See [food.md](food.md).
+- A recipe can need prep ahead, and the app sends a phone notification when it is time to start. Push keys are made on first start and kept in the data folder, and a phone's push sign-up is stored per person. See [food.md](food.md).
 - Cooking copies the final version onto the planned dinner, with the recipes it used. Ratings are per recipe, and a dinner's stars are their average. The first edit of a dinner keeps the original.
 
 ## Receipts and budget

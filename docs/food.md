@@ -26,3 +26,12 @@ Breakfast, lunch and snacks follow a rotation that changes with the mood. Nobody
 - Being at home, on the list or missing is worked out when read, by the food's name.
 - The next open trip is the first one from today on. A past one only counts if nothing on it was ticked or skipped.
 - Something from the rotation is tracked as in stock, low or out from the first time it is bought, because "1 dinner" of cereal means nothing. A snack kind's, or a breakfast recipe's, other foods, such as bacon, are counted as before, since dinners use them too. So is food the pantry already counted.
+
+## Prep ahead and alerts
+
+- A recipe can need prep ahead: `Overnight`, or a number of hours (over 1, up to 72, in half hours). It shows as a tag on the recipe and on its dinner tab.
+- The recipe form suggests it from the steps ("marinate overnight", "chill 4 hours", a step timer over an hour). An import sets it the same way. The suggestion is only offered, and choosing `None` hides it until the steps change.
+- Dinner time is a household setting on the weekly plan, 6:00 pm unless changed.
+- An alert is sent as a phone notification when a planned dinner needs prep. Overnight goes at 8 pm the day before. Hours go at dinner time minus the hours, moved to 8 pm if that is 10 pm or later, or to 8 pm the day before if it is before 7 am.
+- Each alert is sent once, within an hour of its time. Several recipes of one dinner with the same time make one notification.
+- Each person turns notifications on for their own phone in Settings, under Just you. On an iPhone the app has to be on the Home Screen first.

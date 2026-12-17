@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { actorFor, change, createHousehold, makePhoneCode, read, redeemInvite, type Actor, type MutationInputs, type MutationName } from '@planner/core'
-import { addDays, dayIn } from '@planner/core/domain'
+import { addDays, dayIn, type PrepAhead } from '@planner/core/domain'
 import { schema, type Database } from '@planner/database'
 
 const TIME_ZONE = 'America/Toronto'
@@ -9,9 +9,9 @@ const DAY = 24 * 60 * 60_000
 type Part = [food: string, amount: number | null, unit?: string]
 type DemoStep = string | [text: string, minutes: number]
 
-const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb'; source?: string; tags: string[]; parts: Part[]; steps: DemoStep[]; note?: string; side?: { name: string; parts: Part[]; steps: DemoStep[] } }[] = [
+const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb'; source?: string; tags: string[]; parts: Part[]; steps: DemoStep[]; note?: string; prepAhead?: PrepAhead; side?: { name: string; parts: Part[]; steps: DemoStep[] } }[] = [
   { name: 'Creamy mushroom pasta', tags: ['Italian', 'Quick'], type: 'Vegetarian', source: 'Example Kitchen', note: 'Good with extra pepper.', parts: [['Mushrooms', 300, 'g'], ['Cooking cream', 185, 'mL'], ['Vegetable stock', 125, 'mL'], ['Parmesan', 30, 'g'], ['Butter', 30, 'g'], ['Garlic', 2, 'clove'], ['Fettuccine', 160, 'g'], ['Parsley', null]], steps: [['Brown 300 g mushrooms in 30 g butter over high heat, then add 2 cloves garlic.', 5], 'Meanwhile, boil 160 g fettuccine for one minute less than the package says.', ['Add 125 mL vegetable stock, 185 mL cooking cream and 30 g Parmesan. Simmer.', 2], 'Toss in the pasta and top with parsley.'] },
-  { name: 'Greek lemon chicken', tags: ['Greek'], type: 'Protein', source: 'Example Kitchen', parts: [['Chicken legs', 1, 'pack'], ['Yellow potatoes', 600, 'g'], ['Lemons', 2], ['Garlic', 4, 'clove'], ['Olive oil', 3, 'tbsp']], steps: ['Heat the oven to 220 °C.', ['Toss the chicken and 600 g potatoes with 3 tbsp olive oil, the lemon juice and 4 cloves garlic. Roast.', 50]] },
+  { name: 'Greek lemon chicken', tags: ['Greek'], prepAhead: { kind: 'overnight' }, type: 'Protein', source: 'Example Kitchen', parts: [['Chicken legs', 1, 'pack'], ['Yellow potatoes', 600, 'g'], ['Lemons', 2], ['Garlic', 4, 'clove'], ['Olive oil', 3, 'tbsp']], steps: ['Marinate the chicken in the lemon juice, garlic and olive oil overnight.', 'Heat the oven to 220 °C.', ['Toss the chicken and 600 g potatoes with 3 tbsp olive oil, the lemon juice and 4 cloves garlic. Roast.', 50]] },
   { name: 'Tofu steak with mushroom sauce', tags: ['Asian', 'Quick'], type: 'Vegetarian protein', source: 'Sample Cooks', parts: [['Firm tofu', 1, 'pack'], ['Mushrooms', 150, 'g'], ['Green onions', 1, 'bunch'], ['Soy sauce', 2, 'tbsp'], ['Rice', 1, 'cup']], steps: [['Press the tofu, then fry it until golden.', 8], 'Cook 150 g mushrooms with 2 tbsp soy sauce and pour over.', 'Serve with rice and green onions.'] },
   { name: 'Spaghetti aglio e olio', tags: ['Italian', 'Quick'], type: 'Carb', source: 'Sample Cooks', parts: [['Spaghetti', 200, 'g'], ['Garlic', 6, 'clove'], ['Olive oil', 4, 'tbsp'], ['Parsley', 1, 'bunch']], steps: ['Boil 200 g spaghetti.', ['Gently cook 6 cloves garlic in 4 tbsp olive oil.', 4], 'Toss together with the parsley.'] },
   { name: 'Black bean enchiladas', tags: ['Mexican'], type: 'Vegetarian', parts: [['Black beans', 1, 'can'], ['Corn tortillas', 6], ['Cheddar', 150, 'g'], ['Enchilada sauce', 1, 'can'], ['Sour cream', null]], steps: ['Fill 6 corn tortillas with the beans and half the cheese.', ['Cover with the sauce and 150 g cheddar. Bake.', 25]] },
@@ -79,15 +79,15 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('setWeeklyPlan', { dinnersPerWeek: { Protein: 2, 'Vegetarian protein': 1, Vegetarian: 2, Carb: 2 }, gymDays: ['Monday', 'Wednesday', 'Friday'], favouriteSources: ['Example Kitchen', 'Sample Cooks'] })
   run('setAgentNote', { note: 'Two adults. Buy meat in bulk when it’s on sale.' })
 
-  const addRecipe = (name: string, parts: Part[], steps: DemoStep[], more: { source?: string; servings?: number; tags?: string[] } = {}): string => {
+  const addRecipe = (name: string, parts: Part[], steps: DemoStep[], more: { source?: string; servings?: number; tags?: string[]; prepAhead?: PrepAhead } = {}): string => {
     const recipeId = randomUUID()
     const recipe = { ingredients: parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: steps.map((s) => (typeof s === 'string' ? { text: s } : { text: s[0], minutes: s[1] })) }
     run('addRecipe', { recipeId, name, ...more, recipe })
     return recipeId
   }
-  const made = DINNERS.map(({ name, type, source = '', tags, parts, steps, note = '', side }) => {
+  const made = DINNERS.map(({ name, type, source = '', tags, parts, steps, note = '', prepAhead, side }) => {
     const dinnerId = randomUUID()
-    const recipes = [{ label: 'Main', recipeId: addRecipe(name, parts, steps, { source }) }, ...(side ? [{ label: 'Side', recipeId: addRecipe(side.name, side.parts, side.steps) }] : [])]
+    const recipes = [{ label: 'Main', recipeId: addRecipe(name, parts, steps, { source, prepAhead }) }, ...(side ? [{ label: 'Side', recipeId: addRecipe(side.name, side.parts, side.steps) }] : [])]
     run('addDinner', { dinnerId, name, type, tags, note, recipes })
     return { dinnerId, recipes }
   })

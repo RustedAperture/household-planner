@@ -64,6 +64,7 @@ async function screensOf(app: App): Promise<Record<string, string>> {
     phone: `/settings/phone?member=${app.sam.memberId}`,
     agent: '/settings/agent',
     appearance: '/settings/appearance',
+    notifications: '/settings/notifications',
   }
 }
 
