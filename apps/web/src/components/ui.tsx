@@ -149,8 +149,9 @@ export function SearchField({ label, value, onChange }: { label: string; value: 
 /**
  * Shows each tap at once. When `onChange` returns a promise, taps made while it saves wait, and only the last one is sent,
  * so tapping quickly never counts from an old number. `onSaving` says when that starts and when the last one is saved.
+ * `isFractional` steps by one and keeps any part, as a batch's servings can be. Otherwise a tap lands on a whole number.
  */
-export function Stepper({ label, value: saved, onChange, onSaving, min = 0, max = 99, isSmall }: { label: string; value: number; onChange: (value: number) => unknown; onSaving?: (isSaving: boolean) => void; min?: number; max?: number; isSmall?: boolean }) {
+export function Stepper({ label, value: saved, onChange, onSaving, min = 0, max = 99, isSmall, isFractional }: { label: string; value: number; onChange: (value: number) => unknown; onSaving?: (isSaving: boolean) => void; min?: number; max?: number; isSmall?: boolean; isFractional?: boolean }) {
   const size = isSmall ? 'smallIcon' : 'icon'
   const [mine, setMine] = useState<number | null>(null)
   const value = mine ?? saved
@@ -175,9 +176,9 @@ export function Stepper({ label, value: saved, onChange, onSaving, min = 0, max 
   }
   return (
     <span role="group" aria-label={label} className="flex items-center gap-2">
-      <Button look="outline" size={size} icon={Minus} aria-label={`One fewer: ${label}`} disabled={value <= min} onClick={() => void set(Math.max(min, Math.ceil(value) - 1))} />
+      <Button look="outline" size={size} icon={Minus} aria-label={`One fewer: ${label}`} disabled={value <= min} onClick={() => void set(Math.max(min, (isFractional ? value : Math.ceil(value)) - 1))} />
       <span aria-live="polite" className={cn('money w-9 text-center font-semibold', isSmall ? 'text-lg' : 'text-2xl')}>{value}</span>
-      <Button look="outline" size={size} icon={Plus} aria-label={`One more: ${label}`} disabled={value >= max} onClick={() => void set(Math.min(max, Math.floor(value) + 1))} />
+      <Button look="outline" size={size} icon={Plus} aria-label={`One more: ${label}`} disabled={value >= max} onClick={() => void set(Math.min(max, (isFractional ? value : Math.floor(value)) + 1))} />
     </span>
   )
 }

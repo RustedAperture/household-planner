@@ -11,6 +11,7 @@ import { isListed, recipesToCook } from '../recipes'
 import { mutation } from '../runner'
 import { addBatch, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { bakesOn, latestBake, nextTrip } from '../trips'
+import { refuseParts } from './pantry'
 import { checkRecipes, details, insertRecipe, needPlanned, needRecipe, newRecipe, oneSpelling, recipeEntry, recipeList, refuseRepeats } from './recipes'
 
 const { plannedDinner, pantryMovement } = schema
@@ -384,7 +385,9 @@ export const dinnerMutations = {
       const rating = input.rating === undefined ? planned.rating : input.rating
       change.update('plannedDinner', planned.id, { ratings, rating: isEasy ? rating : null, note: input.note ?? planned.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
-        if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
+        const item = change.need('pantryItem', pantryItemId)
+        refuseParts(item, dinnersLeft)
+        if (item.dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
       }
     },

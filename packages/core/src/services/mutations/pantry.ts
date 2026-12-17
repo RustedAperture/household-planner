@@ -5,14 +5,21 @@ import { id, name, note } from '../inputs'
 import { mutation } from '../runner'
 import { countMovement, levelMovement, pantryItemFor, refreshPantryItem, setMovement } from '../stock'
 
-const left = z.int().min(0).max(99)
+const left = z.number().min(0).max(99)
 const level = z.enum(['in', 'low', 'out'])
 
+/** Only a batch counts part of a serving. Anything else is counted in whole dinners. */
+export function refuseParts(item: { recipeId: string | null }, dinnersLeft: number) {
+  if (item.recipeId === null && !Number.isInteger(dinnersLeft)) throw new RuleError('bad-input', 'Count this in whole dinners.')
+}
+
 function setStock(change: Change, itemId: string, input: { dinnersLeft?: number; level?: 'in' | 'low' | 'out' }) {
-  const isCounted = change.need('pantryItem', itemId).trackBy === 'dinners'
+  const item = change.need('pantryItem', itemId)
+  const isCounted = item.trackBy === 'dinners'
   if (isCounted ? input.dinnersLeft === undefined : input.level === undefined) {
     throw new RuleError('bad-input', isCounted ? 'This item is counted in dinners.' : 'This item is in stock, low or out.')
   }
+  if (input.dinnersLeft !== undefined) refuseParts(item, input.dinnersLeft)
   setMovement(change, (isCounted ? countMovement : levelMovement)(change.mutationId), {
     pantryItemId: itemId,
     kind: isCounted ? 'counted' : 'level',

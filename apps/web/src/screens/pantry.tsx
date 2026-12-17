@@ -17,6 +17,7 @@ const placeOptions = PLACES.map((p) => ({ value: p, label: p }))
 const LEVELS = [{ value: 'in', label: 'In' }, { value: 'low', label: 'Low' }, { value: 'out', label: 'Out' }] as const
 const FRESH = ['Good', 'Use soon'] as const
 const TRACK = ['Dinners', 'In or low'] as const
+const TRACK_BATCH = ['Servings', 'In or low'] as const
 
 export function Pantry() {
   const { data, error, refetch } = useRead('pantry')
@@ -83,7 +84,7 @@ function PantryRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
     <div className="flex min-h-15 items-center gap-3 py-1.5">
       <button type="button" onClick={onOpen} className="flex min-h-11 min-w-0 flex-1 items-center text-left font-medium">{item.name}</button>
       {item.trackBy === 'dinners' ? (
-        <Stepper isSmall label={`Dinners of ${item.name}`} value={item.dinnersLeft} onChange={(dinnersLeft) => set({ dinnersLeft })} />
+        <Stepper isSmall isFractional={item.isBatch} label={`${item.isBatch ? 'Servings' : 'Dinners'} of ${item.name}`} value={item.dinnersLeft} onChange={(dinnersLeft) => set({ dinnersLeft })} />
       ) : (
         <span role="radiogroup" aria-label={`Stock of ${item.name}`} className="flex rounded-[10px] bg-track p-[3px]">
           {LEVELS.map(({ value, label }) => (
@@ -116,15 +117,15 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
         </Rows>
       )}
       {isCounted ? (
-        <StepperRow label="Dinners left" value={item.dinnersLeft} min={1} onChange={(dinnersLeft) => set({ dinnersLeft })} />
+        <StepperRow label={item.isBatch ? 'Servings left' : 'Dinners left'} isFractional={item.isBatch} value={item.dinnersLeft} min={1} onChange={(dinnersLeft) => set({ dinnersLeft })} />
       ) : (
         <Segments label="Stock" options={['In stock', 'Low'] as const} value={item.level === 'low' ? 'Low' : 'In stock'} onChange={(level) => void set({ level: level === 'Low' ? 'low' : 'in' })} />
       )}
       <Segments label="Freshness" options={FRESH} value={item.isUseSoon ? 'Use soon' : 'Good'} onChange={(fresh) => void update.run({ pantryItemId: item.id, isUseSoon: fresh === 'Use soon' })} />
       <div className="flex items-center gap-3">
         <span className="flex-1 font-medium">Track by</span>
-        <Segments isCompact label="Track by" options={TRACK} value={isCounted ? 'Dinners' : 'In or low'} onChange={async (next) => {
-          const trackBy = next === 'Dinners' ? 'dinners' : 'level'
+        <Segments isCompact label="Track by" options={item.isBatch ? TRACK_BATCH : TRACK} value={isCounted ? (item.isBatch ? 'Servings' : 'Dinners') : 'In or low'} onChange={async (next) => {
+          const trackBy = next === 'In or low' ? 'level' : 'dinners'
           if (trackBy === item.trackBy) return
           if (await update.run({ pantryItemId: item.id, trackBy })) await set(trackBy === 'dinners' ? { dinnersLeft: 1 } : { level: 'in' })
         }} />

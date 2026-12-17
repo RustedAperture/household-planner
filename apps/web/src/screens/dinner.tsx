@@ -317,10 +317,10 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
               <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
             ))}
             {data.left.length > 0 && (
-              <Section title="Dinners left in the pantry">
+              <Section title="Left in the pantry">
                 <Rows>
                   {data.left.map((l) => (
-                    <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+                    <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall isFractional={l.isBatch} label={`${l.isBatch ? 'Servings' : 'Dinners'} of ${l.name}`} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
                   ))}
                 </Rows>
               </Section>

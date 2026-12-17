@@ -186,6 +186,21 @@ describe('batches and cooking', () => {
     expect(amounts(home, home.addTrip())).toEqual({ 'Chicken wings': 2, Peanuts: 200 })
   })
 
+  it('counts a batch in parts of a serving, and anything else in whole dinners', () => {
+    const { home, sauce, days } = wings(8)
+    makeBatch(home, sauce)
+    stock(home, 'Chicken wings', 3)
+    const [batch, wingsLeft] = [pantryId(home, 'Peanut sauce'), pantryId(home, 'Chicken wings')]
+    home.run(home.alex, 'setPantryStock', { pantryItemId: batch, dinnersLeft: 4.5 })
+    expect(home.tryRun(home.alex, 'setPantryStock', { pantryItemId: wingsLeft, dinnersLeft: 1.5 })).toMatchObject({ ok: false, code: 'bad-input' })
+    home.setNow(NOON + 12 * DAY)
+    cook(home, days[0]!)
+    expect(home.tryRun(home.alex, 'rateDinner', { plannedId: days[0]!, left: [{ pantryItemId: wingsLeft, dinnersLeft: 0.5 }] })).toMatchObject({ ok: false, code: 'bad-input' })
+    home.run(home.alex, 'rateDinner', { plannedId: days[0]!, left: [{ pantryItemId: batch, dinnersLeft: 1.5 }] })
+    expect(home.pantry()).toEqual({ 'Peanut sauce': 1.5, 'Chicken wings': 2 })
+    expect(read(home.db, home.alex, 'rating', { plannedId: days[0]! }, home.now).left.map((l) => [l.name, l.isBatch]).sort()).toEqual([['Chicken wings', false], ['Peanut sauce', true]])
+  })
+
   it('uses one batch for two dinners that share the recipe, in day order', () => {
     const { home, fries, tacos, burgers } = sharedFries()
     const [monday] = plan(home, tacos, '2026-12-14')

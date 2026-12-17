@@ -124,7 +124,7 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
     <>
       <Rows>
         {data.left.map((l) => (
-          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall isFractional={l.isBatch} label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
         ))}
       </Rows>
       <Button disabled={isBusy} onClick={async () => {

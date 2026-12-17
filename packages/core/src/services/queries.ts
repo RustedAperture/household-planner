@@ -311,7 +311,7 @@ export const queries = {
       const moved = new Set(db.select({ itemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${batchMovement(batchId, '')}%`))).all().map((m) => m.itemId))
       const isBatch = (i: { recipeId: string | null }) => i.recipeId === r.id
       const left = pantryItems(db, householdId).filter((i) => moved.has(i.id) && i.trackBy === 'dinners').sort((a, b) => Number(isBatch(b)) - Number(isBatch(a)))
-      return { batchId, name: r.name, isFromTrip: made !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })) }
+      return { batchId, name: r.name, isFromTrip: made !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0, isBatch: i.recipeId !== null })) }
     },
   }),
 
@@ -406,7 +406,7 @@ export const queries = {
         rating: planned.rating,
         recipes: isEasy ? [] : made.map(({ recipeId, label, name }) => ({ recipeId, label, name, rating: planned.ratings?.[recipeId] ?? null })),
         note: planned.note,
-        left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })),
+        left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0, isBatch: i.recipeId !== null })),
       }
     },
   }),
@@ -431,6 +431,7 @@ export const queries = {
             name: i.name,
             place: i.place,
             trackBy: i.trackBy,
+            isBatch: i.recipeId !== null,
             dinnersLeft: i.dinnersLeft ?? 0,
             level: i.level ?? 'in',
             isUseSoon: isUseSoon(db, i),
