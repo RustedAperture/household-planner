@@ -1,5 +1,6 @@
 import { type Amount, formatAmount, isUnit, NUMBER_PATTERN, parseAmount, parseNumber } from './amounts'
 import { foodKey, foodWords } from './food'
+import { type Measures, measureText } from './measures'
 
 export interface Ingredient extends Amount {
   id: string
@@ -44,10 +45,10 @@ export function scaleIngredients(ingredients: readonly Ingredient[], from: numbe
   return ingredients.map((i) => ({ ...i, amount: i.amount === null ? null : (i.amount * to) / from }))
 }
 
-export function stepText(text: string, ingredients: readonly Ingredient[]): string {
+export function stepText(text: string, ingredients: readonly Ingredient[], measures?: Measures): string {
   return text.replace(TOKEN, (_, id: string) => {
     const found = ingredients.find((i) => i.id === id)
-    return found ? formatAmount(found) : ''
+    return found ? (measures ? measureText(found, measures) : formatAmount(found)) : ''
   })
 }
 

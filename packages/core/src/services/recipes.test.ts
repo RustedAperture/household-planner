@@ -383,3 +383,16 @@ describe('rating', () => {
     expect(rate(home, plannedId, burgersMain, tacosMain)).toMatchObject({ ok: false, code })
   })
 })
+
+describe('measures', () => {
+  it('starts loose, changes with updateRecipe, and survives other changes', () => {
+    const home = testHousehold()
+    const recipeId = addRecipe(home, 'Pancakes', 2, [{ food: 'Flour', amount: 1, unit: 'cup' }])
+    const measures = () => read(home.db, home.alex, 'recipe', { recipeId }, home.now).recipe.measures
+    expect(measures()).toBe('loose')
+    home.run(home.alex, 'updateRecipe', { recipeId, measures: 'exact' })
+    expect(measures()).toBe('exact')
+    home.run(home.alex, 'updateRecipe', { recipeId, note: 'Good' })
+    expect(measures()).toBe('exact')
+  })
+})

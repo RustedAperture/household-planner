@@ -11,6 +11,7 @@ const time = (name: string) => integer(name)
 
 /** How long before dinner to start: the night before, or this many hours (over 1, up to 72, in halves). */
 export type PrepAhead = { kind: 'overnight' } | { kind: 'hours'; hours: number }
+export type Measures = 'exact' | 'loose'
 
 export interface AgentAccess {
   dinners: boolean
@@ -427,6 +428,8 @@ export const recipe = sqliteTable(
     photoId: text('photo_id'),
     /** Null when the recipe needs no early start. */
     prepAhead: json<PrepAhead>('prep_ahead'),
+    /** How cups and spoons are shown: as exact pairs or as the nearest single size. */
+    measures: text('measures').$type<Measures>().notNull().default('loose'),
     createdAt: time('created_at').notNull(),
     removedAt: time('removed_at'),
   },

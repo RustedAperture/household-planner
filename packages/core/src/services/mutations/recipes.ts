@@ -167,7 +167,7 @@ export const recipeMutations = {
 
   updateRecipe: mutation({
     area: 'dinners',
-    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional(), prepAhead: prepAhead.optional() }),
+    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional(), prepAhead: prepAhead.optional(), measures: z.enum(['exact', 'loose']).optional() }),
     run(change, { recipeId, ...patch }) {
       needRecipe(change, recipeId)
       change.update('recipe', recipeId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags, { entity: 'recipe', id: recipeId }) }) })

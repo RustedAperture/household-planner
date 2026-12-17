@@ -1,0 +1,1 @@
+ALTER TABLE `recipe` ADD `measures` text DEFAULT 'loose' NOT NULL;
