@@ -25,7 +25,9 @@ describe('measureText', () => {
     [7.5, 'tbsp', '⅓ cup + 2 tbsp', '½ cup'],
     [0.4167, 'cup', '¼ cup + 2½ tbsp', '¼ cup + 2½ tbsp'],
     [1.6667, 'tsp', '1½ tsp + ⅛ tsp', '1¾ tsp'],
-    [1.875, 'tsp', '1¾ tsp + ⅛ tsp', '1¾ tsp'],
+    [1.875, 'tsp', '1¾ tsp + ⅛ tsp', '2 tsp'],
+    [2.2, 'tsp', '2¼ tsp', '2¼ tsp'],
+    [1.2, 'tsp', '1¼ tsp', '1¼ tsp'],
     [null, 'cup', 'cup', 'cup'],
   ] as const)('%s %s reads %s exact and %s loose', (amount, unit, exact, loose) => {
     expect(measureText({ amount, unit }, 'exact')).toBe(exact)

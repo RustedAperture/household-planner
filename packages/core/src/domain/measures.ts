@@ -17,6 +17,7 @@ const EPSILON = 1e-9
 
 const measure = (unit: Unit, value: number): Measure => ({ unit, value, tsp: value * TSP_PER[unit], scoops: Math.ceil(value - EPSILON) })
 const times = (count: number) => Array.from({ length: count }, (_, at) => at)
+const isWhole = (m: Measure) => Math.abs(m.value - Math.round(m.value)) < EPSILON
 const isSpoon = (m: Measure) => m.scoops <= MAX_SPOON_SCOOPS
 
 const CUP_FRACTIONS = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4]
@@ -38,7 +39,7 @@ function nearest(options: readonly Measure[], total: number, within: number): Me
   let best: Measure | undefined
   for (const m of options) {
     if (off(m.tsp, total) > within + EPSILON) continue
-    if (!best || off(m.tsp, total) < off(best.tsp, total) - EPSILON || (Math.abs(off(m.tsp, total) - off(best.tsp, total)) <= EPSILON && m.scoops < best.scoops)) best = m
+    if (!best || off(m.tsp, total) < off(best.tsp, total) - EPSILON || (Math.abs(off(m.tsp, total) - off(best.tsp, total)) <= EPSILON && (m.scoops < best.scoops || (m.scoops === best.scoops && isWhole(m) && !isWhole(best))))) best = m
   }
   return best
 }
@@ -57,7 +58,10 @@ function pairFor(total: number): string | undefined {
   for (const base of bases) {
     if (!base) continue
     const rest = nearest(isCupPair ? SPOON_MEASURES : TSP_MEASURES, total - base.tsp, Infinity)
-    if (rest && off(base.tsp + rest.tsp, total) <= 0.05 + EPSILON) return `${text(base)} + ${text(rest)}`
+    if (!rest || off(base.tsp + rest.tsp, total) > 0.05 + EPSILON) continue
+    const sum = base.tsp + rest.tsp
+    const single = [...cups(sum), ...SPOON_MEASURES].find((m) => Math.abs(m.tsp - sum) < EPSILON)
+    return single ? text(single) : `${text(base)} + ${text(rest)}`
   }
   return undefined
 }
