@@ -242,7 +242,8 @@ export const dinnerMutations = {
 
   updateDinner: mutation({
     area: 'dinners',
-    input: z.object({ dinnerId: id, name: name.optional(), type: z.enum(DINNER_TYPES).optional(), servings: servings.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
+    // Strict, so an app from before recipes moved is refused for its source, not half saved.
+    input: z.strictObject({ dinnerId: id, name: name.optional(), type: z.enum(DINNER_TYPES).optional(), servings: servings.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional() }),
     run(change, { dinnerId, ...patch }) {
       const dinner = change.need('dinner', dinnerId)
       if (dinner.type === 'Easy' && patch.type) throw new RuleError('bad-type', 'An easy dinner has no other type.')
@@ -374,11 +375,14 @@ export const dinnerMutations = {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
       const dinner = change.need('dinner', planned.dinnerId!)
+      const isEasy = dinner.type === 'Easy'
+      // An app from before recipes had their own stars still sends one rating for the whole dinner.
+      if (!isEasy && input.rating !== undefined) throw new RuleError('bad-input', 'This app is out of date. Reload it, then rate each recipe.')
       const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
       if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
       const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
       const rating = input.rating === undefined ? planned.rating : input.rating
-      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? rating : null, note: input.note ?? planned.note })
+      change.update('plannedDinner', planned.id, { ratings, rating: isEasy ? rating : null, note: input.note ?? planned.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })

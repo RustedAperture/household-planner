@@ -346,6 +346,16 @@ describe('rating', () => {
     expect([stars(tacosMain), stars(fries)]).toEqual([4, 0])
   })
 
+  it.each<[string, (home: Home, plannedId: string, dinnerId: string) => unknown]>([
+    ['stars for a whole dinner made from recipes', (home, plannedId) => home.tryRun(home.alex, 'rateDinner', { plannedId, rating: 4, note: 'Crispy' })],
+    ['a dinner field it no longer has', (home, _, dinnerId) => home.tryRun(home.alex, 'updateDinner', { dinnerId, note: 'Crispy', source: 'Old book' } as never)],
+  ])('refuses %s from an old app, and saves nothing of it', (_, send) => {
+    const { home, plannedId } = cookedTacos()
+    const { dinnerId } = read(home.db, home.alex, 'rating', { plannedId }, home.now)
+    expect(send(home, plannedId, dinnerId)).toMatchObject({ ok: false, code: 'bad-input' })
+    expect([read(home.db, home.alex, 'rating', { plannedId }, home.now).note, read(home.db, home.alex, 'dinner', { dinnerId }, home.now).dinner.note]).toEqual(['', ''])
+  })
+
   it.each<[string, string, (home: Home, plannedId: string, burgersMain: string, tacosMain: string) => unknown]>([
     ['a recipe not cooked that day', 'bad-input', (home, plannedId, burgersMain) => home.tryRun(home.alex, 'rateDinner', { plannedId, ratings: { [burgersMain]: 4 } })],
     ['a day not cooked yet', 'not-cooked', (home, _, __, tacosMain) => {
