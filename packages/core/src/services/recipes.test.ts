@@ -335,6 +335,17 @@ describe('rating', () => {
     expect(Object.fromEntries(read(home.db, home.alex, 'dinners', {}, home.now).map((d) => [d.name, d.rating]))).toEqual({ Tacos: 4, Burgers: 3, 'Fish sticks': 2 })
   })
 
+  it('drops the stars of a recipe no longer cooked that day', () => {
+    const { home, fries, plannedId, tacosMain } = cookedTacos()
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 4, [fries]: 5 } })
+    home.run(home.alex, 'undoCooked', { plannedId })
+    const { dinnerId } = read(home.db, home.alex, 'rating', { plannedId }, home.now)
+    home.run(home.alex, 'setRecipes', { dinnerId, plannedId, scope: 'day', recipes: [{ label: 'Main', recipeId: tacosMain }, { label: 'Side', recipeId: addRecipe(home, 'Salad', 2, []) }] })
+    cook(home, plannedId)
+    const stars = (recipeId: string) => read(home.db, home.alex, 'recipe', { recipeId }, home.now).recipe.rating
+    expect([stars(tacosMain), stars(fries)]).toEqual([4, 0])
+  })
+
   it.each<[string, string, (home: Home, plannedId: string, burgersMain: string, tacosMain: string) => unknown]>([
     ['a recipe not cooked that day', 'bad-input', (home, plannedId, burgersMain) => home.tryRun(home.alex, 'rateDinner', { plannedId, ratings: { [burgersMain]: 4 } })],
     ['a day not cooked yet', 'not-cooked', (home, _, __, tacosMain) => {

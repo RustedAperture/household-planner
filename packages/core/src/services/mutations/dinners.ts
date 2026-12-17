@@ -329,7 +329,9 @@ export const dinnerMutations = {
       // Only this day, so it takes the batch even if an earlier day was never marked cooked.
       const made = recipesToCook(change.db, change.householdId, planned.day, planned.day).get(plannedId) ?? []
       const recipes = made.map(({ recipeId, label, name, fresh, fromBatch }) => ({ recipeId, label, name, recipe: fresh, fromBatch }))
-      change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: planned.servings, recipes } })
+      // Stars from before Undo Cooked stay only for recipes still cooked that day.
+      const ratings = planned.ratings && Object.fromEntries(Object.entries(planned.ratings).filter(([recipeId]) => recipes.some((r) => r.recipeId === recipeId)))
+      change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: planned.servings, recipes }, ratings })
       takeCooked(change, change.need('plannedDinner', plannedId), pantryItems(change.db, change.householdId))
     },
   }),
