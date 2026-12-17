@@ -37,12 +37,14 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const { url } = event.notification.data as { url: string }
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
-      const open = windows[0]
-      if (open) {
+    // Without includeUncontrolled only windows this worker controls are listed, and navigate() rejects on any other.
+    self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+      try {
+        const open = windows[0]
+        if (!open) throw new Error('no controlled window')
         await open.focus()
         await open.navigate(url)
-      } else {
+      } catch {
         await self.clients.openWindow(url)
       }
     }),

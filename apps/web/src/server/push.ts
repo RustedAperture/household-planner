@@ -9,12 +9,16 @@ interface PushKeys {
   privateKey: string
 }
 
-/** The keys that prove pushes come from this server. Made on first use and kept in the data folder. */
+const keysByFolder = new Map<string, PushKeys>()
+
+/** The keys that prove pushes come from this server. Made on first use, kept in the data folder and in memory. */
 export function pushKeys(dataDir: string): PushKeys {
+  const known = keysByFolder.get(dataDir)
+  if (known) return known
   const file = path.join(dataDir, 'push-keys.json')
-  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as PushKeys
-  const keys = generateVAPIDKeys()
-  writeFileSync(file, JSON.stringify(keys), { mode: 0o600 })
+  const keys = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as PushKeys) : generateVAPIDKeys()
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify(keys), { mode: 0o600 })
+  keysByFolder.set(dataDir, keys)
   return keys
 }
 

@@ -1,4 +1,4 @@
-import { pushPhoneOf } from '@planner/core'
+import { pushPhoneOf, removePushPhone } from '@planner/core'
 import { z } from 'zod'
 import { db } from '@/server/db'
 import { answer, isFromApp, notFromApp, problem, readJson, respond, whoIs } from '@/server/http'
@@ -17,5 +17,7 @@ export const POST = (request: Request) =>
     const parsed = body.safeParse(await readJson(request, 10_000))
     const phone = parsed.success ? pushPhoneOf(db(), actor, parsed.data.endpoint) : null
     if (!phone) return problem(404, 'not-found', 'This phone is not signed up for notifications.')
-    return answer({ result: await pushTo(phone, TEST_MESSAGE) })
+    const result = await pushTo(phone, TEST_MESSAGE)
+    if (result === 'gone') removePushPhone(db(), actor, phone.endpoint)
+    return answer({ result })
   })

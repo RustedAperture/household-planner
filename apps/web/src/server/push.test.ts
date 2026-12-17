@@ -1,8 +1,8 @@
-import { mkdtempSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { WebPushError } from 'web-push'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pushKeys, pushTo } from './push'
 
 const sent = vi.hoisted(() => ({ calls: [] as unknown[][], outcome: async (): Promise<unknown> => ({ statusCode: 201 }) }))
@@ -18,6 +18,8 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'push-'))
 process.env.DATA_DIR = dataDir
 process.env.APP_URL = 'https://planner.example.test'
 const phone = { id: 'p1', endpoint: 'https://push.example.test/abc', p256dh: 'key', auth: 'secret' }
+
+afterAll(() => rmSync(dataDir, { recursive: true, force: true }))
 
 describe('push keys', () => {
   it('are made once, private to the owner, and reused', () => {
