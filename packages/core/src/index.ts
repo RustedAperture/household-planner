@@ -60,6 +60,7 @@ export { RemovedError, type MutationRequest, type MutationResult } from './servi
 export { actorFor, cleanCode, createHousehold, findInvite, isAgentConnected, isMembershipRemoved, makePhoneCode, redeemInvite } from './services/people'
 export { nextReading } from './services/reading'
 export { checkPrepOnce } from './services/prep-check'
+export { dueAlerts, pushPhoneOf, removePushPhone, savePushPhone, sendPrepAlerts, type PrepAlert, type PushPhone } from './services/prep-alerts'
 export { hasBudgetGrant } from './services/grants'
 export { previewInput } from './services/preview'
 export { MODES, THEMES } from './services/mutations/settings'
