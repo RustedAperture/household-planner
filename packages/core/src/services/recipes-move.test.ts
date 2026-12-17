@@ -2,8 +2,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { migrateDatabase, openDatabase, type Database } from '@planner/database'
+import { migrateDatabase, openDatabase, schema, type Database } from '@planner/database'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { NOON, testHousehold } from './household.testing'
 
 const MIGRATIONS = fileURLToPath(new URL('../../../database/migrations', import.meta.url))
 
@@ -140,5 +141,25 @@ describe('moving recipes into their own table', () => {
 
   it('says when the recipes moved', () => {
     expect(one(`SELECT recipes_moved_at FROM database_info`).recipes_moved_at).toEqual(expect.any(Number))
+  })
+})
+
+describe('undoing a change from before recipes moved', () => {
+  const dinnerPlannedAt = (movedAt: number) => {
+    const home = testHousehold()
+    const dinnerId = home.addDinner('Tacos', [{ food: 'beef' }])
+    const planned = home.run(home.alex, 'planDinner', { day: '2026-12-13', dinnerId }, { at: NOON })
+    home.db.update(schema.databaseInfo).set({ recipesMovedAt: movedAt }).run()
+    return { home, planned }
+  }
+
+  it('is refused', () => {
+    const { home, planned } = dinnerPlannedAt(NOON + 1)
+    expect(home.tryRun(home.alex, 'undo', { mutationId: planned.id })).toMatchObject({ ok: false, code: 'cannot-undo', message: 'Changed before recipes moved, so it can’t be undone.' })
+  })
+
+  it('still works for a change made after', () => {
+    const { home, planned } = dinnerPlannedAt(NOON - 1)
+    home.run(home.alex, 'undo', { mutationId: planned.id })
   })
 })

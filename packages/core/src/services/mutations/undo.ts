@@ -10,7 +10,7 @@ import { relabelLines } from './receipts'
 import { bumpMonth } from './budget'
 import { refreshItemStock, refreshReceiptStock, undoStock } from '../stock'
 
-const { changeLog, mutationLog } = schema
+const { changeLog, mutationLog, databaseInfo } = schema
 
 /** Changes whose whole effect is in rows and marks, so taking them back is safe. */
 const CAN_UNDO = new Set([
@@ -44,6 +44,8 @@ export const undoMutations = {
       if (target.userId !== actor.userId) throw new RuleError('not-yours', 'You can only undo your own changes.')
       if (target.undoneBy) return { changedBy: null }
       if (!CAN_UNDO.has(target.name)) throw new RuleError('cannot-undo', 'This change cannot be undone here.')
+      const movedAt = db.select().from(databaseInfo).get()?.recipesMovedAt
+      if (movedAt && target.at < movedAt) throw new RuleError('cannot-undo', 'Changed before recipes moved, so it can’t be undone.')
 
       if (target.name === 'setPantryStock') {
         undoStock(change, mutationId)
