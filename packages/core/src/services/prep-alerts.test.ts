@@ -82,6 +82,22 @@ describe('due alerts', () => {
     expect(dueAlerts(home.db, now)[0]!.body).toBe('Start Marinated chicken now for Tacos at 6:00 pm.')
   })
 
+  it.each([
+    ['16 hours, moved to the evening before', 16, '2026-12-02', 20, 'Start Marinated chicken tonight for tomorrow’s Tacos.'],
+    ['30 hours, the noon before', 30, '2026-12-02', 12, 'Start Marinated chicken now for Tacos on Thursday at 6:00 pm.'],
+  ])('words %s by when it is sent', (_label, hours, day, hour, body) => {
+    const { home } = tacosWith({ kind: 'hours', hours })
+    expect(dueAlerts(home.db, at(day, hour))[0]!.body).toBe(body)
+  })
+
+  it('words an overnight and a 16 hour recipe on one dinner as one alert for tonight', () => {
+    const home = testHousehold()
+    planDinner(home, 'Tacos', [addRecipe(home, 'Marinated chicken', OVERNIGHT), addRecipe(home, 'Pickled onions', { kind: 'hours', hours: 16 })])
+    const alerts = dueAlerts(home.db, at('2026-12-02', 20))
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]!.body).toBe('Start Marinated chicken and Pickled onions tonight for tomorrow’s Tacos.')
+  })
+
   it('makes one alert for two recipes due together', () => {
     const home = testHousehold()
     const first = addRecipe(home, 'Marinated chicken', OVERNIGHT)

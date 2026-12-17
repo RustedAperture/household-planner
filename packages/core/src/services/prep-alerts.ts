@@ -1,6 +1,6 @@
 import { schema, type Database } from '@planner/database'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
-import { addDays, clockText, dayIn, prepSendAt, type Day } from '../domain'
+import { addDays, clockText, dayIn, instantAt, prepSendAt, weekday, type Day } from '../domain'
 import type { Actor, Reader } from './change'
 import { plannedBetween } from './dinners'
 import { recipeRows, recipesToCook } from './recipes'
@@ -9,6 +9,7 @@ const { household, member, prepAlert, pushPhone } = schema
 
 const WINDOW = 60 * 60_000
 const DAYS_AHEAD = 4
+const NIGHT_START = 20 * 60
 
 export interface PushPhone {
   id: string
@@ -29,6 +30,14 @@ export interface PrepAlert {
 }
 
 const namesText = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+
+/** Worded by when it is sent, so a long prep moved to the evening before never reads as today. */
+function bodyOf(names: string, dinner: string, day: Day, sendAt: number, home: { timeZone: string; dinnerTime: number }): string {
+  const time = clockText(home.dinnerTime)
+  if (dayIn(home.timeZone, sendAt) === day) return `Start ${names} now for ${dinner} at ${time}.`
+  if (sendAt === instantAt(home.timeZone, addDays(day, -1), NIGHT_START)) return `Start ${names} tonight for tomorrow’s ${dinner}.`
+  return `Start ${names} now for ${dinner} on ${weekday(day)} at ${time}.`
+}
 
 /** Alerts whose send time is within the last hour and that have not been recorded yet. */
 export function dueAlerts(db: Reader, now: number): PrepAlert[] {
@@ -51,7 +60,6 @@ export function dueAlerts(db: Reader, now: number): PrepAlert[] {
       }
       for (const [sendAt, due] of groups) {
         const names = namesText(due.map((r) => r.name))
-        const isOvernight = library.get(due[0]!.recipeId)!.prepAhead!.kind === 'overnight'
         alerts.push({
           householdId: home.id,
           plannedId: planned.id,
@@ -59,7 +67,7 @@ export function dueAlerts(db: Reader, now: number): PrepAlert[] {
           recipeIds: due.map((r) => r.recipeId),
           sendAt,
           title: 'Prep ahead',
-          body: isOvernight ? `Start ${names} tonight for tomorrow’s ${dinner.name}.` : `Start ${names} now for ${dinner.name} at ${clockText(home.dinnerTime)}.`,
+          body: bodyOf(names, dinner.name, planned.day, sendAt, home),
           url: `/dinner?planned=${planned.id}`,
         })
       }
