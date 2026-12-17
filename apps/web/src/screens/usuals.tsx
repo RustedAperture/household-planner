@@ -1,7 +1,7 @@
 'use client'
 
 import type { MutationInputs, QueryResult } from '@planner/core'
-import { breakfastFoods, foodKey, formatAmount, shortDate } from '@planner/core/domain'
+import { breakfastFoods, foodKey, measureText, shortDate } from '@planner/core/domain'
 import { Pencil, Plus } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
@@ -138,7 +138,7 @@ export function AddBreakfast({ breakfast: b, trip, onClose }: { breakfast: Break
           {foods.map((f) => (
             <Row key={f.name} className="gap-2">
               {!f.isOnList && <CheckBox label={f.name} isOn={picked.includes(f.name)} onChange={() => setPicked(picked.includes(f.name) ? picked.filter((p) => p !== f.name) : [...picked, f.name])} />}
-              <Words title={f.name} sub={[formatAmount(f), stockText(f), f.isOptional && 'optional'].filter(Boolean).join(', ')} />
+              <Words title={f.name} sub={[measureText(f, 'exact'), stockText(f), f.isOptional && 'optional'].filter(Boolean).join(', ')} />
               {f.isOnList && <Badge>On the list</Badge>}
             </Row>
           ))}

@@ -239,11 +239,11 @@ export function Thumb({ id, isOn, className }: { /** Leave out inside a page tha
 }
 
 /** Two or three choices side by side, with one picked. */
-export function Segments<T extends string>({ label, options, value, onChange, isCompact }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; isCompact?: boolean }) {
+export function Segments<T extends string>({ label, options, value, onChange, isCompact, isDisabled }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void; isCompact?: boolean; isDisabled?: boolean }) {
   return (
     <div role="radiogroup" aria-label={label} className={cn('flex rounded-xl bg-track p-1', isCompact && 'rounded-[10px] p-[3px]')}>
       {options.map((option) => (
-        <button key={option} type="button" role="radio" aria-checked={option === value} onClick={() => onChange(option)} className={cn('relative h-11 flex-1 rounded-[9px] px-4 text-[15px] font-medium whitespace-nowrap', option === value ? 'text-foreground' : 'text-muted-foreground')}>
+        <button key={option} type="button" role="radio" aria-checked={option === value} disabled={isDisabled} onClick={() => onChange(option)} className={cn('relative h-11 flex-1 rounded-[9px] px-4 text-[15px] font-medium whitespace-nowrap', option === value ? 'text-foreground' : 'text-muted-foreground')}>
           <Thumb isOn={option === value} />
           <span className="relative">{option}</span>
         </button>

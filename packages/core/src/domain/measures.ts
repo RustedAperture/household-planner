@@ -47,10 +47,13 @@ function nearest(options: readonly Measure[], total: number, within: number): Me
 const largestCupAtMost = (total: number, partsPerCup: 3 | 4) =>
   cups(total).filter((m) => (m.value * partsPerCup) % 1 < EPSILON && m.tsp <= total + EPSILON).reduce<Measure | undefined>((a, m) => (!a || m.tsp > a.tsp ? m : a), undefined)
 
+const largestTspAtMost = (total: number) => TSP_MEASURES.filter((m) => m.tsp <= total + EPSILON).reduce<Measure | undefined>((a, m) => (!a || m.tsp > a.tsp ? m : a), undefined)
+
 function pairFor(total: number): string | undefined {
   const isCupPair = total >= TSP_PER.cup / 4
   const wholeTbsp = Math.floor(total / TSP_PER.tbsp + EPSILON)
-  const bases = isCupPair ? [largestCupAtMost(total, 4), largestCupAtMost(total, 3)] : [wholeTbsp >= 1 ? measure('tbsp', wholeTbsp) : undefined]
+  const spoonBase = wholeTbsp >= 1 ? measure('tbsp', wholeTbsp) : largestTspAtMost(total)
+  const bases = isCupPair ? [largestCupAtMost(total, 4), largestCupAtMost(total, 3)] : [spoonBase]
   for (const base of bases) {
     if (!base) continue
     const rest = nearest(isCupPair ? SPOON_MEASURES : TSP_MEASURES, total - base.tsp, Infinity)
@@ -71,5 +74,5 @@ export function measureText(amount: Amount, measures: Measures): string {
   const all = [...cups(total), ...SPOON_MEASURES]
   const single = nearest(all, total, measures === 'exact' ? 0.02 : 0.15)
   if (single) return text(single)
-  return (measures === 'exact' ? pairFor(total) : undefined) ?? formatAmount(amount)
+  return pairFor(total) ?? formatAmount(amount)
 }

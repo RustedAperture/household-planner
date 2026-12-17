@@ -35,7 +35,7 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
   const markMade = useChange('markMade')
   const undoMade = useChange('undoMade')
   const remove = useChange('removeRecipe')
-  const { measures, change: changeMeasures } = useMeasures(recipe.id, recipe.measures)
+  const { measures, change: changeMeasures, isBusy: isMeasuresBusy } = useMeasures(recipe.id, recipe.measures)
   useEffect(() => setServings(recipe.servings), [recipe.servings])
 
   const isOnTrip = bake?.bakedAt === null
@@ -48,7 +48,7 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
         <span className="flex-1 font-semibold">Servings</span>
         <Stepper label="Servings" value={servings} min={1} max={50} onChange={setServings} />
       </div>
-      {hasSpoonAmounts(ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} />}
+      {hasSpoonAmounts(ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} isBusy={isMeasuresBusy} />}
     </div>
   )
 

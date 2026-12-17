@@ -41,7 +41,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
     if (planned && !planned.isCooked) return setDayServings.run({ plannedId: planned.id, servings: next }).then((done) => !done && setServings(data.servings))
   }
   const recipe = data.recipes.find((r) => r.recipeId === tab) ?? data.recipes[0]
-  const { measures, change: changeMeasures } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
+  const { measures, change: changeMeasures, isBusy: isMeasuresBusy } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
   const openTab = (name: string) => pickTab(name, data.recipes, search)
   const isWholeFromBatch = (r: ShownRecipe) => r.fromBatch >= data.servings
   // A recipe a batch covers part of shows the amounts the server worked out, whatever the stepper says.
@@ -98,7 +98,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
         <div className="flex flex-col gap-[22px]">
           {servingsPicker('flex wide:hidden')}
           {recipe && <RecipeHead recipe={recipe} isWhole={isWholeFromBatch(recipe)} edit={`/recipe/edit?id=${recipe.recipeId}${planned && !isWholeFromBatch(recipe) ? `&planned=${planned.id}` : ''}`} isEditable={!isSavingServings} />}
-          {recipe && !isWholeFromBatch(recipe) && hasSpoonAmounts(recipe.ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} />}
+          {recipe && !isWholeFromBatch(recipe) && hasSpoonAmounts(recipe.ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} isBusy={isMeasuresBusy} />}
           {recipe && !isWholeFromBatch(recipe) && (<>
             {!isEasy && ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
             {toBuy.length > 0 && <Section title={isSplit ? 'To buy' : 'Ingredients'}><Ingredients list={toBuy} isSplit={isSplit} measures={measures} /></Section>}

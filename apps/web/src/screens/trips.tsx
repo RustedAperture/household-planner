@@ -1,6 +1,6 @@
 'use client'
 
-import { addDays, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
+import { addDays, checksFor, formatMoney, listChangesOf, longDate, measureText, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
 import { CalendarPlus, Check, Pencil, Plus, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
@@ -183,7 +183,7 @@ function TripForm({ start, foods }: { start: TripDates; foods: FoodToAdd[] }) {
             {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => typeof food === 'string' ? <Row key={food} className="min-h-[50px] font-medium">{food}</Row> : (
               <Row key={food.name} className="min-h-[50px]">
                 <span className="flex-1 font-medium">{food.name}</span>
-                <span className="text-[15px] text-muted-foreground">{formatAmount(food)}</span>
+                <span className="text-[15px] text-muted-foreground">{measureText(food, 'exact')}</span>
               </Row>
             ))}</Rows></Section>}
           </Column>

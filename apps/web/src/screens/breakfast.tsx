@@ -38,7 +38,7 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
   const timers = useTimers()
   const { markUsedUp, isBusy } = useUsedUp()
   const recipe = b.recipes.find((r) => r.recipeId === tab) ?? b.recipes[0]
-  const { measures, change: changeMeasures } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
+  const { measures, change: changeMeasures, isBusy: isMeasuresBusy } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
   const toBuy = recipe?.ingredients.filter((i) => !i.isAtHome) ?? []
   const atHome = recipe?.ingredients.flatMap((i) => (i.stock ? [{ ...i, stock: i.stock }] : [])) ?? []
   return (
@@ -69,7 +69,7 @@ function Details({ breakfast: b, trip, tab, search }: { breakfast: BreakfastItem
             <div className="flex flex-col gap-1">
               <Link href={`/recipe?id=${recipe.recipeId}`} className="text-lg leading-tight font-semibold text-inherit no-underline">{recipe.name}</Link>
               <span className="text-[15px] text-muted-foreground">{`Amounts for ${formatNumber(recipe.servings)}`}</span>
-              {hasSpoonAmounts(recipe.ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} />}
+              {hasSpoonAmounts(recipe.ingredients) && <MeasuresSwitch measures={measures} onChange={changeMeasures} isBusy={isMeasuresBusy} />}
             </div>
             {recipe.ingredients.length === 0 && <p className="text-muted-foreground">No ingredients yet.</p>}
             {toBuy.length > 0 && <Section title="To buy"><Ingredients list={toBuy} isSplit={false} measures={measures} /></Section>}

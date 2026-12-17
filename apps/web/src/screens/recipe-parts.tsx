@@ -58,14 +58,14 @@ export function useMeasures(recipeId: string, saved: Measures) {
     await update.run({ recipeId, measures: next })
     if (call === latest.current) setPending(null)
   }
-  return { measures: pending?.recipeId === recipeId ? pending.measures : saved, change }
+  return { measures: pending?.recipeId === recipeId ? pending.measures : saved, change, isBusy: update.isBusy }
 }
 
-export function MeasuresSwitch({ measures, onChange }: { measures: Measures; onChange: (measures: Measures) => void }) {
+export function MeasuresSwitch({ measures, onChange, isBusy }: { measures: Measures; onChange: (measures: Measures) => void; isBusy: boolean }) {
   return (
     <div className="flex items-center gap-3">
       <span className="flex-1 font-semibold">Cups &amp; spoons</span>
-      <Segments isCompact label="Cups & spoons" options={['Exact', 'Loose'] as const} value={measures === 'exact' ? 'Exact' : 'Loose'} onChange={(label) => onChange(label === 'Exact' ? 'exact' : 'loose')} />
+      <Segments isCompact isDisabled={isBusy} label="Cups & spoons" options={['Exact', 'Loose'] as const} value={measures === 'exact' ? 'Exact' : 'Loose'} onChange={(label) => onChange(label === 'Exact' ? 'exact' : 'loose')} />
     </div>
   )
 }
