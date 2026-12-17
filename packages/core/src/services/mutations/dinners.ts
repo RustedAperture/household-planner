@@ -19,6 +19,23 @@ const { plannedDinner, pantryMovement } = schema
 const DINNER_TYPES = ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb'] as const
 const stars = z.int().min(1).max(5)
 
+/** In order. An entry with `new` adds that recipe to the library first. */
+const recipesWithNew = z
+  .array(recipeEntry.extend({ new: newRecipe.pick({ name: true, source: true, sourceUrl: true, recipe: true }).extend({ servings: servings.optional() }).optional() }))
+  .min(1)
+  .max(10)
+
+/** Adds the `new` recipes to the library, written for these servings unless they say, and gives back the list to store. */
+function addListed(change: Change, entries: z.output<typeof recipesWithNew>, servings: number) {
+  const recipes = entries.map(({ label, recipeId }) => ({ label, recipeId }))
+  refuseRepeats(recipes)
+  for (const r of entries) {
+    if (r.new) insertRecipe(change, { ...r.new, recipeId: r.recipeId, servings: r.new.servings ?? servings, note: '', tags: [] })
+  }
+  checkRecipes(change, recipes)
+  return recipes
+}
+
 function plannedOn(change: Change, on: string) {
   return change.db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, change.householdId), eq(plannedDinner.day, on), isNull(plannedDinner.removedAt))).get()
 }
@@ -45,20 +62,12 @@ export const dinnerMutations = {
       tags: tags.default([]),
       photoId: id.nullish(),
       /** In order. An entry with `new` adds that recipe to the library first, written for the dinner's servings unless it says. */
-      recipes: z
-        .array(recipeEntry.extend({ new: newRecipe.pick({ name: true, source: true, sourceUrl: true, recipe: true }).extend({ servings: servings.optional() }).optional() }))
-        .min(1)
-        .max(10),
+      recipes: recipesWithNew,
       /** Also plans it for this day. */
       day: day.optional(),
     }),
     run(change, input) {
-      const recipes = input.recipes.map(({ label, recipeId }) => ({ label, recipeId }))
-      refuseRepeats(recipes)
-      for (const r of input.recipes) {
-        if (r.new) insertRecipe(change, { ...r.new, recipeId: r.recipeId, servings: r.new.servings ?? input.servings, note: '', tags: [] })
-      }
-      checkRecipes(change, recipes)
+      const recipes = addListed(change, input.recipes, input.servings)
       change.insert('dinner', {
         id: input.dinnerId,
         name: input.name,
@@ -220,13 +229,24 @@ export const dinnerMutations = {
       usualId: id,
       area: z.enum(['Breakfast', 'Snacks']),
       name,
+      /** Snacks only. */
       kinds: z.array(z.object({ name, foods: z.array(name).min(1).max(20) })).max(20).default([]),
+      /** Breakfasts only, in order. An entry with `new` adds that recipe to the library first, written for 2 servings unless it says. */
+      recipes: recipesWithNew.optional(),
       photoId: id.nullish(),
     }),
-    run(change, { usualId, ...input }) {
-      const fields = { ...input, foodKey: foodKey(input.name) }
-      if (!fields.foodKey) throw new RuleError('bad-name', 'Give it a name.')
-      if (change.find('usual', usualId)) change.update('usual', usualId, { ...fields, removedAt: null })
+    run(change, { usualId, recipes: entries, ...input }) {
+      const key = foodKey(input.name)
+      if (!key) throw new RuleError('bad-name', 'Give it a name.')
+      const isBreakfast = input.area === 'Breakfast'
+      if (isBreakfast && input.kinds.length > 0) throw new RuleError('bad-input', 'A breakfast is made of recipes, not kinds.')
+      if (isBreakfast && !entries) throw new RuleError('bad-input', 'A breakfast needs at least one recipe.')
+      if (!isBreakfast && entries) throw new RuleError('bad-input', 'A snack has kinds, not recipes.')
+      const recipes = entries ? addListed(change, entries, 2) : null
+      const stored = change.find('usual', usualId)
+      // A saved breakfast keeps its key: a moved one has its old item's, and food tracked by level under it must stay so.
+      const fields = { ...input, recipes, foodKey: stored && isBreakfast ? stored.foodKey : key }
+      if (stored) change.update('usual', usualId, { ...fields, removedAt: null })
       else change.insert('usual', { id: usualId, ...fields })
       return { usualId }
     },

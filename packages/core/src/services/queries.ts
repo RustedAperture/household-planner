@@ -274,15 +274,33 @@ export const queries = {
       const next = nextTrip(db, householdId, today)
       const onList = new Set(next ? tripItems(db, householdId, next.id).filter((i) => i.removedAt === null).map((i) => i.foodKey) : [])
       const pantry = pantryItems(db, householdId)
-      const food = (name: string) => {
+      const status = (name: string) => {
         const stock = findByFood(pantry, foodKey(name))
         const isAtHome = isInStock(stock)
-        return { name, isAtHome, isOnList: onList.has(foodKey(name)), stock: isAtHome ? { pantryItemId: stock!.id, trackBy: stock!.trackBy, dinnersLeft: stock!.dinnersLeft, level: stock!.level } : null }
+        return { isAtHome, isOnList: onList.has(foodKey(name)), stock: isAtHome ? { pantryItemId: stock!.id, trackBy: stock!.trackBy, dinnersLeft: stock!.dinnersLeft, level: stock!.level } : null }
       }
-      const isReady = (u: { own: { isAtHome: boolean }; kinds: { missing: string[] }[] }) => u.own.isAtHome || u.kinds.some((k) => k.missing.length === 0)
-      const items = db.select().from(usual).where(and(eq(usual.householdId, householdId), isNull(usual.removedAt))).all().map((u) => ({
+      const food = (name: string) => ({ name, ...status(name) })
+      const byFood = <T extends { food: string }>(list: T[]) => list.filter((i, at) => list.findIndex((o) => foodKey(o.food) === foodKey(i.food)) === at)
+      const library = recipeRows(db, householdId)
+      const breakfast = (u: Row<'usual'>) => {
+        const recipes = (u.recipes ?? []).flatMap(({ recipeId, label }) => {
+          const r = library.get(recipeId)
+          return r ? [{ recipeId, label, name: r.name, servings: r.servings, ingredients: r.recipe.ingredients.map((i) => ({ ...i, ...status(i.food) })), steps: r.recipe.steps }] : []
+        })
+        const ingredients = recipes.flatMap((r) => r.ingredients)
+        return {
+          id: u.id,
+          area: 'Breakfast' as const,
+          name: u.name,
+          photoId: u.photoId,
+          recipes,
+          missing: byFood(ingredients.filter((i) => !i.isOptional && !i.isAtHome)).map((i) => i.food),
+          foods: byFood(ingredients).map((i) => food(i.food)),
+        }
+      }
+      const snack = (u: Row<'usual'>) => ({
         id: u.id,
-        area: u.area,
+        area: 'Snacks' as const,
         name: u.name,
         photoId: u.photoId,
         own: food(u.name),
@@ -290,7 +308,10 @@ export const queries = {
           const foods = k.foods.map(food)
           return { name: k.name, foods, missing: foods.filter((f) => !f.isAtHome).map((f) => f.name) }
         }),
-      }))
+      })
+      const isReady = (u: ReturnType<typeof breakfast> | ReturnType<typeof snack>) =>
+        u.area === 'Breakfast' ? u.missing.length === 0 : u.own.isAtHome || u.kinds.some((k) => k.missing.length === 0)
+      const items = db.select().from(usual).where(and(eq(usual.householdId, householdId), isNull(usual.removedAt))).all().map((u) => (u.area === 'Breakfast' ? breakfast(u) : snack(u)))
       return {
         trip: next ? { id: next.id, shopOn: next.shopOn } : null,
         items: items.sort((a, b) => Number(isReady(b)) - Number(isReady(a)) || a.name.localeCompare(b.name)),

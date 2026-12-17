@@ -122,7 +122,7 @@ describe('undoing a change from before breakfasts moved', () => {
   it('refuses undo of a breakfast change made before the move', () => {
     const home = testHousehold()
     const usualId = randomUUID()
-    home.run(home.alex, 'saveUsual', { usualId, area: 'Breakfast', name: 'Cereal', kinds: [] })
+    home.run(home.alex, 'saveUsual', { usualId, area: 'Breakfast', name: 'Cereal', recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name: 'Cereal', recipe: { ingredients: [{ food: 'Cereal' }], steps: [] } } }] })
     const removed = home.run(home.alex, 'removeUsual', { usualId }, { at: NOON })
     home.db.update(schema.databaseInfo).set({ breakfastsMovedAt: NOON + 1 }).run()
     expect(home.tryRun(home.alex, 'undo', { mutationId: removed.id })).toMatchObject({ ok: false, code: 'cannot-undo', message: 'Changed before breakfasts moved, so it can’t be undone.' })

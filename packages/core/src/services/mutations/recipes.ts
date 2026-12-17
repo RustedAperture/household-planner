@@ -24,7 +24,7 @@ import { today } from '../periods'
 import { mutation } from '../runner'
 import { peopleOf } from '../trips'
 
-const { dinner, plannedDinner, recipe: recipeTable, trip, tripBake, changeLog, mutationLog } = schema
+const { dinner, plannedDinner, recipe: recipeTable, trip, tripBake, usual, changeLog, mutationLog } = schema
 
 const partId = z.string().min(1).max(60)
 
@@ -255,6 +255,8 @@ function refuseIfUsed(change: Change, recipeId: string) {
   const lists = (recipes: readonly { recipeId: string }[] | null) => recipes?.some((r) => r.recipeId === recipeId) ?? false
   const onDinner = db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().find((d) => lists(d.recipes))
   if (onDinner) throw new RuleError('is-used', `This recipe is in ${onDinner.name}. Take it off that dinner first.`)
+  const onBreakfast = db.select().from(usual).where(and(eq(usual.householdId, householdId), isNull(usual.removedAt))).orderBy(usual.name).all().find((u) => lists(u.recipes))
+  if (onBreakfast) throw new RuleError('is-used', `This recipe is in ${onBreakfast.name}. Take it off that breakfast first.`)
   const from = today(db, householdId, change.now)
   const onDay = db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), isNull(plannedDinner.cookedAt))).orderBy(plannedDinner.day).all()
     .find((p) => p.day >= from && lists(p.recipes))
