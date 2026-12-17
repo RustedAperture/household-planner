@@ -347,8 +347,10 @@ export const usual = sqliteTable(
     area: text('area', { enum: ['Breakfast', 'Snacks'] }).notNull(),
     name: text('name').notNull(),
     foodKey: text('food_key').notNull(),
-    /** A salmon bagel and an egg bagel are kinds of bagel, and each needs its own things. */
+    /** Snacks only: kinds of a snack, each needing its own things. Breakfasts have recipes instead. */
     kinds: json<{ name: string; foods: string[] }[]>('kinds').notNull(),
+    /** A breakfast's recipes. Null on snacks. */
+    recipes: json<DinnerRecipe[]>('recipes'),
     photoId: text('photo_id'),
     removedAt: time('removed_at'),
   },
@@ -863,4 +865,6 @@ export const databaseInfo = sqliteTable('database_info', {
   id: text('id').primaryKey(),
   /** When recipes moved out of dinners. Null in a database that started after the move. */
   recipesMovedAt: time('recipes_moved_at'),
+  /** When breakfast kinds became recipes. Null in a database that started after the move. */
+  breakfastsMovedAt: time('breakfasts_moved_at'),
 })

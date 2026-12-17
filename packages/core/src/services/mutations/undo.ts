@@ -44,8 +44,10 @@ export const undoMutations = {
       if (target.userId !== actor.userId) throw new RuleError('not-yours', 'You can only undo your own changes.')
       if (target.undoneBy) return { changedBy: null }
       if (!CAN_UNDO.has(target.name)) throw new RuleError('cannot-undo', 'This change cannot be undone here.')
-      const movedAt = db.select().from(databaseInfo).get()?.recipesMovedAt
-      if (movedAt && target.at < movedAt) throw new RuleError('cannot-undo', 'Changed before recipes moved, so it can’t be undone.')
+      const info = db.select().from(databaseInfo).get()
+      if (info?.recipesMovedAt && target.at < info.recipesMovedAt) throw new RuleError('cannot-undo', 'Changed before recipes moved, so it can’t be undone.')
+      const isBreakfastChange = target.name === 'saveUsual' || target.name === 'removeUsual'
+      if (isBreakfastChange && info?.breakfastsMovedAt && target.at < info.breakfastsMovedAt) throw new RuleError('cannot-undo', 'Changed before breakfasts moved, so it can’t be undone.')
 
       if (target.name === 'setPantryStock') {
         undoStock(change, mutationId)
