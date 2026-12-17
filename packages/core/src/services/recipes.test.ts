@@ -299,6 +299,13 @@ describe('rating', () => {
     expect(read(home.db, home.alex, 'rating', { plannedId: easyDay! }, home.now)).toMatchObject({ note: 'Needs salt', rating: 2 })
   })
 
+  it('keeps the note when only the stars are corrected', () => {
+    const { home, fries, plannedId, tacosMain } = cookedTacos()
+    home.run(home.alex, 'rateDinner', { plannedId, note: 'Crispy' })
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })
+    expect(read(home.db, home.alex, 'rating', { plannedId }, home.now)).toMatchObject({ note: 'Crispy', recipes: [{ rating: 5 }, { rating: 3 }] })
+  })
+
   it('gives a dinner the average stars of its recipes that have any, and an easy dinner its own', () => {
     const { home, fries, plannedId, tacosMain } = cookedTacos()
     home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })

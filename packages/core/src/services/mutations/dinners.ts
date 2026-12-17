@@ -363,7 +363,8 @@ export const dinnerMutations = {
       ratings: z.record(id, stars.nullable()).optional(),
       /** Stars for an easy dinner, which counts only for one. */
       rating: stars.nullable().optional(),
-      note: note.default(''),
+      /** Left out, the note stays as it was. */
+      note: note.optional(),
       /** Corrections to what is left. A batch counts servings, which can be part of one. */
       left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.number().min(0).max(99) })).max(80).default([]),
     }),
@@ -375,7 +376,7 @@ export const dinnerMutations = {
       if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
       const ratings = input.ratings ? Object.fromEntries(Object.entries(input.ratings).filter((entry): entry is [string, number] => entry[1] !== null)) : planned.ratings
       const rating = input.rating === undefined ? planned.rating : input.rating
-      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? rating : null, note: input.note })
+      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? rating : null, note: input.note ?? planned.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
