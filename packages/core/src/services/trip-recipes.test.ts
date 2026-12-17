@@ -83,6 +83,18 @@ describe('a recipe on a trip', () => {
     expect(Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.amount]))).toEqual({ 'Chocolate chips': 1, Walnuts: 100 })
   })
 
+  it('leaves the batch it will make to the trip’s days, not to a day before the trip', () => {
+    const home = testHousehold()
+    const tripId = home.addTrip()
+    const recipeId = addRecipe(home, 'Cookies', COOKIES, 2)
+    const dinnerId = randomUUID()
+    home.run(home.alex, 'addDinner', { dinnerId, name: 'Soup and cookies', type: 'Carb', recipes: [{ label: 'Dessert', recipeId }] })
+    for (const day of ['2026-12-11', '2026-12-13']) home.run(home.alex, 'planDinner', { day, dinnerId })
+    putOnTrip(home, recipeId)
+    home.remake(tripId)
+    expect(Object.fromEntries(home.shopping(tripId).items.map((i) => [i.name, i.amount]))).toEqual({ 'Chocolate chips': 1, Walnuts: 100 })
+  })
+
   it('offers to take its items off when the recipe is taken off the trip', () => {
     const home = testHousehold()
     const tripId = home.addTrip()

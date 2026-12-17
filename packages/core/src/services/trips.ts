@@ -93,7 +93,7 @@ export function planTrip(db: Reader, householdId: string, range: { firstDinner: 
   const unmade = range.id ? bakesOn(db, householdId, range.id).filter((b) => b.bakedAt === null) : []
   const bakes = unmade.map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients }))
   // Made it leaves a batch when a dinner lists the recipe, so those dinners buy none of it fresh.
-  const toMake = new Map(unmade.filter((b) => isListed(db, householdId, b.recipeId)).map((b) => [b.recipeId, b.servings]))
+  const toMake = new Map(unmade.filter((b) => isListed(db, householdId, b.recipeId)).map((b) => [b.recipeId, { servings: b.servings, from: b.day }]))
   const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now, toMake), ...bakes]
   const answers = range.id ? answersOf(db, householdId, range.id) : []
   // "No, we have none" stops counting once it is bought.

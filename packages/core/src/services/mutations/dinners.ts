@@ -378,7 +378,7 @@ export const dinnerMutations = {
       const dinner = change.need('dinner', planned.dinnerId!)
       const isEasy = dinner.type === 'Easy'
       // An app from before recipes had their own stars still sends one rating for the whole dinner.
-      if (!isEasy && input.rating !== undefined) throw new RuleError('bad-input', 'This app is out of date. Reload it, then rate each recipe.')
+      if (!isEasy && input.rating !== undefined) throw new RuleError('bad-input', 'Rate each recipe of this dinner, not the dinner. An app open since before recipes needs reloading.')
       const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
       if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
       const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))

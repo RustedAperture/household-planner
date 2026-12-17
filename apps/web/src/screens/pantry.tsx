@@ -103,6 +103,8 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const { set, isBusy } = useStock(item)
   const update = useChange('updatePantryItem')
   const isCounted = item.trackBy === 'dinners'
+  // A batch can be down to part of a serving, so its last step lands on that part rather than stopping at one.
+  const lowest = item.isBatch ? item.dinnersLeft % 1 || 1 : 1
   return (
     <Sheet title={item.name} isOpen onClose={onClose}>
       {item.usedBy.length > 0 && (
@@ -117,7 +119,7 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
         </Rows>
       )}
       {isCounted ? (
-        <StepperRow label={item.isBatch ? 'Servings left' : 'Dinners left'} isFractional={item.isBatch} value={item.dinnersLeft} min={1} onChange={(dinnersLeft) => set({ dinnersLeft })} />
+        <StepperRow label={item.isBatch ? 'Servings left' : 'Dinners left'} isFractional={item.isBatch} value={item.dinnersLeft} min={lowest} onChange={(dinnersLeft) => set({ dinnersLeft })} />
       ) : (
         <Segments label="Stock" options={['In stock', 'Low'] as const} value={item.level === 'low' ? 'Low' : 'In stock'} onChange={(level) => void set({ level: level === 'Low' ? 'low' : 'in' })} />
       )}

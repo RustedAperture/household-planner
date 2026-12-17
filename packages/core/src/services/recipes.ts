@@ -45,19 +45,17 @@ export function dayRecipes(rows: ReadonlyMap<string, RecipeRow>, planned: Planne
 
 /**
  * The recipes of every day still to cook, with that day's changes, and how much of each a batch covers.
- * `toMake` adds servings of batches not made yet, by recipe.
+ * `toMake` holds batches not made yet, by recipe, with the day they are made.
  */
-export function recipesToCook(db: Reader, householdId: string, first: Day, last: Day, toMake: ReadonlyMap<string, number> = new Map()): Map<string, PlannedRecipe[]> {
+export function recipesToCook(db: Reader, householdId: string, first: Day, last: Day, toMake?: ReadonlyMap<string, { servings: number; from: Day }>): Map<string, PlannedRecipe[]> {
   const rows = recipeRows(db, householdId)
   const days = plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner: d }) =>
     d && planned.cookedAt === null ? [{ plannedId: planned.id, day: planned.day, servings: planned.servings, recipes: dayRecipes(rows, planned, d) }] : [],
   )
-  const left = batchesAtHome(db, householdId)
-  for (const [recipeId, servings] of toMake) left.set(recipeId, (left.get(recipeId) ?? 0) + servings)
-  return planBatches(days, left)
+  return planBatches(days, batchesAtHome(db, householdId), toMake)
 }
 
-export function dinnersToCook(db: Reader, householdId: string, first: Day, last: Day, now: number, toMake?: ReadonlyMap<string, number>): DinnerToCook[] {
+export function dinnersToCook(db: Reader, householdId: string, first: Day, last: Day, now: number, toMake?: ReadonlyMap<string, { servings: number; from: Day }>): DinnerToCook[] {
   const day = dayIn(householdOf(db, householdId).timeZone, now)
   // Dinners before the first day use up batches too.
   const recipes = recipesToCook(db, householdId, first < day ? first : day, last, toMake)
