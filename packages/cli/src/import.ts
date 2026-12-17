@@ -112,20 +112,22 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     ].join('\n\n')
     const sourceUrl = URL.canParse(textOf(recipe, 'Recipe link')) ? textOf(recipe, 'Recipe link') : ''
     const servings = numberOf(recipe, 'Servings')
+    const photoId = await addPhoto(recipe, 'Image', 'dinner')
+    const trimmedNote = note.slice(0, 4000)
     run(recipe, 'addRecipe', {
       recipeId: recipe.id,
       name: recipe.title,
       servings: servings ?? 2,
       source: sourceUrl && new URL(sourceUrl).hostname.replace(/^www\./, ''),
       sourceUrl,
-      note: note.slice(0, 4000),
+      note: isSauce(recipe) ? trimmedNote : '',
       tags: isSauce(recipe) ? ['Sauce'] : [],
-      photoId: await addPhoto(recipe, 'Image', 'dinner'),
+      photoId,
       recipe: { ingredients: ingredients.map(({ food, amount, unit, isOptional }) => ({ food, amount: amount || null, unit, isOptional })), steps: steps.map((text) => ({ text })) },
     })
     if (isSauce(recipe)) {
       if (servings === null) tell('Sauces. Notion does not say how many servings a batch makes, so each is set to 2', recipe.title)
-    } else run(recipe, 'addDinner', { dinnerId: recipe.id, name: recipe.title, type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')), servings: servings ?? 2, recipes: [{ label: 'Main', recipeId: recipe.id }] })
+    } else run(recipe, 'addDinner', { dinnerId: recipe.id, name: recipe.title, type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')), servings: servings ?? 2, note: trimmedNote, photoId, recipes: [{ label: 'Main', recipeId: recipe.id }] })
     imported.Recipes++
   }
   const dinners = recipes.filter((r) => !isSauce(r))

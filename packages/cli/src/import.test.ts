@@ -161,9 +161,11 @@ describe('importing from Notion', () => {
     const pasta = recipes.find((r) => r.name === 'Mushroom pasta')!
     expect(Object.fromEntries(recipes.map((r) => [r.name, r.tags]))).toEqual({ 'Mushroom pasta': [], 'Bean stew': [], 'Air fryer wings': [], 'Mystery bowl': [], 'Sticky sauce': ['Sauce'] })
     expect(pasta).toMatchObject({ id: uuidOf('Mushroom pasta'), source: 'example.com', servings: 2 })
-    expect(pasta.note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
+    expect(pasta.note).toBe('')
+    expect(dinner('Mushroom pasta').note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
+    expect(dinner('Mushroom pasta').photoId).toBe(pasta.photoId)
     expect(pasta.recipe.steps[0]!.text).toBe(`Brown {i:${pasta.recipe.ingredients[0]!.id}} mushrooms.`)
-    expect(readdirSync(path.join(dataDir, 'photos'))).toContain(`${pasta.photoId}.jpg`)
+    expect(readdirSync(path.join(dataDir, 'photos'))).toContain(`${dinner('Mushroom pasta').photoId}.jpg`)
 
     const planned = db.select().from(schema.plannedDinner).orderBy(schema.plannedDinner.day).all()
     expect(planned.map((p) => [p.day, dinners.find((d) => d.id === p.dinnerId)?.name ?? null, p.cookedAt !== null, p.ratings])).toEqual([

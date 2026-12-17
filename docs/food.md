@@ -6,7 +6,7 @@ Breakfast, lunch and snacks follow a rotation that changes with the mood. Nobody
 
 ## What was decided
 
-- The Dinners tab becomes Food, with a switch: Dinners, Breakfast, Snacks, Sauces. Breakfast covers lunch.
+- The Dinners tab becomes Food, with a switch: Dinners, Breakfast, Snacks, Recipes. Breakfast covers lunch.
 - Each item can have kinds, and each kind has its own things to buy. A salmon bagel needs bagels, cream cheese and smoked salmon.
 - "Add to list" asks which kind, or just the item, then shows a checklist. What is at home is unticked. An item with no kinds goes straight on.
 - It goes on the next open trip, with the last price and store. What is already on the list is not added twice. With no open trip, the app offers to start one.
