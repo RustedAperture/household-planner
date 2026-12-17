@@ -20,8 +20,6 @@ function keyBytes(key: string) {
 
 const subscriptionOf = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription()
 
-const FAILED = 'Notifications couldn’t be turned on on this phone.'
-
 export function Notifications() {
   const [status, setStatus] = useState<Status>('checking')
   const [isBusy, setIsBusy] = useState(false)
@@ -40,19 +38,19 @@ export function Notifications() {
     }
   }, [])
 
-  const attempt = async (run: () => Promise<void>) => {
+  const attempt = async (failure: string, run: () => Promise<void>) => {
     setIsBusy(true)
     try {
       await run()
     } catch (error) {
-      toast(error instanceof ApiError ? error.message : FAILED)
+      toast(error instanceof ApiError ? error.message : failure)
     } finally {
       setIsBusy(false)
     }
   }
 
   const turnOn = () =>
-    attempt(async () => {
+    attempt('Notifications couldn’t be turned on on this phone.', async () => {
       // Asked first, straight from the tap: iPhone only shows the question for a tap.
       if ((await Notification.requestPermission()) !== 'granted') return setStatus(Notification.permission === 'denied' ? 'blocked' : 'off')
       const { publicKey } = await call('/api/push')
@@ -64,7 +62,7 @@ export function Notifications() {
     })
 
   const turnOff = () =>
-    attempt(async () => {
+    attempt('Notifications couldn’t be turned off on this phone.', async () => {
       const subscription = await subscriptionOf()
       if (!subscription) return setStatus('off')
       const { endpoint } = subscription
@@ -74,7 +72,7 @@ export function Notifications() {
     })
 
   const sendTest = () =>
-    attempt(async () => {
+    attempt('The test couldn’t be sent.', async () => {
       const subscription = await subscriptionOf()
       if (!subscription) return setStatus('off')
       const { result } = await call('/api/push/test', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ endpoint: subscription.endpoint }) })
