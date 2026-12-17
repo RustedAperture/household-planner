@@ -67,7 +67,7 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 **Same item added twice** stays as two rows with a Check entry. Merge is a person's choice.
 
-**A changed dinner never changes a list by itself.** Nor does a changed recipe, sauce, batch, number of servings or an undo. The open list offers what would be added, changed and removed. "Update list" does exactly what was offered, and "Not now" is remembered for exactly that, so a later change asks again.
+**A changed dinner never changes a list by itself.** Nor does a changed recipe, batch, number of servings or an undo. The open list offers what would be added, changed and removed. "Update list" does exactly what was offered, and "Not now" is remembered for exactly that, so a later change asks again.
 
 **Rows stay put.** Order is department, in the order the household chose in Settings, then store, then creation order. Ticking never moves a row, and skipping moves it to the end of its department. Anything from the other phone that changes a row waits until the rows have not been touched for a moment. So do the checks and the connection banner above them.
 
@@ -102,10 +102,10 @@ A mark is live if its own change is not undone and nobody's removal of it stands
 
 - A dinner's ingredients and steps are one JSON document with stable ids. Step text holds tokens such as `{i:ID}` where an amount goes, so only linked amounts scale.
 - A one-day change is a patch by ingredient and step id on the planned dinner. An all-dates change edits the dinner. Saved from a day with a patch, it takes that patch along. The patches of other days stay.
-- A sauce is a dinner of type `Sauce`. It goes with a dinner for good or for one day, and a batch of it is counted in the pantry. See [sauces.md](sauces.md).
-- A baking recipe is a dinner of type `Baking`. It goes on a shopping trip, never on a day. See [the baking design](superpowers/specs/2026-12-15-baking-design.md).
+- A recipe lives in the shared `recipe` table. A dinner lists recipes, each with a label (`dinner.recipes`), and one planned day can list others. See [recipes.md](recipes.md).
+- Sauces and baking are recipes tagged `Sauce` and `Baking`. Any recipe can be made as a batch, counted in servings in the pantry, or put on a shopping trip. See [the baking design](superpowers/specs/2026-12-15-baking-design.md) for how trips started.
 - Breakfasts and snacks are a rotation, never planned by day. Each can have kinds with their own foods. See [food.md](food.md).
-- Cooking copies the final version onto the planned dinner, with the sauces it used. The first edit of a dinner keeps the original.
+- Cooking copies the final version onto the planned dinner, with the recipes it used. Ratings are per recipe, and a dinner's stars are their average. The first edit of a dinner keeps the original.
 
 ## Receipts and budget
 
@@ -153,7 +153,7 @@ Auth (Better Auth): `user`, `session`, `account`, `verification`, `passkey`, `jw
 
 Household: `household`, `member`, `invite`, `mutation_log`, `change_log`, `photo`.
 Settings: `budget_category`, `budget_amount`, `pay_period_start`, `payment_card`, `store`, `preferred_item`.
-Dinners: `dinner`, `planned_dinner`, `sauce_batch`, `usual` (breakfasts and snacks). Pantry: `pantry_item`, `pantry_movement`.
+Dinners: `recipe`, `dinner`, `planned_dinner`, `recipe_batch`, `usual` (breakfasts and snacks). Pantry: `pantry_item`, `pantry_movement`.
 Shopping: `trip`, `trip_item`, `trip_item_need` (dinner and amount), `item_mark`, `mark_removal`, `check_answer`.
 Receipts: `receipt`, `receipt_line`, `receipt_reading` (photos on their way to a receipt), `product_alias` and `store_alias` (what printed names mean), `price_point` (imported prices without a receipt).
 Money plan: `budget_month`, `budget_row`, `lender`, `agent_budget_grant`.

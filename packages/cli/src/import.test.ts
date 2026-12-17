@@ -145,7 +145,7 @@ async function writeExport() {
 const importNow = (isDryRun: boolean) => runImport({ folder, dataDir, backups, migrationsDir, isDryRun, now: NOW })
 
 describe('importing from Notion', () => {
-  it('brings over dinners, sauces, meals, old and new lists, receipts, prices and the pantry', async () => {
+  it('brings over recipes, dinners, sauces, meals, old and new lists, receipts, prices and the pantry', async () => {
     install()
     await writeExport()
     const { report } = await importNow(false)
@@ -154,21 +154,26 @@ describe('importing from Notion', () => {
     const dinners = db.select().from(schema.dinner).all()
     const dinner = (name: string) => dinners.find((d) => d.name === name)!
 
-    expect(Object.fromEntries(dinners.map((d) => [d.name, d.type]))).toEqual({ 'Mushroom pasta': 'Vegetarian', 'Bean stew': 'Vegetarian protein', 'Air fryer wings': 'Protein', 'Mystery bowl': 'Protein', 'Sticky sauce': 'Sauce' })
-    expect(dinner('Mushroom pasta')).toMatchObject({ id: uuidOf('Mushroom pasta'), source: 'example.com', servings: 2 })
-    expect(dinner('Mushroom pasta').note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
-    expect(dinner('Mushroom pasta').recipe.steps[0]!.text).toBe(`Brown {i:${dinner('Mushroom pasta').recipe.ingredients[0]!.id}} mushrooms.`)
-    expect(readdirSync(path.join(dataDir, 'photos'))).toContain(`${dinner('Mushroom pasta').photoId}.jpg`)
+    expect(Object.fromEntries(dinners.map((d) => [d.name, d.type]))).toEqual({ 'Mushroom pasta': 'Vegetarian', 'Bean stew': 'Vegetarian protein', 'Air fryer wings': 'Protein', 'Mystery bowl': 'Protein' })
+    expect(dinner('Mushroom pasta')).toMatchObject({ id: uuidOf('Mushroom pasta'), servings: 2, recipes: [{ label: 'Main', recipeId: uuidOf('Mushroom pasta') }] })
+
+    const recipes = db.select().from(schema.recipe).all()
+    const pasta = recipes.find((r) => r.name === 'Mushroom pasta')!
+    expect(Object.fromEntries(recipes.map((r) => [r.name, r.tags]))).toEqual({ 'Mushroom pasta': [], 'Bean stew': [], 'Air fryer wings': [], 'Mystery bowl': [], 'Sticky sauce': ['Sauce'] })
+    expect(pasta).toMatchObject({ id: uuidOf('Mushroom pasta'), source: 'example.com', servings: 2 })
+    expect(pasta.note).toBe('Adapted from a made-up site.\n\nHousehold adaptation: Use vegetable stock.')
+    expect(pasta.recipe.steps[0]!.text).toBe(`Brown {i:${pasta.recipe.ingredients[0]!.id}} mushrooms.`)
+    expect(readdirSync(path.join(dataDir, 'photos'))).toContain(`${pasta.photoId}.jpg`)
 
     const planned = db.select().from(schema.plannedDinner).orderBy(schema.plannedDinner.day).all()
-    expect(planned.map((p) => [p.day, dinners.find((d) => d.id === p.dinnerId)?.name ?? null, p.cookedAt !== null, p.rating])).toEqual([
-      ['2026-12-02', 'Mushroom pasta', true, 5],
+    expect(planned.map((p) => [p.day, dinners.find((d) => d.id === p.dinnerId)?.name ?? null, p.cookedAt !== null, p.ratings])).toEqual([
+      ['2026-12-02', 'Mushroom pasta', true, { [uuidOf('Mushroom pasta')]: 5 }],
       ['2026-12-20', 'Air fryer wings', false, null],
       ['2026-12-21', 'Bean stew', false, null],
       ['2026-12-22', null, false, null],
     ])
 
-    expect(planned.map((p) => p.sauceIds)).toEqual([null, [uuidOf('Sticky sauce')], null, null])
+    expect(planned.map((p) => p.recipes?.map((r) => [r.label, r.recipeId]) ?? null)).toEqual([null, [['Main', uuidOf('Air fryer wings')], ['Sauce', uuidOf('Sticky sauce')]], null, null])
 
     const trips = db.select().from(schema.trip).orderBy(schema.trip.shopOn).all()
     expect(trips.map((t) => [t.shopOn, t.lastDinner, t.doneAt !== null])).toEqual([['2026-11-14', '2026-11-28', true], ['2026-11-28', '2026-12-12', true], ['2026-12-19', '2026-12-20', false]])
@@ -204,7 +209,7 @@ describe('importing from Notion', () => {
     expect(report.receiptTotals).toEqual({ found: 6555, confirmed: 1795, toReview: 4760 })
     const notes = Object.fromEntries(report.notes)
     expect(notes['Check the type of these dinners']).toEqual(['Mystery bowl: Protein, but this is only a guess'])
-    expect(notes['Sauces. Notion does not say how many dinners a batch makes, so each is set to one']).toEqual(['Sticky sauce'])
+    expect(notes['Sauces. Notion does not say how many servings a batch makes, so each is set to 2']).toEqual(['Sticky sauce'])
     expect(notes['Notes on dinners that are not cooked. The app has no place for them']).toEqual(['Stew, Monday, December 21: Use the big pot.'])
     expect(notes['Meals that were left out']).toEqual(['Second thoughts: another dinner is already on Tuesday, December 22'])
   })

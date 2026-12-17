@@ -111,18 +111,21 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
       ...(rating !== null && !isRatedOnPlan ? [`Rated ${rating} of 5 in Notion.`] : []),
     ].join('\n\n')
     const sourceUrl = URL.canParse(textOf(recipe, 'Recipe link')) ? textOf(recipe, 'Recipe link') : ''
-    const details = {
+    const servings = numberOf(recipe, 'Servings')
+    run(recipe, 'addRecipe', {
+      recipeId: recipe.id,
       name: recipe.title,
+      servings: servings ?? 2,
       source: sourceUrl && new URL(sourceUrl).hostname.replace(/^www\./, ''),
       sourceUrl,
       note: note.slice(0, 4000),
+      tags: isSauce(recipe) ? ['Sauce'] : [],
       photoId: await addPhoto(recipe, 'Image', 'dinner'),
       recipe: { ingredients: ingredients.map(({ food, amount, unit, isOptional }) => ({ food, amount: amount || null, unit, isOptional })), steps: steps.map((text) => ({ text })) },
-    }
+    })
     if (isSauce(recipe)) {
-      run(recipe, 'addSauce', { sauceId: recipe.id, makes: 1, ...details })
-      tell('Sauces. Notion does not say how many dinners a batch makes, so each is set to one', recipe.title)
-    } else run(recipe, 'addDinner', { dinnerId: recipe.id, type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')), servings: numberOf(recipe, 'Servings') ?? 2, ...details })
+      if (servings === null) tell('Sauces. Notion does not say how many servings a batch makes, so each is set to 2', recipe.title)
+    } else run(recipe, 'addDinner', { dinnerId: recipe.id, name: recipe.title, type: typeOf(recipe, ingredients.map((i) => i.food).join(', ')), servings: servings ?? 2, recipes: [{ label: 'Main', recipeId: recipe.id }] })
     imported.Recipes++
   }
   const dinners = recipes.filter((r) => !isSauce(r))
@@ -169,20 +172,25 @@ export async function importNotion(db: Database, dataDir: string, notion: Notion
     if (!dinnerId) {
       dinnerId = meal.id
       extraDinners.set(foodKey(meal.title), dinnerId)
-      run(meal, 'addDinner', { dinnerId, name: meal.title, type: MEAT.test(meal.title) ? 'Protein' : 'Vegetarian', recipe: { ingredients: [], steps: [] } })
+      run(meal, 'addDinner', {
+        dinnerId,
+        name: meal.title,
+        type: MEAT.test(meal.title) ? 'Protein' : 'Vegetarian',
+        recipes: [{ label: 'Main', recipeId: dinnerId, new: { name: meal.title, source: '', sourceUrl: '', recipe: { ingredients: [], steps: [] } } }],
+      })
       tell('Meals with no recipe in Notion, added as dinners without one', meal.title)
     }
     const { plannedId } = run(meal, 'planDinner', { day, dinnerId }, at)
     plannedIds.set(dinnerId, [...(plannedIds.get(dinnerId) ?? []), { plannedId, day }])
     const served = linksOf(meal, 'Recipe', sauces)
-    if (served.length > 0) run(meal, 'setSauces', { dinnerId, plannedId, scope: 'day', sauceIds: served.map((s) => s.id) }, at)
+    if (served.length > 0) run(meal, 'setRecipes', { dinnerId, plannedId, scope: 'day', recipes: [{ label: 'Main', recipeId: dinnerId }, ...served.map((s) => ({ label: 'Sauce', recipeId: s.id }))] }, at)
 
     const note = textOf(meal, 'Meal notes')
     if (isYes(meal, 'Cooked') && day <= today) {
       run(meal, 'markCooked', { plannedId }, timeOn(day, 19))
       const rating = numberOf(meal, 'Rating')
       if (rating !== null || note) {
-        run(meal, 'rateDinner', { plannedId, rating: rating === null ? null : Math.min(5, Math.max(1, Math.round(rating))), note }, timeOn(day, 20))
+        run(meal, 'rateDinner', { plannedId, ratings: rating === null ? {} : { [dinnerId]: Math.min(5, Math.max(1, Math.round(rating))) }, note }, timeOn(day, 20))
       }
     } else {
       if (day < today) run(meal, 'answerNotCooked', { plannedId }, at)
