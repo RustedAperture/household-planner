@@ -40,10 +40,10 @@ import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesToCook, type RecipeRow } from './recipes'
-import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, sauceFoods } from './stock'
+import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems } from './stock'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
-const { trip, receipt, dinner, plannedDinner, recipe, sauceBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
+const { trip, receipt, dinner, plannedDinner, recipe, recipeBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
 
 const PLAN_DAYS = 14
 
@@ -298,20 +298,20 @@ export const queries = {
     },
   }),
 
-  /** What is left after making a batch: the sauce first, then what it was made from. */
+  /** What is left after making a batch, or a recipe from a trip: the recipe first, then what it was made from. */
   batch: query({
     input: z.object({ batchId: id }),
     run(db, { householdId }, { batchId }) {
-      const batch = db.select().from(sauceBatch).where(and(eq(sauceBatch.householdId, householdId), eq(sauceBatch.id, batchId), isNull(sauceBatch.removedAt))).get()
-      // Baking is counted like a batch, under its trip bake's id.
-      const baked = batch ? undefined : db.select().from(tripBake).where(and(eq(tripBake.householdId, householdId), eq(tripBake.id, batchId), isNull(tripBake.removedAt), isNotNull(tripBake.bakedAt))).get()
-      const recipeId = batch?.sauceId ?? baked?.dinnerId
-      const sauce = recipeId && db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, recipeId))).get()
-      if (!sauce) throw new RuleError('not-found', 'That batch is no longer here.')
+      const batch = db.select().from(recipeBatch).where(and(eq(recipeBatch.householdId, householdId), eq(recipeBatch.id, batchId), isNull(recipeBatch.removedAt))).get()
+      // A recipe made from a trip is counted like a batch, under its trip bake's id.
+      const made = batch ? undefined : db.select().from(tripBake).where(and(eq(tripBake.householdId, householdId), eq(tripBake.id, batchId), isNull(tripBake.removedAt), isNotNull(tripBake.bakedAt))).get()
+      const recipeId = batch?.recipeId ?? made?.recipeId
+      const r = recipeId && recipeRow(db, householdId, recipeId)
+      if (!r) throw new RuleError('not-found', 'That batch is no longer here.')
       const moved = new Set(db.select({ itemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${batchMovement(batchId, '')}%`))).all().map((m) => m.itemId))
-      const isSauce = (i: { foodKeys: string[] }) => i.foodKeys.includes(foodKey(sauce.name))
-      const left = pantryItems(db, householdId).filter((i) => moved.has(i.id) && i.trackBy === 'dinners').sort((a, b) => Number(isSauce(b)) - Number(isSauce(a)))
-      return { batchId, name: sauce.name, isBaking: baked !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })) }
+      const isBatch = (i: { recipeId: string | null }) => i.recipeId === r.id
+      const left = pantryItems(db, householdId).filter((i) => moved.has(i.id) && i.trackBy === 'dinners').sort((a, b) => Number(isBatch(b)) - Number(isBatch(a)))
+      return { batchId, name: r.name, isFromTrip: made !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })) }
     },
   }),
 
@@ -388,18 +388,23 @@ export const queries = {
     run(db, { householdId }, { plannedId }) {
       const found = db.select({ planned: plannedDinner, dinner }).from(plannedDinner).innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId))).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, plannedId), isNull(plannedDinner.removedAt))).get()
       if (!found) throw new RuleError('not-found', 'That dinner is no longer here.')
-      const own = found.dinner.type === 'Easy' ? [easyFood(db, householdId, found.dinner)] : (found.planned.cooked?.recipe ?? found.dinner.recipe).ingredients.map((i) => foodKey(i.food))
-      const foods = [...own, ...sauceFoods(found.planned)]
+      const { planned, dinner: d } = found
+      const isEasy = d.type === 'Easy'
+      const made: CookedRecipe[] = planned.cooked
+        ? cookedRecipes(planned.cooked, d.id)
+        : dayRecipes(recipeRows(db, householdId), planned, d).map(({ recipeId, label, name, recipe: fresh }) => ({ recipeId, label, name, recipe: fresh, fromBatch: 0 }))
+      const foods = [...(isEasy ? [easyFood(db, householdId, d)] : []), ...made.flatMap((r) => r.recipe.ingredients.map((i) => foodKey(i.food)))]
       const pantry = pantryItems(db, householdId)
-      const left = [...itemsUsed(db, found.planned, foods, pantry)].filter((i) => i.trackBy === 'dinners')
-      const { planned } = found
+      const batches = pantry.filter((i) => made.some((r) => r.fromBatch > 0 && r.recipeId === i.recipeId))
+      const left = [...itemsUsed(db, planned, foods, pantry), ...batches].filter((i) => i.trackBy === 'dinners')
       return {
         plannedId,
-        dinnerId: found.dinner.id,
-        name: found.dinner.name,
-        isEasy: found.dinner.type === 'Easy',
+        dinnerId: d.id,
+        name: d.name,
+        isEasy,
         isCooked: planned.cookedAt !== null,
         rating: planned.rating,
+        recipes: isEasy ? [] : made.map(({ recipeId, label, name }) => ({ recipeId, label, name, rating: planned.ratings?.[recipeId] ?? null })),
         note: planned.note,
         left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0 })),
       }
@@ -431,7 +436,7 @@ export const queries = {
             isUseSoon: isUseSoon(db, i),
             note: i.note,
             usedBy: dinners
-              .filter((p) => foods.get(p)!.some((food) => i.foodKeys.includes(food)))
+              .filter((p) => (i.recipeId ? (recipes.get(p.planned.id) ?? []).some((r) => r.recipeId === i.recipeId && r.fromBatch > 0) : foods.get(p)!.some((food) => i.foodKeys.includes(food))))
               .map(({ planned, dinner: d }) => ({ plannedId: planned.id, day: planned.day, name: d!.name })),
           })),
       }

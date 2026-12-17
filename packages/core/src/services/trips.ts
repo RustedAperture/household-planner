@@ -88,7 +88,8 @@ export const askKey = (food: string) => `ask:${food}`
 /** What the trip's dinners need, after what is at home. Items to keep on hand are added at the end. */
 export function planTrip(db: Reader, householdId: string, range: { firstDinner: string; lastDinner: string; id?: string }, now: number) {
   const { timeZone } = householdOf(db, householdId)
-  const items = pantryItems(db, householdId)
+  // Batches cover their recipe through dinnersToCook, never an ingredient by name.
+  const items = pantryItems(db, householdId).filter((i) => i.recipeId === null)
   const bakes = range.id ? bakesOn(db, householdId, range.id).filter((b) => b.bakedAt === null).map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients })) : []
   const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now), ...bakes]
   const answers = range.id ? answersOf(db, householdId, range.id) : []

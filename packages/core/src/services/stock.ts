@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
-import { countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch } from '../domain'
+import { cookedRecipes, countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch } from '../domain'
 import type { Change, Reader, Row } from './change'
 import { isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, standIns, type TripItemRow } from './items'
@@ -30,7 +30,8 @@ const movementsOf = (db: Reader, householdId: string, pantryItemId: string) =>
 export const isUseSoon = (db: Reader, item: PantryRow): boolean =>
   item.useSoonSince !== null && isStillUseSoon(movementsOf(db, item.householdId, item.id), item.useSoonSince, item.trackBy)
 
-export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.foodKeys.includes(food))
+/** A recipe's batch is found by its recipe, never by a food's name, so bought salsa is not the salsa recipe. */
+export const findByFood = (items: readonly PantryRow[], food: string) => items.find((i) => i.recipeId === null && i.foodKeys.includes(food))
 
 /** Whether there is any of it at home. */
 export const isInStock = (item: PantryRow | undefined): boolean => item !== undefined && (item.trackBy === 'level' ? item.level === 'in' || item.level === 'low' : (item.dinnersLeft ?? 0) > 0)
@@ -112,21 +113,24 @@ export function itemsUsed(db: Reader, planned: Row<'plannedDinner'>, foods: read
 }
 
 /**
- * Takes one dinner off each counted item a cooked dinner used. It is written down even when none is
- * left, because a purchase made before it may still be waiting on someone's phone.
+ * Takes one dinner off each counted item a cooked dinner used, and the servings a batch covered off
+ * that batch. It is written down even when none is left, because a purchase made before it may still
+ * be waiting on someone's phone.
  */
 export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[]) {
   const dinner = change.need('dinner', planned.dinnerId!)
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
-  const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : planned.cooked!.recipe.ingredients.map((i) => foodKey(i.food))
-  for (const item of itemsUsed(change.db, planned, [...own, ...sauceFoods(planned)], items)) {
+  const recipes = cookedRecipes(planned.cooked!, dinner.id)
+  const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : []
+  const foods = [...own, ...recipes.flatMap((r) => r.recipe.ingredients.map((i) => foodKey(i.food)))]
+  for (const item of itemsUsed(change.db, planned, foods, items)) {
     if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
   }
+  for (const r of recipes.filter((r) => r.fromBatch > 0)) {
+    const item = items.find((i) => i.recipeId === r.recipeId)
+    if (item) setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: r.fromBatch, at: planned.cookedAt! })
+  }
 }
-
-/** What a cooked dinner's sauces used: the ingredients of a fresh one, and one dinner from a batch. */
-export const sauceFoods = (planned: Row<'plannedDinner'>): string[] =>
-  (planned.cooked?.sauces ?? []).flatMap((s) => [...(s.isFresh ? s.recipe.ingredients.map((i) => foodKey(i.food)) : []), ...(s.isFresh && s.makes === 1 ? [] : [foodKey(s.name)])])
 
 export const batchMovement = (batchId: string, itemId: string) => `batch:${batchId}:${itemId}`
 
@@ -142,15 +146,24 @@ function restoreLevel(change: Change, itemId: string) {
   change.update('pantryItem', itemId, { trackBy: 'level' })
 }
 
-/** Puts a batch of sauce in the pantry, counted in dinners. */
-export function addBatch(change: Change, movementId: string, name: string, makes: number, at: number): PantryRow {
-  const item = pantryItemFor(change, name, 'Deli')
+/** The pantry item that holds a recipe's batches, made the first time a batch of it is. */
+export function batchItemFor(change: Change, recipe: Row<'recipe'>): PantryRow {
+  const found = pantryItems(change.db, change.householdId).find((i) => i.recipeId === recipe.id)
+  if (found) return found
+  const id = randomUUID()
+  change.insert('pantryItem', { id, name: recipe.name, foodKeys: [foodKey(recipe.name)], place: placeFor(recipe.name, 'Deli'), trackBy: 'dinners', recipeId: recipe.id })
+  return change.need('pantryItem', id)
+}
+
+/** Puts a batch of a recipe in the pantry, counted in servings. */
+export function addBatch(change: Change, movementId: string, recipe: Row<'recipe'>, servings: number, at: number): PantryRow {
+  const item = batchItemFor(change, recipe)
   if (item.trackBy === 'level') {
     // Earlier purchases were never used up one by one, so the count starts at the batch.
     change.update('pantryItem', item.id, { trackBy: 'dinners' })
     setMovement(change, fromLevel(item.id), { pantryItemId: item.id, kind: 'counted', amount: 0, at: at - 1 })
   }
-  setMovement(change, movementId, { pantryItemId: item.id, kind: 'bought', amount: makes, at })
+  setMovement(change, movementId, { pantryItemId: item.id, kind: 'bought', amount: servings, at })
   return item
 }
 

@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
 import { and, eq, isNull, like } from 'drizzle-orm'
 import { z } from 'zod'
-import { foodKey } from '../../domain'
+import { cookedRecipes, foodKey } from '../../domain'
 import { RuleError, type Change } from '../change'
 import { day, id, name, note, servings, tags } from '../inputs'
 import { standIns } from '../items'
 import { today } from '../periods'
+import { recipesToCook } from '../recipes'
 import { mutation } from '../runner'
 import { addBatch, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { bakesOn, latestBake, nextTrip } from '../trips'
@@ -15,6 +16,7 @@ import { checkRecipes, details, insertRecipe, needPlanned, needRecipe, newRecipe
 const { plannedDinner, pantryMovement } = schema
 
 const DINNER_TYPES = ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb'] as const
+const stars = z.int().min(1).max(5)
 
 function plannedOn(change: Change, on: string) {
   return change.db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, change.householdId), eq(plannedDinner.day, on), isNull(plannedDinner.removedAt))).get()
@@ -109,16 +111,16 @@ export const dinnerMutations = {
     },
   }),
 
-  /** Puts a baking recipe on the next shopping trip. The list offers what it needs; it never changes by itself. */
-  bakeThisTrip: mutation({
+  /** Puts a recipe on the next shopping trip. The list offers what it needs; it never changes by itself. */
+  putOnTrip: mutation({
     area: 'dinners',
-    input: z.object({ bakeId: id, dinnerId: id }),
-    run(change, { bakeId, dinnerId }) {
-      needRecipe(change, dinnerId)
+    input: z.object({ bakeId: id, recipeId: id }),
+    run(change, { bakeId, recipeId }) {
+      needRecipe(change, recipeId)
       const next = nextTrip(change.db, change.householdId, today(change.db, change.householdId, change.now))
       if (!next) throw new RuleError('no-trip', 'Start a shopping trip first.')
-      if (bakesOn(change.db, change.householdId, next.id).some((b) => b.dinnerId === dinnerId && b.bakedAt === null)) throw new RuleError('already-on-trip', 'It is already on this trip.')
-      change.insert('tripBake', { id: bakeId, tripId: next.id, dinnerId, createdAt: change.now })
+      if (bakesOn(change.db, change.householdId, next.id).some((b) => b.recipeId === recipeId && b.bakedAt === null)) throw new RuleError('already-on-trip', 'It is already on this trip.')
+      change.insert('tripBake', { id: bakeId, tripId: next.id, recipeId, createdAt: change.now })
       return { bakeId, tripId: next.id }
     },
   }),
@@ -129,7 +131,7 @@ export const dinnerMutations = {
     run(change, { bakeId }) {
       const bake = change.need('tripBake', bakeId)
       if (bake.removedAt !== null) return
-      if (bake.bakedAt !== null) throw new RuleError('baked', 'It is already baked. Undo that first.')
+      if (bake.bakedAt !== null) throw new RuleError('made', 'It is already made. Undo Made it first.')
       if (change.need('trip', bake.tripId).doneAt !== null) throw new RuleError('changed-since', 'Shopping is done on that trip.')
       change.update('tripBake', bakeId, { removedAt: change.now })
     },
@@ -155,15 +157,15 @@ export const dinnerMutations = {
     },
   }),
 
-  /** Sauce made on its own. Its ingredients come out of the pantry and the batch goes in. */
+  /** A whole recipe made on its own. Its ingredients come out of the pantry and its servings go in. */
   makeBatch: mutation({
     area: 'dinners',
-    input: z.object({ batchId: id, sauceId: id }),
-    run(change, { batchId, sauceId }) {
-      const sauce = needSauce(change, sauceId)
-      change.insert('sauceBatch', { id: batchId, sauceId, foods: [...new Set(sauce.recipe.ingredients.map((i) => foodKey(i.food)))], makes: sauce.makes, madeAt: change.now, madeBy: change.actor.userId })
-      takeBatch(change, change.need('sauceBatch', batchId), pantryItems(change.db, change.householdId))
-      addBatch(change, batchMovement(batchId, 'made'), sauce.name, sauce.makes, change.now)
+    input: z.object({ batchId: id, recipeId: id }),
+    run(change, { batchId, recipeId }) {
+      const recipe = needRecipe(change, recipeId)
+      change.insert('recipeBatch', { id: batchId, recipeId, foods: [...new Set(recipe.recipe.ingredients.map((i) => foodKey(i.food)))], servings: recipe.servings, madeAt: change.now, madeBy: change.actor.userId })
+      takeBatch(change, change.need('recipeBatch', batchId), pantryItems(change.db, change.householdId))
+      addBatch(change, batchMovement(batchId, 'made'), recipe, recipe.servings, change.now)
       return { batchId }
     },
   }),
@@ -172,31 +174,35 @@ export const dinnerMutations = {
     area: 'dinners',
     input: z.object({ batchId: id }),
     run(change, { batchId }) {
-      const batch = change.need('sauceBatch', batchId)
+      const batch = change.need('recipeBatch', batchId)
       if (batch.removedAt !== null) return
-      change.update('sauceBatch', batchId, { removedAt: change.now })
+      change.update('recipeBatch', batchId, { removedAt: change.now })
       takeBack(change, batchMovement(batchId, ''))
     },
   }),
 
-  /** Takes one off each counted food of the recipe on its latest trip, as making a sauce batch does. */
-  markBaked: mutation({
+  /**
+   * Made it, for the recipe on its latest trip: one off each counted food, as a batch takes. When a
+   * dinner lists the recipe, it is a batch for those dinners too.
+   */
+  markMade: mutation({
     area: 'dinners',
-    input: z.object({ dinnerId: id }),
-    run(change, { dinnerId }) {
-      const baking = needRecipe(change, dinnerId)
-      const latest = latestBake(change.db, change.householdId, dinnerId)
-      if (!latest) throw new RuleError('not-on-trip', 'Put it on a shopping trip first.')
-      if (latest.bakedAt !== null) throw new RuleError('baked', 'It is already baked. Put it on a trip again first.')
+    input: z.object({ recipeId: id }),
+    run(change, { recipeId }) {
+      const recipe = needRecipe(change, recipeId)
+      const latest = latestBake(change.db, change.householdId, recipeId)
+      if (!latest) throw new RuleError('not-on-trip', 'Put it on a trip first.')
+      if (latest.bakedAt !== null) throw new RuleError('made', 'It is already made. Put it on a trip again first.')
       const swapped = standIns(change.db, change.householdId).filter((s) => s.plannedId === latest.id)
-      const foods = [...new Set(baking.recipe.ingredients.map((i) => foodKey(i.food)).map((food) => foodKey(swapped.find((s) => s.food === food)?.name ?? food)))]
+      const foods = [...new Set(recipe.recipe.ingredients.map((i) => foodKey(i.food)).map((food) => foodKey(swapped.find((s) => s.food === food)?.name ?? food)))]
       change.update('tripBake', latest.id, { bakedAt: change.now, bakedBy: change.actor.userId, foods })
       takeBatch(change, { id: latest.id, foods, madeAt: change.now }, pantryItems(change.db, change.householdId))
+      if (isListed(change, recipeId)) addBatch(change, batchMovement(latest.id, 'made'), recipe, recipe.servings, change.now)
       return { bakeId: latest.id }
     },
   }),
 
-  undoBaked: mutation({
+  undoMade: mutation({
     area: 'dinners',
     input: z.object({ bakeId: id }),
     run(change, { bakeId }) {
@@ -320,16 +326,10 @@ export const dinnerMutations = {
       if (!planned.dinnerId) throw new RuleError('eating-out', 'Nothing is cooked on this day.')
       if (planned.day > today(change.db, change.householdId, change.now)) throw new RuleError('too-early', 'This dinner is planned for a later day.')
       const dinner = change.need('dinner', planned.dinnerId)
-      const { servings: count, ...recipe } = recipeOn(planned, dinner)
-      const served = sauceIdsOn(planned, dinner).flatMap((sauceId) => {
-        const sauce = change.need('dinner', sauceId)
-        return sauce.removedAt === null ? [sauce] : []
-      })
-      const batches = batchesAtHome(change.db, change.householdId, served)
-      const sauces = served.map((s) => ({ ...sauceFor(toSauce(s), count, dinner.servings), isFresh: batches.get(s.id)! <= 0 }))
-      change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: count, recipe, ...(sauces.length > 0 && { sauces }) } })
-      // A moment before the dinner, so this dinner's own share comes off it.
-      for (const s of sauces) if (s.isFresh && s.makes > 1) addBatch(change, cookMovement(plannedId, `made:${s.sauceId}`), s.name, s.makes, change.now - 1)
+      // Only this day, so it takes the batch even if an earlier day was never marked cooked.
+      const made = recipesToCook(change.db, change.householdId, planned.day, planned.day).get(plannedId) ?? []
+      const recipes = made.map(({ recipeId, label, name, fresh, fromBatch }) => ({ recipeId, label, name, recipe: fresh, fromBatch }))
+      change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: planned.servings, recipes } })
       takeCooked(change, change.need('plannedDinner', plannedId), pantryItems(change.db, change.householdId))
     },
   }),
@@ -359,15 +359,22 @@ export const dinnerMutations = {
     area: 'dinners',
     input: z.object({
       plannedId: id,
-      rating: z.int().min(1).max(5).nullable(),
+      /** Stars for each recipe cooked that day. Null means none. */
+      ratings: z.record(id, stars.nullable()).default({}),
+      /** Stars for an easy dinner, which counts only for one. */
+      rating: stars.nullable().default(null),
       note: note.default(''),
-      /** Corrections to what is left. */
-      left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.int().min(0).max(99) })).max(80).default([]),
+      /** Corrections to what is left. A batch counts servings, which can be part of one. */
+      left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.number().min(0).max(99) })).max(80).default([]),
     }),
     run(change, input) {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
-      change.update('plannedDinner', planned.id, { rating: input.rating, note: input.note })
+      const dinner = change.need('dinner', planned.dinnerId!)
+      const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
+      if (Object.keys(input.ratings).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
+      const ratings = Object.fromEntries(Object.entries(input.ratings).filter((entry): entry is [string, number] => entry[1] !== null))
+      change.update('plannedDinner', planned.id, { ratings, rating: dinner.type === 'Easy' ? input.rating : null, note: input.note })
       for (const { pantryItemId, dinnersLeft } of input.left) {
         if (change.need('pantryItem', pantryItemId).dinnersLeft === dinnersLeft) continue
         setMovement(change, `count:${change.mutationId}:${pantryItemId}`, { pantryItemId, kind: 'counted', amount: dinnersLeft, at: change.now })
@@ -375,6 +382,9 @@ export const dinnerMutations = {
     },
   }),
 }
+
+const isListed = (change: Change, recipeId: string) =>
+  change.db.select().from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), isNull(schema.dinner.removedAt))).all().some((d) => d.recipes.some((r) => r.recipeId === recipeId))
 
 /** Forgets everything one dinner or batch did to the pantry. */
 function takeBack(change: Change, movementsOf: string) {

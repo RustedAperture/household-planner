@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { listChangesOf } from '../domain'
 import { read } from '../index'
@@ -18,18 +17,10 @@ function edit(home: Home, plannedId: string, scope: 'all' | 'day', amount: numbe
   return home.tryRun(home.alex, 'editRecipe', { recipeId, plannedId, scope, servings, recipe, seenRev: seenRev ?? rev })
 }
 
-/** Marks a day cooked as it is planned now. Editing only reads what was cooked, not the pantry. */
+/** Cooks a day on the 13th, the first day these tests plan, so every day up to then can be cooked. */
 function cook(home: Home, plannedId: string) {
-  const { dinner, servings, recipes } = dinnerOn(home, plannedId)
-  const cooked = {
-    name: dinner.name,
-    servings,
-    recipes: recipes.map(({ recipeId, label, name, fromBatch, ingredients, steps }) => ({
-      recipeId, label, name, fromBatch,
-      recipe: { ingredients: ingredients.map(({ id, food, amount, unit }) => ({ id, food, amount, unit })), steps: steps.map(({ id, text }) => ({ id, text })) },
-    })),
-  }
-  home.db.update(schema.plannedDinner).set({ cookedAt: home.now, cookedBy: home.alex.userId, cooked }).where(eq(schema.plannedDinner.id, plannedId)).run()
+  home.setNow(NOON + 12 * DAY)
+  home.run(home.alex, 'markCooked', { plannedId })
 }
 
 function plannedTwice() {
