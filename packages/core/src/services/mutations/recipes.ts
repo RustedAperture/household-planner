@@ -83,14 +83,14 @@ export function needRecipe(change: Change, recipeId: string) {
   return found
 }
 
-/** Every recipe must be in the library, and a dinner lists each one once. */
+/** Every recipe must be in the library, and each goes in once. */
 export function checkRecipes(change: Change, recipes: readonly { recipeId: string }[]) {
   refuseRepeats(recipes)
   for (const r of recipes) needRecipe(change, r.recipeId)
 }
 
 export function refuseRepeats(recipes: readonly { recipeId: string }[]) {
-  if (new Set(recipes.map((r) => r.recipeId)).size !== recipes.length) throw new RuleError('bad-input', 'A dinner lists each recipe once.')
+  if (new Set(recipes.map((r) => r.recipeId)).size !== recipes.length) throw new RuleError('bad-input', 'Each recipe goes in once.')
 }
 
 /** Refuses to overwrite text that changed after the person opened it, and says whose change it was. */

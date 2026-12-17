@@ -244,8 +244,8 @@ export const dinnerMutations = {
       if (!isBreakfast && entries) throw new RuleError('bad-input', 'A snack has kinds, not recipes.')
       const recipes = entries ? addListed(change, entries, 2) : null
       const stored = change.find('usual', usualId)
-      // A saved breakfast keeps its key: a moved one has its old item's, and food tracked by level under it must stay so.
-      const fields = { ...input, recipes, foodKey: stored && isBreakfast ? stored.foodKey : key }
+      // A saved breakfast keeps its key: a moved one has its old item's, and food tracked by level under it must stay so. A snack turned breakfast starts afresh.
+      const fields = { ...input, recipes, foodKey: stored?.area === 'Breakfast' && isBreakfast ? stored.foodKey : key }
       if (stored) change.update('usual', usualId, { ...fields, removedAt: null })
       else change.insert('usual', { id: usualId, ...fields })
       return { usualId }

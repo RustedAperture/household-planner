@@ -155,11 +155,28 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('setRecipes', { dinnerId: pasta.dinnerId, plannedId: tomorrow, scope: 'day', recipes: [...pasta.recipes, { label: 'Sauce', recipeId: dressing }, { label: 'Sauce', recipeId: peanut }] })
   for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
   run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
-  const usual = (area: 'Breakfast' | 'Snacks', name: string, kinds: [string, string[]][] = []) => run('saveUsual', { usualId: randomUUID(), area, name, kinds: kinds.map(([kind, foods]) => ({ name: kind, foods })) })
-  usual('Breakfast', 'Bagels', [['Salmon bagel', ['Bagels', 'Cream cheese', 'Smoked salmon']], ['Egg bagel', ['Bagels', 'Eggs', 'Bacon', 'Lettuce', 'Tomatoes']]])
-  usual('Breakfast', 'Yogurt', [['Yogurt bowl', ['Yogurt', 'Berries', 'Granola']]])
-  usual('Breakfast', 'Cereal')
-  for (const name of ['Popcorn', 'Potato chips', 'Trail mix']) usual('Snacks', name)
+  const snack = (name: string) => run('saveUsual', { usualId: randomUUID(), area: 'Snacks', name })
+  const breakfast = (name: string, recipes: { label: string; name: string; servings?: number; parts: Part[]; steps?: string[] }[]) =>
+    run('saveUsual', {
+      usualId: randomUUID(),
+      area: 'Breakfast',
+      name,
+      recipes: recipes.map((r) => ({
+        label: r.label,
+        recipeId: randomUUID(),
+        new: { name: r.name, servings: r.servings, recipe: { ingredients: r.parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: (r.steps ?? []).map((text) => ({ text })) } },
+      })),
+    })
+  const single = (name: string, foods: string[]) => breakfast(name, [{ label: 'Main', name, parts: foods.map((food): Part => [food, null]) }])
+  single('Salmon bagel', ['Bagels', 'Cream cheese', 'Smoked salmon'])
+  single('Egg bagel', ['Bagels', 'Eggs', 'Bacon', 'Lettuce', 'Tomatoes'])
+  single('Yogurt bowl', ['Yogurt', 'Berries', 'Granola'])
+  single('Cereal', ['Cereal'])
+  breakfast('Pancake breakfast', [
+    { label: 'Main', name: 'Pancakes', servings: 4, parts: [['Flour', 200, 'g'], ['Milk', 300, 'ml'], ['Eggs', 2], ['Butter', 20, 'g']], steps: ['Whisk 200 g flour, 300 ml milk and 2 eggs into a smooth batter.', 'Fry in 20 g butter until golden on both sides.'] },
+    { label: 'Side', name: 'Fruit salad', parts: [['Apples', 2], ['Berries', 150, 'g']], steps: ['Chop the apples and toss with the berries.'] },
+  ])
+  for (const name of ['Popcorn', 'Potato chips', 'Trail mix']) snack(name)
   for (const name of ['Bagels', 'Cream cheese', 'Cereal', 'Popcorn']) run('addPantryItem', { name, trackBy: 'level', level: 'in' })
 
   const tripId = randomUUID()

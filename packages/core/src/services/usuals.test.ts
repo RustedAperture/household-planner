@@ -104,6 +104,23 @@ describe('breakfasts and snacks', () => {
     expect(home.pantry()).toEqual({ Cereal: 'in' })
   })
 
+  it('tracks a snack saved as a breakfast under the breakfast’s own name', () => {
+    const home = testHousehold()
+    const usualId = randomUUID()
+    home.run(home.alex, 'saveUsual', { usualId, area: 'Snacks', name: 'Cereal' })
+    home.run(home.alex, 'saveUsual', { usualId, area: 'Breakfast', name: 'Muesli', recipes: [newRecipe('Main', 'Muesli', [{ food: 'Muesli' }])] })
+    const itemId = home.addItem(home.addTrip(), 'Muesli')
+    home.run(home.alex, 'tickItem', { itemId, seen: [] })
+    expect(home.pantry()).toEqual({ Muesli: 'in' })
+  })
+
+  it('refuses a repeated recipe without calling it a dinner', () => {
+    const home = testHousehold()
+    const recipeId = addRecipe(home, 'Bagels')
+    const result = home.tryRun(home.alex, 'saveUsual', { usualId: randomUUID(), area: 'Breakfast', name: 'Bagels', recipes: [{ label: 'Main', recipeId }, { label: 'Side', recipeId }] })
+    expect(!result.ok && result.message).toBe('Each recipe goes in once.')
+  })
+
   it('uses the next open list, and a past one only if it was never shopped', () => {
     const home = bagels()
     expect(usuals(home).trip).toBeNull()
