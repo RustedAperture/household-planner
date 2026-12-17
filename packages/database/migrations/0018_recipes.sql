@@ -48,7 +48,8 @@ WHERE s.type = 'Sauce';
 INSERT INTO `recipe` (household_id, id, name, servings, source, source_url, is_own, recipe, original, note, tags, photo_id, created_at, removed_at)
 SELECT d.household_id, d.id, d.name,
 	CASE WHEN d.type = 'Sauce' THEN d.makes * m.servings ELSE d.servings END,
-	d.source, d.source_url, d.is_own, d.recipe, d.original,
+	d.source, d.source_url, d.is_own, d.recipe,
+	CASE WHEN d.type = 'Sauce' AND d.original IS NOT NULL THEN json_set(d.original, '$.servings', d.makes * m.servings) ELSE d.original END,
 	CASE WHEN d.type IN ('Sauce', 'Baking') THEN d.note ELSE '' END,
 	CASE d.type WHEN 'Sauce' THEN '["Sauce"]' WHEN 'Baking' THEN '["Baking"]' ELSE '[]' END,
 	d.photo_id, d.created_at, d.removed_at

@@ -20,6 +20,7 @@ function migrationsUpTo(tag: string) {
 }
 
 const recipe = (food: string) => JSON.stringify({ ingredients: [{ id: 'i', food, amount: 1, unit: '' }], steps: [{ id: 's', text: `Make ${food}` }] })
+const original = (food: string, servings: number) => JSON.stringify({ recipe: JSON.parse(recipe(food)) as unknown, servings })
 const dayChange = { ingredients: { i: { amount: 2 } } }
 
 let db: Database
@@ -32,13 +33,15 @@ beforeAll(() => {
   db.sqlite.exec(`
     INSERT INTO household (id, name, time_zone, dinners_per_week, gym_days, favourite_sources, agent_access, created_at)
       VALUES ('h', 'Maple house', 'America/Toronto', '{}', '[]', '[]', '{"dinners":true,"shopping":true,"receipts":true,"pantry":true,"settings":false}', 0);
-    INSERT INTO dinner (household_id, id, name, type, servings, makes, sauce_ids, source, recipe, note, tags, created_at) VALUES
-      ('h', 'tacos', 'Tacos', 'Protein', 2, 1, '["salsa"]', 'Book', '${recipe('beef')}', 'Kids love it', '["Mexican"]', 1),
-      ('h', 'bowl', 'Bowl', 'Vegetarian', 2, 1, '["salsa","peanut"]', '', '${recipe('rice')}', '', '[]', 2),
-      ('h', 'pizza', 'Pizza', 'Easy', 2, 1, '["peanut"]', '', '{"ingredients":[],"steps":[]}', '', '[]', 3),
-      ('h', 'salsa', 'Salsa', 'Sauce', 2, 1, '[]', '', '${recipe('tomato')}', 'Keeps a week', '[]', 4),
-      ('h', 'peanut', 'Peanut', 'Sauce', 2, 4, '[]', '', '${recipe('peanut butter')}', '', '[]', 5),
-      ('h', 'brownies', 'Brownies', 'Baking', 12, 1, '[]', '', '${recipe('chocolate')}', 'Cool first', '[]', 6);
+    INSERT INTO dinner (household_id, id, name, type, servings, makes, sauce_ids, source, recipe, original, note, tags, created_at) VALUES
+      ('h', 'tacos', 'Tacos', 'Protein', 2, 1, '["salsa"]', 'Book', '${recipe('beef')}', '${original('beef', 2)}', 'Kids love it', '["Mexican"]', 1),
+      ('h', 'bowl', 'Bowl', 'Vegetarian', 4, 1, '["salsa","peanut"]', '', '${recipe('rice')}', NULL, '', '[]', 2),
+      ('h', 'pizza', 'Pizza', 'Easy', 4, 1, '["peanut"]', '', '{"ingredients":[],"steps":[]}', NULL, '', '[]', 3),
+      ('h', 'curry', 'Curry', 'Carb', 2, 1, '["peanut"]', '', '${recipe('noodles')}', NULL, '', '[]', 4),
+      ('h', 'salsa', 'Salsa', 'Sauce', 2, 1, '[]', '', '${recipe('tomato')}', NULL, 'Keeps a week', '[]', 5),
+      ('h', 'peanut', 'Peanut', 'Sauce', 2, 4, '[]', '', '${recipe('peanut butter')}', '${original('peanuts', 2)}', '', '[]', 6),
+      ('h', 'pesto', 'Pesto', 'Sauce', 2, 3, '[]', '', '${recipe('basil')}', NULL, '', '[]', 7),
+      ('h', 'brownies', 'Brownies', 'Baking', 12, 1, '[]', '', '${recipe('chocolate')}', NULL, 'Cool first', '[]', 8);
     INSERT INTO trip (household_id, id, shop_on, first_dinner, last_dinner, created_at) VALUES ('h', 'trip', '2026-12-12', '2026-12-13', '2026-12-19', 0);
     INSERT INTO trip_bake (household_id, id, trip_id, dinner_id, created_at) VALUES ('h', 'bake', 'trip', 'brownies', 0);
     INSERT INTO sauce_batch (household_id, id, sauce_id, foods, makes, made_at, made_by) VALUES ('h', 'batch', 'peanut', '["peanut butter"]', 4, 10, 'u');
@@ -47,10 +50,13 @@ beforeAll(() => {
       ('h', 'pizza-day', '2026-12-14', 'pizza', 2, NULL, NULL, 5);
     INSERT INTO pantry_item (household_id, id, name, food_keys, place, track_by, dinners_left, level) VALUES
       ('h', 'peanut-item', 'Peanut', '["peanut"]', 'Fridge', 'dinners', 3, NULL),
-      ('h', 'salsa-item', 'Salsa', '["salsa"]', 'Fridge', 'level', NULL, 'in');
+      ('h', 'salsa-item', 'Salsa', '["salsa"]', 'Fridge', 'level', NULL, 'in'),
+      ('h', 'pesto-item', 'Pesto', '["pesto"]', 'Fridge', 'dinners', 2, NULL);
     INSERT INTO pantry_movement (household_id, id, pantry_item_id, kind, amount, at) VALUES
       ('h', 'batch:batch:made', 'peanut-item', 'bought', 4, 10),
-      ('h', 'cook:tacos-day:peanut-item', 'peanut-item', 'cooked', 1, 20);
+      ('h', 'cook:tacos-day:peanut-item', 'peanut-item', 'cooked', 1, 20),
+      ('h', 'cook:curry-day:made:pesto', 'pesto-item', 'bought', 3, 30),
+      ('h', 'cook:tacos-day:pesto-item', 'pesto-item', 'cooked', 1, 40);
   `)
   migrateDatabase(db, MIGRATIONS)
 })
@@ -62,19 +68,30 @@ const parsed = (value: unknown) => JSON.parse(value as string) as unknown
 describe('moving recipes into their own table', () => {
   it('makes a recipe of every dinner, sauce and baking', () => {
     const recipes = all(`SELECT id, servings, tags, note FROM recipe ORDER BY id`).map((r) => ({ ...r, tags: parsed(r.tags) }))
+    // Peanut's dinners are 4, 4 and 2 servings; Salsa's tie at 2 and 4; no dinner has Pesto.
     expect(recipes).toEqual([
-      { id: 'bowl', servings: 2, tags: [], note: '' },
+      { id: 'bowl', servings: 4, tags: [], note: '' },
       { id: 'brownies', servings: 12, tags: ['Baking'], note: 'Cool first' },
-      { id: 'peanut', servings: 8, tags: ['Sauce'], note: '' },
+      { id: 'curry', servings: 2, tags: [], note: '' },
+      { id: 'peanut', servings: 16, tags: ['Sauce'], note: '' },
+      { id: 'pesto', servings: 6, tags: ['Sauce'], note: '' },
       { id: 'salsa', servings: 2, tags: ['Sauce'], note: 'Keeps a week' },
       { id: 'tacos', servings: 2, tags: [], note: '' },
     ])
   })
 
   it.each([
+    ['peanut', 16],
+    ['tacos', 2],
+  ])('keeps the original of %s for %d servings', (id, servings) => {
+    expect(parsed(one(`SELECT original FROM recipe WHERE id = '${id}'`).original)).toMatchObject({ servings })
+  })
+
+  it.each([
     ['tacos', [{ recipeId: 'tacos', label: 'Main' }, { recipeId: 'salsa', label: 'Sauce' }]],
     ['bowl', [{ recipeId: 'bowl', label: 'Main' }, { recipeId: 'salsa', label: 'Salsa' }, { recipeId: 'peanut', label: 'Peanut' }]],
     ['pizza', [{ recipeId: 'peanut', label: 'Sauce' }]],
+    ['curry', [{ recipeId: 'curry', label: 'Main' }, { recipeId: 'peanut', label: 'Sauce' }]],
   ])('lists the recipes of %s', (id, recipes) => {
     expect(parsed(one(`SELECT recipes FROM dinner WHERE id = '${id}'`).recipes)).toEqual(recipes)
   })
@@ -82,6 +99,7 @@ describe('moving recipes into their own table', () => {
   it('keeps only real dinners', () => {
     expect(all(`SELECT id, type, note FROM dinner ORDER BY id`)).toEqual([
       { id: 'bowl', type: 'Vegetarian', note: '' },
+      { id: 'curry', type: 'Carb', note: '' },
       { id: 'pizza', type: 'Easy', note: '' },
       { id: 'tacos', type: 'Protein', note: 'Kids love it' },
     ])
@@ -100,13 +118,16 @@ describe('moving recipes into their own table', () => {
   })
 
   it('points batches and trip bakes at the recipes', () => {
-    expect(one(`SELECT recipe_id, servings FROM recipe_batch WHERE id = 'batch'`)).toEqual({ recipe_id: 'peanut', servings: 8 })
+    expect(one(`SELECT recipe_id, servings FROM recipe_batch WHERE id = 'batch'`)).toEqual({ recipe_id: 'peanut', servings: 16 })
     expect(one(`SELECT recipe_id FROM trip_bake WHERE id = 'bake'`)).toEqual({ recipe_id: 'brownies' })
   })
 
-  it('counts a sauce batch at home in servings', () => {
-    expect(one(`SELECT recipe_id, dinners_left FROM pantry_item WHERE id = 'peanut-item'`)).toEqual({ recipe_id: 'peanut', dinners_left: 6 })
-    expect(all(`SELECT amount FROM pantry_movement WHERE pantry_item_id = 'peanut-item' ORDER BY at`)).toEqual([{ amount: 8 }, { amount: 2 }])
+  it.each([
+    ['peanut-item', 'peanut', 12, [16, 4]],
+    ['pesto-item', 'pesto', 4, [6, 2]],
+  ])('counts the sauce batch %s at home in servings', (itemId, recipeId, servingsLeft, amounts) => {
+    expect(one(`SELECT recipe_id, dinners_left FROM pantry_item WHERE id = '${itemId}'`)).toEqual({ recipe_id: recipeId, dinners_left: servingsLeft })
+    expect(all(`SELECT amount FROM pantry_movement WHERE pantry_item_id = '${itemId}' ORDER BY at`).map((m) => m.amount)).toEqual(amounts)
   })
 
   it('leaves food bought by level alone', () => {
