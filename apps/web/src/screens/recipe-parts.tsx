@@ -1,0 +1,142 @@
+'use client'
+
+import type { QueryResult } from '@planner/core'
+import { formatAmount, formatNumber, stepText, type Ingredient, type Step } from '@planner/core/domain'
+import { Clock } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useChange, useRead } from '@/client/api'
+import { toast } from '@/client/toast'
+import { Waiting } from '@/components/parts'
+import { Badge, Button, Row, Rows, Sheet, StepperRow } from '@/components/ui'
+
+/** An ingredient as a screen shows it. A planned day adds what changed, and what is at home or on the list. */
+export type ShownIngredient = Ingredient & { was?: string | null; boughtInstead?: string | null; isAtHome?: boolean; isOnList?: boolean }
+
+export function Steps({ steps, ingredients, timers }: { steps: readonly Step[]; ingredients: readonly Ingredient[]; timers: Timers }) {
+  return (
+    <ol className="divide-y rounded-[14px] border bg-card px-4">
+      {steps.map((s) => (
+        <li key={s.id} className="flex gap-3.5 py-4">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-link">{steps.indexOf(s) + 1}</span>
+          <div className="flex flex-1 flex-col items-start gap-2.5">
+            <p className="text-lg leading-[1.45]">{stepText(s.text, ingredients)}</p>
+            {s.minutes ? <StepTimer minutes={s.minutes} timer={timers.of(s.id)} onStart={() => timers.start(s.id, s.minutes!)} onStop={() => timers.stop(s.id)} /> : null}
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+export function Ingredients({ list, isSplit }: { list: readonly ShownIngredient[]; isSplit: boolean }) {
+  return (
+    <Rows>
+      {list.map((i) => (
+        <Row key={i.id} className="min-h-12 gap-2">
+          <span className="font-medium">{i.boughtInstead ? `${i.boughtInstead} instead of ${i.food.toLowerCase()}` : i.food}</span>
+          {i.was && <span className="text-sm text-muted-foreground line-through"><span className="sr-only">was </span>{i.was}</span>}
+          {isSplit && !i.isOnList && !i.isAtHome && !i.isOptional && <Badge look="warning">Not on list</Badge>}
+          <span className="flex-1 text-right text-[15px] text-muted-foreground">{[formatAmount(i), i.isOptional && 'optional'].filter(Boolean).join(', ')}</span>
+        </Row>
+      ))}
+    </Rows>
+  )
+}
+
+export type Timers = ReturnType<typeof useTimers>
+
+/** Timers by step. They hold the end time, so a sleeping screen does not slow them down. */
+export function useTimers() {
+  const [ends, setEnds] = useState<Record<string, number>>({})
+  const [now, setNow] = useState(Date.now)
+  const rung = useRef(new Set<string>())
+  const sound = useRef<AudioContext | null>(null)
+  const isRunning = Object.keys(ends).length > 0
+  useEffect(() => {
+    if (!isRunning) return
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [isRunning])
+  useEffect(() => {
+    for (const [id, end] of Object.entries(ends)) {
+      if (end > now || rung.current.has(id)) continue
+      rung.current.add(id)
+      navigator.vibrate?.([300, 150, 300])
+      ring(sound.current)
+      toast('Timer is done')
+    }
+  }, [ends, now])
+  useEffect(() => () => void sound.current?.close(), [])
+  return {
+    of: (id: string) => (ends[id] === undefined ? null : Math.max(0, Math.ceil((ends[id] - now) / 1000))),
+    start(id: string, minutes: number) {
+      // Browsers only allow sound that begins with a tap.
+      sound.current ??= new AudioContext()
+      void sound.current.resume()
+      rung.current.delete(id)
+      setNow(Date.now())
+      setEnds((e) => ({ ...e, [id]: Date.now() + minutes * 60_000 }))
+    },
+    stop: (id: string) => setEnds(({ [id]: _, ...rest }) => rest),
+  }
+}
+
+function ring(sound: AudioContext | null) {
+  if (!sound) return
+  for (const delay of [0, 0.35, 0.7]) {
+    const tone = sound.createOscillator()
+    const volume = sound.createGain()
+    tone.frequency.value = 880
+    volume.gain.setValueAtTime(0.3, sound.currentTime + delay)
+    volume.gain.exponentialRampToValueAtTime(0.001, sound.currentTime + delay + 0.25)
+    tone.connect(volume).connect(sound.destination)
+    tone.start(sound.currentTime + delay)
+    tone.stop(sound.currentTime + delay + 0.25)
+  }
+}
+
+function StepTimer({ minutes, timer, onStart, onStop }: { minutes: number; timer: number | null; onStart: () => void; onStop: () => void }) {
+  if (timer === null) return <Button look="outline" size="small" icon={Clock} aria-label={`Start a ${minutes} minute timer`} onClick={onStart}>{minutes} min</Button>
+  const text = timer === 0 ? 'Done' : `${Math.floor(timer / 60)}:${String(timer % 60).padStart(2, '0')}`
+  return <Button size="small" icon={Clock} className="money" aria-label={timer === 0 ? 'Timer is done. Clear it' : `${text} left. Stop the timer`} onClick={onStop}>{text}</Button>
+}
+
+/** After making a batch, or a recipe from a trip: what is left, to correct right away. */
+export function BatchSheet({ batchId, onClose }: { batchId: string; onClose: () => void }) {
+  const { data, error, refetch } = useRead('batch', { batchId })
+  return (
+    <Sheet title={data ? `${data.name} made` : 'Batch'} sub="What is left in the pantry" isOpen onClose={onClose}>
+      {data ? <BatchForm data={data} onClose={onClose} /> : <Waiting error={error} onRetry={refetch} />}
+    </Sheet>
+  )
+}
+
+function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () => void }) {
+  // Only what this person changed, so saving keeps what the other one counted meanwhile.
+  const [left, setLeft] = useState(new Map<string, number>())
+  const setStock = useChange('setPantryStock')
+  const undoBatch = useChange('undoBatch')
+  const undoMade = useChange('undoMade')
+  const isBusy = setStock.isBusy || undoBatch.isBusy || undoMade.isBusy
+  return (
+    <>
+      <Rows>
+        {data.left.map((l) => (
+          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+        ))}
+      </Rows>
+      <Button disabled={isBusy} onClick={async () => {
+        for (const [pantryItemId, dinnersLeft] of left) if (!(await setStock.run({ pantryItemId, dinnersLeft }))) return
+        onClose()
+      }}>Done</Button>
+      <Button look="outline" disabled={isBusy} onClick={async () => {
+        if (!(await (data.isFromTrip ? undoMade.run({ bakeId: data.batchId }) : undoBatch.run({ batchId: data.batchId })))) return
+        onClose()
+        toast(data.isFromTrip ? 'Made it taken back' : 'Batch taken back')
+      }}>Undo</Button>
+    </>
+  )
+}
+
+/** What is left of a recipe's batches at home. */
+export const leftAtHome = (servings: number) => `${formatNumber(servings)} serving${servings === 1 ? '' : 's'} left at home`

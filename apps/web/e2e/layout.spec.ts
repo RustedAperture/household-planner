@@ -185,16 +185,16 @@ test('on a wide screen a long receipt scrolls its items, and its title and total
 
 test('the Food tabs keep room around their names on a phone, and the open one is in view', async ({ app, browser }) => {
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners?show=baking')
-  const baking = page.getByRole('button', { name: 'Baking', exact: true })
-  await expect(baking).toBeInViewport({ ratio: 1 })
-  const tabs = page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Sauces|Baking)$/ })
+  await page.goto('/dinners?show=recipes')
+  const recipes = page.getByRole('button', { name: 'Recipes', exact: true })
+  await expect(recipes).toBeInViewport({ ratio: 1 })
+  const tabs = page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Recipes)$/ })
   const room = await tabs.evaluateAll((all) => all.map((tab) => {
     const text = document.createRange()
     text.selectNodeContents(tab.lastElementChild!)
     return Math.round(tab.getBoundingClientRect().width - text.getBoundingClientRect().width)
   }))
-  expect(room).toHaveLength(5)
+  expect(room).toHaveLength(4)
   for (const space of room) expect(space).toBeGreaterThanOrEqual(32)
 })
 

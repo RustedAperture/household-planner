@@ -52,9 +52,9 @@ export const POST = (request: Request) =>
 
     const { imageUrl, ...filled } = recipe
     const saved = db()
-      .select({ id: schema.dinner.id, name: schema.dinner.name, removedAt: schema.dinner.removedAt })
-      .from(schema.dinner)
-      .where(and(eq(schema.dinner.householdId, actor.householdId), eq(schema.dinner.sourceUrl, url)))
+      .select({ id: schema.recipe.id, name: schema.recipe.name, removedAt: schema.recipe.removedAt })
+      .from(schema.recipe)
+      .where(and(eq(schema.recipe.householdId, actor.householdId), eq(schema.recipe.sourceUrl, url)))
       .all()
       .find((d) => d.removedAt === null)
     return answer({ recipe: filled, photoId: await photoFrom(actor, imageUrl), saved: saved ? { id: saved.id, name: saved.name } : null })

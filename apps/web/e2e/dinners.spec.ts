@@ -243,70 +243,67 @@ test('pantry counts are corrected, used up and put back', async ({ app, browser 
   await expect(button(page, 'Salmon')).toHaveCount(0)
 })
 
-test('a sauce is added, served with a dinner, made as a batch and corrected', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
-  const { today } = app.read('home')
-  const { plannedId } = app.run('planDinner', { day: today, dinnerId })
-  app.run('addPantryItem', { name: 'Cashews', dinnersLeft: 3 })
+test('a recipe is added in its own tab, found by its tag, made as a batch, and kept while a dinner uses it', async ({ app, browser }) => {
+  app.run('addRecipe', { recipeId: randomUUID(), name: 'Pesto', tags: ['Sauce'], recipe: { ingredients: [], steps: [] } })
+  app.run('addPantryItem', { name: 'Potatoes', dinnersLeft: 3 })
   const { page } = await app.phone(browser, 'alex')
-
   await page.goto('/dinners')
-  await button(page, 'Sauces').click()
-  await page.getByRole('link', { name: 'Add a sauce' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Cashew cream')
-  await button(page, 'One more: Dinners a batch makes').click()
-  await page.getByPlaceholder('Amount').fill('200 g')
-  await page.getByPlaceholder('Ingredient').fill('Cashews')
-  await page.getByLabel('Step 1', { exact: true }).fill('Blend 200 g cashews.')
-  await button(page, 'Save sauce').click()
-  await expect(page.getByText('Makes 2 dinners', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Recipes)$/ })).toHaveText(['Dinners', 'Breakfast', 'Snacks', 'Recipes'])
 
-  await page.goto(`/dinner?planned=${plannedId}`)
-  await button(page, 'Add sauce').click()
-  await page.getByRole('checkbox', { name: 'Cashew cream' }).click()
-  await button(page, `Only for ${monthDay(today)}`).click()
-  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toContainText('200 g')
-  await expect(page.getByText('Blend 200 g cashews.')).toBeVisible()
-  expect(app.read('dinner', { dinnerId }).sauces).toEqual([])
+  await button(page, 'Recipes').click()
+  await page.getByRole('link', { name: 'New recipe' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Fries')
+  await page.getByLabel('Servings').fill('4')
+  await page.getByPlaceholder('Amount').fill('500 g')
+  await page.getByPlaceholder('Ingredient').fill('Potatoes')
+  await page.getByLabel('Step 1', { exact: true }).fill('Bake 500 g potatoes.')
+  const typed = page.getByLabel('Tags', { exact: true })
+  await typed.fill('Side')
+  await typed.press('Enter')
+  await button(page, 'Save recipe').click()
+  await expect(page.getByRole('heading', { name: 'Fries' })).toBeVisible()
+  await button(page, 'One more: Servings').click()
+  await expect(page.getByRole('region', { name: 'Ingredients' })).toContainText('625 g')
+  await expect(page.getByText('Bake 625 g potatoes.')).toBeVisible()
 
-  await page.goto(`/dinner?id=${app.read('sauces')[0]!.id}`)
+  await page.goto('/dinners?show=recipes')
+  const recipes = page.getByRole('listitem')
+  await expect(recipes).toHaveCount(2)
+  await button(page, 'Side').click()
+  await expect(recipes).toHaveText([/Fries/])
+  await page.getByRole('link', { name: /Fries/ }).click()
+
   await button(page, 'Made a batch').click()
-  const sheet = page.getByRole('dialog', { name: 'Cashew cream made' })
-  await sheet.getByRole('button', { name: 'One more: Cashew cream' }).click()
-  await sheet.getByRole('button', { name: 'One fewer: Cashews' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Fries made' })
+  await expect(sheet.getByRole('group', { name: 'Fries' })).toContainText('4')
+  await sheet.getByRole('button', { name: 'One fewer: Potatoes' }).click()
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toHaveCount(0)
-  await expect(page.getByText('Makes 2 dinners, 3 dinners left at home')).toBeVisible()
-  expect(Object.fromEntries(app.read('pantry').items.map((i) => [i.name, i.dinnersLeft]))).toEqual({ 'Cashew cream': 3, Cashews: 1 })
+  await expect(page.getByText('4 servings left at home')).toBeVisible()
+  expect(Object.fromEntries(app.read('pantry').items.map((i) => [i.name, i.dinnersLeft]))).toEqual({ Fries: 4, Potatoes: 1 })
 
-  await page.goto(`/dinner?planned=${plannedId}`)
-  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toContainText('From your batch')
-  await button(page, 'Start cooking').click()
-  await button(page, 'Rate dinner').click()
-  await expect(page.getByRole('region', { name: 'Dinners left in the pantry' })).toContainText('Cashew cream')
-  expect(app.read('sauces')[0]!.dinnersLeft).toBe(2)
+  const friesId = app.read('recipes').find((r) => r.name === 'Fries')!.id
+  app.run('addDinner', { dinnerId: randomUUID(), name: 'Burgers', type: 'Protein', recipes: [{ label: 'Side', recipeId: friesId }] })
+  await expect(page.getByRole('region', { name: 'Used in' })).toContainText('Burgers')
+  await button(page, 'Remove recipe').click()
+  await page.getByRole('dialog', { name: 'Remove Fries?' }).getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText('This recipe is in Burgers. Take it off that dinner first.')).toBeVisible()
+  expect(app.read('recipes').map((r) => r.name)).toContain('Fries')
 })
 
-test('a new sauce is made from a dinner, and the ones already ticked stay ticked', async ({ app, browser }) => {
-  const dinnerId = addPasta(app)
-  app.run('addSauce', { sauceId: randomUUID(), name: 'Pesto', makes: 1, recipe: { ingredients: [], steps: [] } })
+test('a recipe is edited from its own screen', async ({ app, browser }) => {
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Fries', servings: 2, recipe: { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [{ text: 'Bake 500 g potatoes.' }] } })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners')
-  await page.getByRole('link', { name: /Garlic pasta/ }).click()
-  await button(page, 'Add sauce').click()
-  const sheet = page.getByRole('dialog', { name: 'Sauces' })
-  await sheet.getByRole('checkbox', { name: 'Pesto' }).click()
-  await sheet.getByRole('button', { name: 'New sauce' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Cashew cream')
-  await button(page, 'Save sauce').click()
-  await expect(sheet.getByRole('checkbox', { name: 'Cashew cream' })).toBeChecked()
-  await expect(sheet.getByRole('checkbox', { name: 'Pesto' })).toBeChecked()
-  await sheet.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('region', { name: 'Cashew cream', exact: true })).toBeVisible()
-  await expect(sheet).toHaveCount(0)
-  expect(app.read('dinner', { dinnerId }).sauces.map((s) => s.name).sort()).toEqual(['Cashew cream', 'Pesto'])
-  await button(page, 'Back').click()
-  await expect(page.getByLabel('Search dinners')).toBeVisible()
+  await page.goto(`/recipe?id=${recipeId}`)
+  await page.getByRole('link', { name: 'Edit recipe' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Oven fries')
+  await button(page, 'One more: Serves').click()
+  await page.getByLabel('Amount of Potatoes').fill('600 g')
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: 'Oven fries' })).toBeVisible()
+  await expect(page.getByText('Bake 600 g potatoes.')).toBeVisible()
+  expect(app.read('recipe', { recipeId }).recipe).toMatchObject({ name: 'Oven fries', servings: 3 })
 })
 
 test('a photo is cropped when it is added, and again later from the whole photo', async ({ app, browser }) => {
@@ -359,10 +356,10 @@ test('a photo is cropped when it is added, and again later from the whole photo'
 })
 
 test('a batch whose answer was lost is counted once when the person taps again', async ({ app, browser }) => {
-  const sauceId = randomUUID()
-  app.run('addSauce', { sauceId, name: 'Cashew cream', makes: 2, recipe: { ingredients: [], steps: [] } })
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Cashew cream', servings: 2, recipe: { ingredients: [], steps: [] } })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto(`/dinner?id=${sauceId}`)
+  await page.goto(`/recipe?id=${recipeId}`)
   await page.route('**/api/change', async (route) => {
     await route.fetch({ maxRetries: 2 })
     await route.abort()
@@ -379,10 +376,10 @@ test('a batch whose answer was lost is counted once when the person taps again',
 
 test('saving a batch or a rating keeps what the other person counted meanwhile', async ({ app, browser }) => {
   const { today } = app.read('home')
-  const sauceId = randomUUID()
-  app.run('addSauce', { sauceId, name: 'Cashew cream', makes: 2, recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } })
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Cashew cream', servings: 2, recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } })
   const dinnerId = randomUUID()
-  app.run('addDinner', { dinnerId, name: 'Curry', type: 'Carb', recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } })
+  app.run('addDinner', { dinnerId, name: 'Curry', type: 'Carb', recipes: [{ label: 'Main', recipeId: randomUUID(), new: { name: 'Curry', recipe: { ingredients: [{ food: 'Cashews' }], steps: [] } } }] })
   const { plannedId } = app.run('planDinner', { day: today, dinnerId })
   app.run('addPantryItem', { name: 'Cashews', dinnersLeft: 5 })
   const cashews = () => app.read('pantry').items.find((i) => i.name === 'Cashews')!.dinnersLeft
@@ -397,7 +394,7 @@ test('saving a batch or a rating keeps what the other person counted meanwhile',
     }
   }
 
-  await page.goto(`/dinner?id=${sauceId}`)
+  await page.goto(`/recipe?id=${recipeId}`)
   await button(page, 'Made a batch').click()
   const sheet = page.getByRole('dialog', { name: 'Cashew cream made' })
   await expect(sheet.getByRole('group', { name: 'Cashews' })).toContainText('4')
@@ -495,20 +492,19 @@ test('saving a dinner keeps what the other person changed while it was open', as
   expect(ingredients.map((i) => i.text)).toEqual(['300 g'])
 })
 
-test('baking goes on a trip, its list buys what it needs, and it is baked', async ({ app, browser }) => {
+test('a recipe goes on a trip, its list buys what it needs, and it is made', async ({ app, browser }) => {
   const { today } = app.read('home')
   const tripId = randomUUID()
   app.run('createTrip', { tripId, shopOn: today, firstDinner: addDays(today, 1), lastDinner: addDays(today, 1) })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners')
-  await button(page, 'Baking').click()
-  await page.getByRole('link', { name: 'Add a baking recipe' }).click()
+  await page.goto('/dinners?show=recipes')
+  await page.getByRole('link', { name: 'New recipe' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Brownies')
   await page.getByPlaceholder('Amount').fill('1 cup')
   await page.getByPlaceholder('Ingredient').fill('Chocolate chips')
   await button(page, 'Save recipe').click()
-  await button(page, 'Bake this trip').click()
-  await expect(button(page, 'Baked it')).toBeVisible()
+  await button(page, 'Put on a trip').click()
+  await expect(button(page, 'Made it')).toBeVisible()
 
   await page.goto(`/trip?id=${tripId}`)
   const ask = page.getByRole('region', { name: 'Dinners changed' })
@@ -520,15 +516,15 @@ test('baking goes on a trip, its list buys what it needs, and it is baked', asyn
 
   await page.getByRole('link', { name: /Chocolate chips/ }).click()
   await page.getByRole('dialog', { name: 'Chocolate chips' }).getByRole('link', { name: /Brownies/ }).click()
-  await button(page, 'Baked it').click()
-  const sheet = page.getByRole('dialog', { name: 'Brownies baked' })
+  await button(page, 'Made it').click()
+  const sheet = page.getByRole('dialog', { name: 'Brownies made' })
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toHaveCount(0)
-  await expect(page.getByText(`Baked ${shortDate(today)}`)).toBeVisible()
-  expect(app.read('baking')[0]!.bake!.bakedAt).not.toBeNull()
-  await expect(button(page, 'Bake this trip')).toBeVisible()
+  await expect(page.getByText(`Made ${shortDate(today)}`)).toBeVisible()
+  expect(app.read('recipes')[0]!.bake!.bakedAt).not.toBeNull()
+  await expect(button(page, 'Put on a trip')).toBeVisible()
   await button(page, 'Undo').click()
-  await expect(button(page, 'Baked it')).toBeVisible()
+  await expect(button(page, 'Made it')).toBeVisible()
 
   await page.goto(`/trip?id=${tripId}`)
   await button(page, 'Take Brownies off this trip').click()
@@ -548,11 +544,11 @@ const chowMein = recipePage({
   image: '/photo.jpg',
 })
 
-test('a recipe link fills the new dinner form', async ({ importApp: app, pages, browser }) => {
+test('a recipe link fills the new recipe form', async ({ importApp: app, pages, browser }) => {
   pages.add('/photo.jpg', { type: 'image/jpeg', body: await sharp({ create: { width: 60, height: 40, channels: 3, background: '#c63' } }).jpeg().toBuffer() })
   pages.add('/chow-mein', { body: chowMein })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   await page.getByLabel('Import from link').fill(`${pages.url}/chow-mein`)
   await button(page, 'Import').click()
 
@@ -565,9 +561,9 @@ test('a recipe link fills the new dinner form', async ({ importApp: app, pages, 
   await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('onion: sliced')
   await expect(button(page, 'Change photo')).toBeVisible()
 
-  await button(page, 'Save dinner').click()
+  await button(page, 'Save recipe').click()
   await expect(page.getByRole('heading', { name: 'Chow mein' })).toBeVisible()
-  const saved = app.db.select().from(schema.dinner).all().find((d) => d.name === 'Chow mein')!
+  const saved = app.db.select().from(schema.recipe).all().find((r) => r.name === 'Chow mein')!
   expect(saved.recipe.ingredients).toHaveLength(2)
   expect(saved.recipe.steps[0]!.text).toContain('{i:')
   expect(saved).toMatchObject({ servings: 4, note: 'onion: sliced', source: 'Made With Lau', sourceUrl: `${pages.url}/chow-mein` })
@@ -579,7 +575,7 @@ test('an import keeps a photo picked by hand but not one from an earlier import'
   pages.add('/chow-mein', { body: chowMein })
   pages.add('/toast', { body: recipePage({ name: 'Toast', recipeIngredient: ['2 slices bread'] }) })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   const importLink = async (path: string, name: string) => {
     await page.getByLabel('Import from link').fill(`${pages.url}${path}`)
     await button(page, 'Import').click()
@@ -601,7 +597,7 @@ test('an import keeps a photo picked by hand but not one from an earlier import'
 test('a site that refuses the app opens the paste box', async ({ importApp: app, pages, browser }) => {
   pages.add('/blocked', { status: 403 })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   await page.getByLabel('Import from link').fill(`${pages.url}/blocked`)
   await button(page, 'Import').click()
 
@@ -616,7 +612,7 @@ test('a site that refuses the app opens the paste box', async ({ importApp: app,
 
 test('offline, the paste box is open and Import waits for a connection', async ({ importApp: app, browser }) => {
   const { page, context } = await app.phone(browser, 'alex')
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   await context.setOffline(true)
 
   await expect(page.getByText('Needs a connection')).toBeVisible()
@@ -627,14 +623,14 @@ test('offline, the paste box is open and Import waits for a connection', async (
 
 test('a link that is already saved says so', async ({ importApp: app, pages, browser }) => {
   pages.add('/chow-mein', { body: chowMein })
-  const dinnerId = randomUUID()
-  app.run('addDinner', { dinnerId, name: 'Chow mein', type: 'Carb', sourceUrl: `${pages.url}/chow-mein`, recipe: { ingredients: [], steps: [] } })
+  const recipeId = randomUUID()
+  app.run('addRecipe', { recipeId, name: 'Chow mein', sourceUrl: `${pages.url}/chow-mein`, recipe: { ingredients: [], steps: [] } })
   const { page } = await app.phone(browser, 'alex')
-  await page.goto('/dinners/new')
+  await page.goto('/recipes/new')
   await page.getByLabel('Import from link').fill(`${pages.url}/chow-mein`)
   await button(page, 'Import').click()
 
   await expect(page.getByText('Already saved as')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Chow mein' })).toHaveAttribute('href', `/dinner?id=${dinnerId}`)
+  await expect(page.getByRole('link', { name: 'Chow mein' })).toHaveAttribute('href', `/recipe?id=${recipeId}`)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chow mein')
 })
