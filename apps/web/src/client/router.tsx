@@ -43,6 +43,19 @@ export function back(parent: string) {
   else go(parent, { isReplacing: true })
 }
 
+/** Takes the last `count` screens out of history and lands on `href`, so Back cannot return to something just removed. */
+export function leave(count: number, href: string) {
+  const steps = Math.min(count, depth())
+  const land = () => {
+    // Opened from a link, the first screen left is one of those removed, so it is replaced.
+    if (steps < count) go(href, { isReplacing: true })
+    else if (location.pathname + location.search !== href) go(href)
+  }
+  if (steps === 0) return land()
+  addEventListener('popstate', land, { once: true })
+  history.go(-steps)
+}
+
 export function Link({ href, onClick, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event)

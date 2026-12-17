@@ -90,3 +90,21 @@ test('a breakfast with nothing open to shop for starts a trip, then its food is 
   await button(page, 'Smoked salmon used up').click()
   await expect(page.getByText('Needs smoked salmon')).toBeVisible()
 })
+
+test('a removed breakfast comes back with undo, and Back skips its screens', async ({ demo, browser }) => {
+  const { page } = await demo.phone(browser, 'alex')
+  await page.goto('/')
+  await page.getByRole('banner').getByRole('link', { name: 'Food', exact: true }).click()
+  await button(page, 'Breakfast').click()
+  const pancakes = page.getByRole('link', { name: /^Pancake breakfast/ })
+  await pancakes.click()
+  await page.getByRole('link', { name: 'Edit breakfast' }).click()
+  await button(page, 'Remove breakfast').click()
+  await expect(page).toHaveURL(/\/dinners\?show=breakfast$/)
+  await expect(pancakes).toHaveCount(0)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(pancakes).toBeVisible()
+
+  await page.goBack()
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+})

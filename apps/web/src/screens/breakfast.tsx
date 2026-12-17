@@ -6,7 +6,7 @@ import { Pencil, Plus, ShoppingCart } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { undo, useChange, useRead } from '@/client/api'
-import { back, go, Link, useRoute } from '@/client/router'
+import { back, go, leave, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Empty, Footer, PAGE, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
@@ -151,7 +151,7 @@ function BreakfastForm({ opened }: { /** The breakfast being edited. Without it,
               const done = await remove.run({ usualId })
               if (!done) return
               drop()
-              go(LIST, { isReplacing: true })
+              leave(2, LIST)
               toast(`${opened.name} removed`, { label: 'Undo', run: () => void undo(done.id) })
             }}>Remove breakfast</Button>}
           </Column>
