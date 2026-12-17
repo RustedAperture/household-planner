@@ -11,6 +11,7 @@ const time = (name: string) => integer(name)
 
 /** How long before dinner to start: the night before, or this many hours (over 1, up to 72, in halves). */
 export type PrepAhead = { kind: 'overnight' } | { kind: 'hours'; hours: number }
+/** Exact adds up to the amount with two real measures. Loose shows the nearest single measure. */
 export type Measures = 'exact' | 'loose'
 
 export interface AgentAccess {

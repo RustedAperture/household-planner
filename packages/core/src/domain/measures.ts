@@ -1,7 +1,7 @@
+import type { Measures } from '@planner/database'
 import { formatAmount, formatNumber, normalUnit, unitLabel, type Amount } from './amounts'
 
-/** Exact adds up to the amount with two real measures. Loose shows the nearest single measure. */
-export type Measures = 'exact' | 'loose'
+export type { Measures }
 
 type Unit = 'cup' | 'tbsp' | 'tsp'
 interface Measure {
