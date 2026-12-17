@@ -9,7 +9,7 @@ const DAY = 24 * 60 * 60_000
 type Part = [food: string, amount: number | null, unit?: string]
 type DemoStep = string | [text: string, minutes: number]
 
-const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb'; source?: string; tags: string[]; parts: Part[]; steps: DemoStep[]; note?: string }[] = [
+const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetarian' | 'Carb'; source?: string; tags: string[]; parts: Part[]; steps: DemoStep[]; note?: string; side?: { name: string; parts: Part[]; steps: DemoStep[] } }[] = [
   { name: 'Creamy mushroom pasta', tags: ['Italian', 'Quick'], type: 'Vegetarian', source: 'Example Kitchen', note: 'Good with extra pepper.', parts: [['Mushrooms', 300, 'g'], ['Cooking cream', 185, 'mL'], ['Vegetable stock', 125, 'mL'], ['Parmesan', 30, 'g'], ['Butter', 30, 'g'], ['Garlic', 2, 'clove'], ['Fettuccine', 160, 'g'], ['Parsley', null]], steps: [['Brown 300 g mushrooms in 30 g butter over high heat, then add 2 cloves garlic.', 5], 'Meanwhile, boil 160 g fettuccine for one minute less than the package says.', ['Add 125 mL vegetable stock, 185 mL cooking cream and 30 g Parmesan. Simmer.', 2], 'Toss in the pasta and top with parsley.'] },
   { name: 'Greek lemon chicken', tags: ['Greek'], type: 'Protein', source: 'Example Kitchen', parts: [['Chicken legs', 1, 'pack'], ['Yellow potatoes', 600, 'g'], ['Lemons', 2], ['Garlic', 4, 'clove'], ['Olive oil', 3, 'tbsp']], steps: ['Heat the oven to 220 °C.', ['Toss the chicken and 600 g potatoes with 3 tbsp olive oil, the lemon juice and 4 cloves garlic. Roast.', 50]] },
   { name: 'Tofu steak with mushroom sauce', tags: ['Asian', 'Quick'], type: 'Vegetarian protein', source: 'Sample Cooks', parts: [['Firm tofu', 1, 'pack'], ['Mushrooms', 150, 'g'], ['Green onions', 1, 'bunch'], ['Soy sauce', 2, 'tbsp'], ['Rice', 1, 'cup']], steps: [['Press the tofu, then fry it until golden.', 8], 'Cook 150 g mushrooms with 2 tbsp soy sauce and pour over.', 'Serve with rice and green onions.'] },
@@ -17,7 +17,7 @@ const DINNERS: { name: string; type: 'Protein' | 'Vegetarian protein' | 'Vegetar
   { name: 'Black bean enchiladas', tags: ['Mexican'], type: 'Vegetarian', parts: [['Black beans', 1, 'can'], ['Corn tortillas', 6], ['Cheddar', 150, 'g'], ['Enchilada sauce', 1, 'can'], ['Sour cream', null]], steps: ['Fill 6 corn tortillas with the beans and half the cheese.', ['Cover with the sauce and 150 g cheddar. Bake.', 25]] },
   { name: 'Eggplant Parmesan', tags: ['Italian'], type: 'Vegetarian', source: 'Example Kitchen', parts: [['Eggplant', 1], ['Canned tomatoes', 1, 'can'], ['Parmesan', 60, 'g'], ['Mozzarella', 200, 'g'], ['Panko', 1, 'cup']], steps: ['Coat the eggplant in panko and bake until crisp.', ['Layer with the tomatoes, 200 g mozzarella and 60 g Parmesan. Bake.', 30]] },
   { name: 'Chicken katsu with cabbage', tags: ['Asian'], type: 'Protein', source: 'Sample Cooks', parts: [['Chicken breasts', 400, 'g'], ['Panko', 1, 'cup'], ['Eggs', 1], ['Green cabbage', 1], ['Tonkatsu sauce', 1, 'bottle']], steps: ['Coat 400 g chicken breasts in egg and panko.', ['Fry until golden.', 8], 'Serve with shredded cabbage and sauce.'] },
-  { name: 'Chana masala', tags: ['Indian'], type: 'Vegetarian', source: 'Example Kitchen', parts: [['Chickpeas', 2, 'can'], ['Canned tomatoes', 1, 'can'], ['Onions', 1], ['Garlic', 3, 'clove'], ['Naan', 1, 'pack']], steps: ['Cook the onion and 3 cloves garlic until soft.', ['Add 2 cans chickpeas and the tomatoes. Simmer.', 20], 'Serve with naan.'] },
+  { name: 'Chana masala', tags: ['Indian'], type: 'Vegetarian', source: 'Example Kitchen', parts: [['Chickpeas', 2, 'can'], ['Canned tomatoes', 1, 'can'], ['Onions', 1], ['Garlic', 3, 'clove']], steps: ['Cook the onion and 3 cloves garlic until soft.', ['Add 2 cans chickpeas and the tomatoes. Simmer.', 20]], side: { name: 'Warm naan', parts: [['Naan', 1, 'pack']], steps: [['Warm the naan in the oven.', 5]] } },
   { name: 'Beef ragù with pappardelle', tags: ['Italian'], type: 'Carb', parts: [['Ground beef', 500, 'g'], ['Pappardelle', 250, 'g'], ['Canned tomatoes', 1, 'can'], ['Parmesan', 30, 'g']], steps: [['Brown 500 g ground beef, add the tomatoes and simmer.', 45], 'Toss with 250 g pappardelle and Parmesan.'] },
   { name: 'Tomato, egg and tofu stir-fry', tags: ['Asian', 'Quick'], type: 'Vegetarian protein', parts: [['Tomatoes', 3], ['Eggs', 4], ['Firm tofu', 1, 'pack'], ['Green onions', 1, 'bunch']], steps: ['Scramble 4 eggs softly and set aside.', 'Cook 3 tomatoes and the tofu, then fold the eggs back in.'] },
 ]
@@ -79,18 +79,21 @@ export function makeDemo(db: Database, now = Date.now()) {
   run('setWeeklyPlan', { dinnersPerWeek: { Protein: 2, 'Vegetarian protein': 1, Vegetarian: 2, Carb: 2 }, gymDays: ['Monday', 'Wednesday', 'Friday'], favouriteSources: ['Example Kitchen', 'Sample Cooks'] })
   run('setAgentNote', { note: 'Two adults. Buy meat in bulk when it’s on sale.' })
 
-  const dinners = DINNERS.map(({ name, type, source = '', tags, parts, steps, note = '' }) => {
-    const dinnerId = randomUUID()
-    run('addDinner', { dinnerId, name, type, source, tags, note, recipe: { ingredients: parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: steps.map((s) => (typeof s === 'string' ? { text: s } : { text: s[0], minutes: s[1] })) } })
-    return dinnerId
-  })
-  const sauce = (name: string, makes: number, parts: [string, number, string][], step: string) => {
-    const sauceId = randomUUID()
-    run('addSauce', { sauceId, name, makes, recipe: { ingredients: parts.map(([food, amount, unit]) => ({ food, amount, unit })), steps: [{ text: step }] } })
-    return sauceId
+  const addRecipe = (name: string, parts: Part[], steps: DemoStep[], more: { source?: string; servings?: number; tags?: string[] } = {}): string => {
+    const recipeId = randomUUID()
+    const recipe = { ingredients: parts.map(([food, amount, unit = '']) => ({ food, amount, unit })), steps: steps.map((s) => (typeof s === 'string' ? { text: s } : { text: s[0], minutes: s[1] })) }
+    run('addRecipe', { recipeId, name, ...more, recipe })
+    return recipeId
   }
-  const peanut = sauce('Peanut sauce', 4, [['Peanut butter', 125, 'mL'], ['Soy sauce', 60, 'mL'], ['Limes', 2, '']], 'Whisk 125 mL peanut butter with 60 mL soy sauce and the juice of 2 limes.')
-  const dressing = sauce('Yogurt dressing', 1, [['Yogurt', 125, 'mL'], ['Lemons', 1, '']], 'Stir 125 mL yogurt with the juice of 1 lemon.')
+  const made = DINNERS.map(({ name, type, source = '', tags, parts, steps, note = '', side }) => {
+    const dinnerId = randomUUID()
+    const recipes = [{ label: 'Main', recipeId: addRecipe(name, parts, steps, { source }) }, ...(side ? [{ label: 'Side', recipeId: addRecipe(side.name, side.parts, side.steps) }] : [])]
+    run('addDinner', { dinnerId, name, type, tags, note, recipes })
+    return { dinnerId, recipes }
+  })
+  const dinners = made.map((d) => d.dinnerId)
+  const peanut = addRecipe('Peanut sauce', [['Peanut butter', 125, 'mL'], ['Soy sauce', 60, 'mL'], ['Limes', 2]], ['Whisk 125 mL peanut butter with 60 mL soy sauce and the juice of 2 limes.'], { servings: 8, tags: ['Sauce'] })
+  const dressing = addRecipe('Yogurt dressing', [['Yogurt', 125, 'mL'], ['Lemons', 1]], ['Stir 125 mL yogurt with the juice of 1 lemon.'], { servings: 2, tags: ['Sauce'] })
   const pizza = randomUUID()
   run('addEasyDinner', { dinnerId: pizza, name: 'Frozen pizza', brands: ['Oven King'], keepOnHand: 1, atHome: 2 })
 
@@ -137,17 +140,19 @@ export function makeDemo(db: Database, now = Date.now()) {
   cookedIds.forEach((plannedId, i) => {
     const then = lastDay + (i + 1) * DAY
     run('markCooked', { plannedId }, then)
-    run('rateDinner', { plannedId, rating: [4, 5, 3, 4, 4][i]!, note: i === 0 ? 'Both enjoyed it.' : '' }, then)
+    const stars = [4, 5, 3, 4, 4][i]!
+    run('rateDinner', { plannedId, ratings: Object.fromEntries(made[i]!.recipes.map((r) => [r.recipeId, stars])), note: i === 0 ? 'Both enjoyed it.' : '' }, then)
   })
   run('finishTrip', { tripId: lastTrip, isDone: true }, lastDay + DAY)
 
   // This trip: shopping today, dinners for the next 13 days.
   ;[0, 2, 1, 3, 5, 4, 6, 7, 9, 8].forEach((index, i) => run('planDinner', { day: addDays(today, i + 1), dinnerId: dinners[index]! }))
   run('planDinner', { day: today, dinnerId: pizza })
-  run('setSauces', { dinnerId: dinners[0]!, scope: 'all', sauceIds: [dressing] })
-  run('makeBatch', { batchId: randomUUID(), sauceId: peanut })
-  const tomorrow = run('planDinner', { day: addDays(today, 1), dinnerId: dinners[0]! }).plannedId
-  run('setSauces', { dinnerId: dinners[0]!, plannedId: tomorrow, scope: 'day', sauceIds: [dressing, peanut] })
+  const pasta = made[0]!
+  run('setRecipes', { dinnerId: pasta.dinnerId, scope: 'all', recipes: [...pasta.recipes, { label: 'Sauce', recipeId: dressing }] })
+  run('makeBatch', { batchId: randomUUID(), recipeId: peanut })
+  const tomorrow = run('planDinner', { day: addDays(today, 1), dinnerId: pasta.dinnerId }).plannedId
+  run('setRecipes', { dinnerId: pasta.dinnerId, plannedId: tomorrow, scope: 'day', recipes: [...pasta.recipes, { label: 'Sauce', recipeId: dressing }, { label: 'Sauce', recipeId: peanut }] })
   for (const name of ['Butter', 'Soy sauce', 'Rice', 'Garlic', 'Milk']) run('addPantryItem', { name, level: name === 'Milk' ? 'low' : 'in' })
   run('addPantryItem', { name: 'Chicken breasts', place: 'Freezer', dinnersLeft: 1 })
   const usual = (area: 'Breakfast' | 'Snacks', name: string, kinds: [string, string[]][] = []) => run('saveUsual', { usualId: randomUUID(), area, name, kinds: kinds.map(([kind, foods]) => ({ name: kind, foods })) })
