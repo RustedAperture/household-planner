@@ -198,13 +198,13 @@ interface ChosenRow { key: string; label: string; recipeId: string; name: string
 
 /** Swaps, adds or drops recipes for one planned day. The dinner keeps its own list. */
 function ChangeRecipes({ dinnerId, planned, recipes, onClose }: { dinnerId: string; planned: NonNullable<DinnerData['planned']>; recipes: readonly ShownRecipe[]; onClose: () => void }) {
-  const [rows, setRows] = useState<ChosenRow[]>(() => recipes.map(({ recipeId, label, name }) => ({ key: recipeId, recipeId, label, name })))
+  const [rows, setRows] = useState<ChosenRow[]>(() => recipes.map(({ recipeId, label, name }) => ({ key: crypto.randomUUID(), recipeId, label, name })))
   // The row whose recipe is being swapped, or `add` for a new row.
   const [picking, setPicking] = useState<string | null>(null)
   const set = useChange('setRecipes')
   const edit = (key: string, patch: Partial<ChosenRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const pick = ({ id, name }: { id: string; name: string }) => {
-    if (picking === 'add') setRows([...rows, { key: id, recipeId: id, name, label: nextLabel(rows.length) }])
+    if (picking === 'add') setRows([...rows, { key: crypto.randomUUID(), recipeId: id, name, label: nextLabel(rows.length) }])
     else if (picking) edit(picking, { recipeId: id, name })
     setPicking(null)
   }
