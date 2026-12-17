@@ -43,16 +43,20 @@ function nearest(options: readonly Measure[], total: number, within: number): Me
   return best
 }
 
-/** Cups in whole quarters, the sizes that are a whole number of tablespoons, so a pair can finish with spoons. */
-const largestCupAtMost = (total: number) =>
-  cups(total).filter((m) => (m.value * 4) % 1 < EPSILON && m.tsp <= total + EPSILON).reduce<Measure | undefined>((a, m) => (!a || m.tsp > a.tsp ? m : a), undefined)
+/** The largest cup measure that fits and is a whole number of the given part of a cup. Quarters are whole tablespoons, so a pair can finish with spoons. */
+const largestCupAtMost = (total: number, partsPerCup: 3 | 4) =>
+  cups(total).filter((m) => (m.value * partsPerCup) % 1 < EPSILON && m.tsp <= total + EPSILON).reduce<Measure | undefined>((a, m) => (!a || m.tsp > a.tsp ? m : a), undefined)
 
 function pairFor(total: number): string | undefined {
   const isCupPair = total >= TSP_PER.cup / 4
-  const base = isCupPair ? largestCupAtMost(total) : Math.floor(total / TSP_PER.tbsp + EPSILON) >= 1 ? measure('tbsp', Math.floor(total / TSP_PER.tbsp + EPSILON)) : undefined
-  if (!base) return undefined
-  const rest = nearest(isCupPair ? SPOON_MEASURES : TSP_MEASURES, total - base.tsp, Infinity)
-  return rest && off(base.tsp + rest.tsp, total) <= 0.05 + EPSILON ? `${text(base)} + ${text(rest)}` : undefined
+  const wholeTbsp = Math.floor(total / TSP_PER.tbsp + EPSILON)
+  const bases = isCupPair ? [largestCupAtMost(total, 4), largestCupAtMost(total, 3)] : [wholeTbsp >= 1 ? measure('tbsp', wholeTbsp) : undefined]
+  for (const base of bases) {
+    if (!base) continue
+    const rest = nearest(isCupPair ? SPOON_MEASURES : TSP_MEASURES, total - base.tsp, Infinity)
+    if (rest && off(base.tsp + rest.tsp, total) <= 0.05 + EPSILON) return `${text(base)} + ${text(rest)}`
+  }
+  return undefined
 }
 
 /** Shows cups and spoons as sizes that exist in a kitchen. Display only: other units and missing amounts read as `formatAmount` does. */
