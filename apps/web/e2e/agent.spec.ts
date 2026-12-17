@@ -69,11 +69,23 @@ test('an approved agent works within the household’s rules until it is disconn
   await agent.call('plan_dinner', { day: free.day, dinnerId: dinner.id })
   await expect(page.getByRole('button', { name: /Chana masala/ })).toHaveCount(2)
 
-  // Baking goes on a trip. Only a person says it is baked.
-  const { bakingId } = (await agent.call('add_baking', { name: 'Brownies', recipe: { ingredients: [{ food: 'Walnuts', amount: 100, unit: 'g' }], steps: [] } })).value
-  expect(await agent.call('bake_this_trip', { dinnerId: bakingId })).toMatchObject({ isError: false })
-  expect((await agent.call('list_baking')).value).toMatchObject([{ name: 'Brownies', bake: { bakedAt: null } }])
-  expect(tools.filter((t) => /baked/.test(t.name))).toEqual([])
+  // A recipe can be in many dinners, and one that a dinner uses cannot be removed.
+  const { recipeId: fries } = (await agent.call('add_recipe', { name: 'Fries', recipe: { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [] } })).value
+  const main = randomUUID()
+  const { dinnerId: burgers } = (
+    await agent.call('add_dinner', {
+      name: 'Burgers',
+      type: 'Protein',
+      recipes: [
+        { label: 'Main', recipeId: main, new: { name: 'Burger patties', recipe: { ingredients: [{ food: 'Beef mince', amount: 500, unit: 'g' }], steps: [{ text: 'Fry the patties.' }] } } },
+        { label: 'Side', recipeId: fries },
+      ],
+    })
+  ).value
+  expect((await agent.call('get_dinner', { dinnerId: burgers })).value.recipes).toMatchObject([{ label: 'Main' }, { label: 'Side' }])
+  expect(await agent.call('remove_recipe', { recipeId: fries })).toMatchObject({ isError: true, value: { refused: expect.stringContaining('Burgers') } })
+  expect(await agent.call('put_on_trip', { recipeId: fries })).toMatchObject({ isError: false })
+  expect(tools.filter((t) => /baked|made|batch|sauce|baking/.test(t.name))).toEqual([])
 
   // A lost answer makes agents send things twice.
   const receipt = { store: 'Corner Market', boughtOn: overview.today, totalCents: 777, lines: [{ rawText: 'APPL GALA', name: 'Gala apples', isNameUnsure: true, cents: 777 }], retryKey: 'receipt-from-photo-1' }
