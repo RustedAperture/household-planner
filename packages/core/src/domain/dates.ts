@@ -59,7 +59,7 @@ function offsetMinutes(timeZone: string, at: number): number {
   return (local - Math.floor(at / 1000) * 1000) / 60_000
 }
 
-/** Epoch ms of a local wall-clock time. A time skipped by a clock change lands just after it. */
+/** Epoch ms of a local wall-clock time. A time skipped by a clock change resolves an hour earlier than written. */
 export function instantAt(timeZone: string, day: Day, minutes: number): number {
   const guess = utc(day) + minutes * 60_000
   const first = guess - offsetMinutes(timeZone, guess) * 60_000

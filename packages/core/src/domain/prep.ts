@@ -11,7 +11,7 @@ const EARLIEST_SEND = 7 * 60
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const COUNT = `(?:${NUMBER_PATTERN}|${WORDS.join('|')})`
-const DURATION = new RegExp(`(?<![\\w.])(?:(${COUNT})\\s*(?:[-‐‑–—]|to|or)\\s*)?(${COUNT})\\s*(hours?|hrs?|minutes?|mins?|days?)\\b`, 'gi')
+const DURATION = new RegExp(`(?<![\\w.])(?:(${COUNT})\\s*(?:[-‐‑–—]|to|or)\\s*)?(${COUNT})[\\s‐‑-]*(hours?|hrs?|minutes?|mins?|days?)\\b`, 'gi')
 const OVERNIGHT = /\b(?:overnight|night before|day before)\b/i
 const TOKEN = /\{i:[^}]*\}/g
 
