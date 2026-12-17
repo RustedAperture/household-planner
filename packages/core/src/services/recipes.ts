@@ -7,7 +7,7 @@ import { standIns } from './items'
 import { householdOf } from './periods'
 import { pantryItems } from './stock'
 
-const { recipe, plannedDinner } = schema
+const { recipe, plannedDinner, dinner } = schema
 
 export type RecipeRow = Row<'recipe'>
 
@@ -27,6 +27,10 @@ export function batchesAtHome(db: Reader, householdId: string): Map<string, numb
   return left
 }
 
+/** Whether a dinner lists the recipe, so making it leaves a batch for those dinners. */
+export const isListed = (db: Reader, householdId: string, recipeId: string): boolean =>
+  db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).all().some((d) => d.recipes.some((r) => r.recipeId === recipeId))
+
 /** Every recipe of the household by id. A removed one still belongs to a past day that lists it. */
 export const recipeRows = (db: Reader, householdId: string): Map<string, RecipeRow> => new Map(db.select().from(recipe).where(eq(recipe.householdId, householdId)).all().map((r) => [r.id, r]))
 
@@ -39,19 +43,24 @@ export function dayRecipes(rows: ReadonlyMap<string, RecipeRow>, planned: Planne
   })
 }
 
-/** The recipes of every day still to cook, with that day's changes, and how much of each a batch covers. */
-export function recipesToCook(db: Reader, householdId: string, first: Day, last: Day): Map<string, PlannedRecipe[]> {
+/**
+ * The recipes of every day still to cook, with that day's changes, and how much of each a batch covers.
+ * `toMake` adds servings of batches not made yet, by recipe.
+ */
+export function recipesToCook(db: Reader, householdId: string, first: Day, last: Day, toMake: ReadonlyMap<string, number> = new Map()): Map<string, PlannedRecipe[]> {
   const rows = recipeRows(db, householdId)
   const days = plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner: d }) =>
     d && planned.cookedAt === null ? [{ plannedId: planned.id, day: planned.day, servings: planned.servings, recipes: dayRecipes(rows, planned, d) }] : [],
   )
-  return planBatches(days, batchesAtHome(db, householdId))
+  const left = batchesAtHome(db, householdId)
+  for (const [recipeId, servings] of toMake) left.set(recipeId, (left.get(recipeId) ?? 0) + servings)
+  return planBatches(days, left)
 }
 
-export function dinnersToCook(db: Reader, householdId: string, first: Day, last: Day, now: number): DinnerToCook[] {
+export function dinnersToCook(db: Reader, householdId: string, first: Day, last: Day, now: number, toMake?: ReadonlyMap<string, number>): DinnerToCook[] {
   const day = dayIn(householdOf(db, householdId).timeZone, now)
   // Dinners before the first day use up batches too.
-  const recipes = recipesToCook(db, householdId, first < day ? first : day, last)
+  const recipes = recipesToCook(db, householdId, first < day ? first : day, last, toMake)
   const swapped = standIns(db, householdId)
   const reallyUsed = (plannedId: string, ingredient: DinnerToCook['ingredients'][number]) => {
     const standIn = swapped.find((s) => s.plannedId === plannedId && s.food === foodKey(ingredient.food))

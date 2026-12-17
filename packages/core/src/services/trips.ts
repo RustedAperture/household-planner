@@ -25,7 +25,7 @@ import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
-import { dinnersToCook } from './recipes'
+import { dinnersToCook, isListed } from './recipes'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
 const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, recipe, member } = schema
@@ -33,7 +33,7 @@ const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, p
 /** Recipes on a trip, while the trip and the recipe are still there. */
 export function bakesOn(db: Reader, householdId: string, tripId: string) {
   return db
-    .select({ id: tripBake.id, recipeId: tripBake.recipeId, name: recipe.name, bakedAt: tripBake.bakedAt, day: trip.shopOn, recipe: recipe.recipe })
+    .select({ id: tripBake.id, recipeId: tripBake.recipeId, name: recipe.name, bakedAt: tripBake.bakedAt, day: trip.shopOn, recipe: recipe.recipe, servings: recipe.servings })
     .from(tripBake)
     .innerJoin(recipe, and(eq(recipe.householdId, tripBake.householdId), eq(recipe.id, tripBake.recipeId)))
     .innerJoin(trip, and(eq(trip.householdId, tripBake.householdId), eq(trip.id, tripBake.tripId)))
@@ -90,8 +90,11 @@ export function planTrip(db: Reader, householdId: string, range: { firstDinner: 
   const { timeZone } = householdOf(db, householdId)
   // Batches cover their recipe through dinnersToCook, never an ingredient by name.
   const items = pantryItems(db, householdId).filter((i) => i.recipeId === null)
-  const bakes = range.id ? bakesOn(db, householdId, range.id).filter((b) => b.bakedAt === null).map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients })) : []
-  const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now), ...bakes]
+  const unmade = range.id ? bakesOn(db, householdId, range.id).filter((b) => b.bakedAt === null) : []
+  const bakes = unmade.map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients }))
+  // Made it leaves a batch when a dinner lists the recipe, so those dinners buy none of it fresh.
+  const toMake = new Map(unmade.filter((b) => isListed(db, householdId, b.recipeId)).map((b) => [b.recipeId, b.servings]))
+  const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now, toMake), ...bakes]
   const answers = range.id ? answersOf(db, householdId, range.id) : []
   // "No, we have none" stops counting once it is bought.
   const bought = range.id ? foodsBought(db, householdId, range.id) : new Set<string>()

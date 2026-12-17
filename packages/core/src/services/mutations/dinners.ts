@@ -7,7 +7,7 @@ import { RuleError, type Change } from '../change'
 import { day, id, name, note, servings, tags } from '../inputs'
 import { standIns } from '../items'
 import { today } from '../periods'
-import { recipesToCook } from '../recipes'
+import { isListed, recipesToCook } from '../recipes'
 import { mutation } from '../runner'
 import { addBatch, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { bakesOn, latestBake, nextTrip } from '../trips'
@@ -197,7 +197,7 @@ export const dinnerMutations = {
       const foods = [...new Set(recipe.recipe.ingredients.map((i) => foodKey(i.food)).map((food) => foodKey(swapped.find((s) => s.food === food)?.name ?? food)))]
       change.update('tripBake', latest.id, { bakedAt: change.now, bakedBy: change.actor.userId, foods })
       takeBatch(change, { id: latest.id, foods, madeAt: change.now }, pantryItems(change.db, change.householdId))
-      if (isListed(change, recipeId)) addBatch(change, batchMovement(latest.id, 'made'), recipe, recipe.servings, change.now)
+      if (isListed(change.db, change.householdId, recipeId)) addBatch(change, batchMovement(latest.id, 'made'), recipe, recipe.servings, change.now)
       return { bakeId: latest.id }
     },
   }),
@@ -384,9 +384,6 @@ export const dinnerMutations = {
     },
   }),
 }
-
-const isListed = (change: Change, recipeId: string) =>
-  change.db.select().from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), isNull(schema.dinner.removedAt))).all().some((d) => d.recipes.some((r) => r.recipeId === recipeId))
 
 /** Forgets everything one dinner or batch did to the pantry. */
 function takeBack(change: Change, movementsOf: string) {
