@@ -181,6 +181,13 @@ describe('breakfasts and snacks', () => {
     expect(usuals(home).items).toEqual([])
   })
 
+  it('still gives a breakfast the kinds and own food an app open from before reads', () => {
+    const home = testHousehold()
+    addBreakfast(home, 'Porridge', [newRecipe('Main', 'Porridge', [{ food: 'Oats' }])])
+    home.run(home.alex, 'addPantryItem', { name: 'Porridge' })
+    expect(breakfast(home, 'Porridge')).toMatchObject({ kinds: [], own: { name: 'Porridge', isAtHome: true, isOnList: false } })
+  })
+
   it('says what a breakfast needs, from every recipe', () => {
     const home = testHousehold()
     addBreakfast(home, 'Eggs on toast', [

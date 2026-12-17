@@ -296,6 +296,10 @@ export const queries = {
           recipes,
           missing: byFood(ingredients.filter((i) => !i.isOptional && !i.isAtHome)).map((i) => i.food),
           foods: byFood(ingredients).map((i) => food(i.food)),
+          /** Kept only so an app open from before breakfasts moved into recipes still shows them. */
+          own: food(u.name),
+          /** Kept only so an app open from before breakfasts moved into recipes still shows them. */
+          kinds: [] as never[],
         }
       }
       const snack = (u: Row<'usual'>) => ({
