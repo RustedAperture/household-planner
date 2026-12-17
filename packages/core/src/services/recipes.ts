@@ -18,10 +18,12 @@ export function allRecipes(db: Reader, householdId: string): RecipeRow[] {
 /** A day's own recipes, or the dinner's. */
 export const recipesOf = (planned: PlannedRow | null | undefined, d: DinnerRow): DinnerRecipe[] => planned?.recipes ?? d.recipes
 
-/** Servings left in the pantry, by recipe. */
+/** Servings left in the pantry, by recipe. A batch tracked as in or low covers nothing. */
 export function batchesAtHome(db: Reader, householdId: string): Map<string, number> {
   const left = new Map<string, number>()
-  for (const item of pantryItems(db, householdId)) if (item.recipeId) left.set(item.recipeId, (left.get(item.recipeId) ?? 0) + Math.max(0, item.dinnersLeft ?? 0))
+  for (const item of pantryItems(db, householdId)) {
+    if (item.recipeId && item.trackBy === 'dinners') left.set(item.recipeId, (left.get(item.recipeId) ?? 0) + Math.max(0, item.dinnersLeft ?? 0))
+  }
   return left
 }
 

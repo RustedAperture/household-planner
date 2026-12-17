@@ -179,6 +179,13 @@ describe('batches and cooking', () => {
     expect(home.pantry()).toEqual({ 'Peanut sauce': 2 })
   })
 
+  it('covers no day once the batch is tracked as in or low', () => {
+    const { home, sauce } = wings(8, ['2026-12-14', '2026-12-15'])
+    makeBatch(home, sauce)
+    home.run(home.alex, 'updatePantryItem', { pantryItemId: pantryId(home, 'Peanut sauce'), trackBy: 'level' })
+    expect(amounts(home, home.addTrip())).toEqual({ 'Chicken wings': 2, Peanuts: 200 })
+  })
+
   it('uses one batch for two dinners that share the recipe, in day order', () => {
     const { home, fries, tacos, burgers } = sharedFries()
     const [monday] = plan(home, tacos, '2026-12-14')
