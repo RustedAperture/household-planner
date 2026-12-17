@@ -1,6 +1,6 @@
 'use client'
 
-import { dayOfMonth, formatAmount, formatMoney, longDate, shortDate, statusOf, weekday } from '@planner/core/domain'
+import { dayOfMonth, formatMoney, longDate, measureText, shortDate, statusOf, weekday } from '@planner/core/domain'
 import type { QueryResult } from '@planner/core'
 import { AlertTriangle, ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Star, Undo2, Utensils } from 'lucide-react'
 import { AnimatePresence, useIsPresent } from 'motion/react'
@@ -225,7 +225,7 @@ function ListCard({ trip }: { trip: NonNullable<HomeData['trip']> }) {
           <li key={i.id}>
             <Link href={`${href}&item=${i.id}`} className="flex min-h-11 items-center gap-3 text-inherit no-underline">
               <span className="min-w-0 flex-1 truncate font-medium">{i.name}</span>
-              <span className="text-[15px] text-muted-foreground">{formatAmount(i)}</span>
+              <span className="text-[15px] text-muted-foreground">{measureText(i, 'exact')}</span>
             </Link>
           </li>
         ))}

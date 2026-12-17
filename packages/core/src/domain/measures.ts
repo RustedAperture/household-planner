@@ -59,10 +59,13 @@ function pairFor(total: number): string | undefined {
   return undefined
 }
 
+/** Whether an amount's unit is one that Exact and Loose change. */
+export const isMeasuredUnit = (unit: string) => normalUnit(unit) in TSP_PER
+
 /** Shows cups and spoons as sizes that exist in a kitchen. Display only: other units and missing amounts read as `formatAmount` does. */
 export function measureText(amount: Amount, measures: Measures): string {
   const unit = normalUnit(amount.unit)
-  if (amount.amount === null || !(unit in TSP_PER)) return formatAmount(amount)
+  if (amount.amount === null || !isMeasuredUnit(unit)) return formatAmount(amount)
   const total = amount.amount * TSP_PER[unit as Unit]
   if (total < 1 / 8) return formatAmount(amount)
   const all = [...cups(total), ...SPOON_MEASURES]

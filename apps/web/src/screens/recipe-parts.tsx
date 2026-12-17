@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, formatNumber, measureText, normalUnit, stepText, type Ingredient, type Measures, type Step } from '@planner/core/domain'
+import { formatAmount, formatNumber, isMeasuredUnit, measureText, stepText, type Ingredient, type Measures, type Step } from '@planner/core/domain'
 import { Clock } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
@@ -45,16 +45,18 @@ export function Ingredients({ list, isSplit, measures }: { list: readonly ShownI
 }
 
 /** Whether a recipe has an amount the Exact / Loose choice can change. */
-export const hasSpoonAmounts = (ingredients: readonly Ingredient[]) => ingredients.some((i) => ['cup', 'tbsp', 'tsp'].includes(normalUnit(i.unit)))
+export const hasSpoonAmounts = (ingredients: readonly Ingredient[]) => ingredients.some((i) => isMeasuredUnit(i.unit))
 
 /** Saves how a recipe shows cups and spoons. The new choice shows at once and goes back if saving fails. */
 export function useMeasures(recipeId: string, saved: Measures) {
   const [pending, setPending] = useState<{ recipeId: string; measures: Measures } | null>(null)
+  const latest = useRef(0)
   const update = useChange('updateRecipe')
   const change = async (next: Measures) => {
+    const call = ++latest.current
     setPending({ recipeId, measures: next })
     await update.run({ recipeId, measures: next })
-    setPending(null)
+    if (call === latest.current) setPending(null)
   }
   return { measures: pending?.recipeId === recipeId ? pending.measures : saved, change }
 }
