@@ -18,6 +18,11 @@ function keyBytes(key: string) {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 }
 
+const saveSubscription = (subscription: PushSubscription) => {
+  const { endpoint, keys } = subscription.toJSON()
+  return call('/api/push', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ endpoint, keys }) })
+}
+
 const subscriptionOf = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription()
 
 export function Notifications() {
@@ -31,7 +36,13 @@ export function Notifications() {
     void navigator.serviceWorker
       .getRegistration()
       .then((registration) => (registration ? registration.pushManager.getSubscription() : undefined))
-      .then((subscription) => isCurrent && setStatus(subscription === undefined ? 'unsupported' : subscription ? 'on' : 'off'))
+      .then(async (subscription) => {
+        if (subscription === undefined) return isCurrent && setStatus('unsupported')
+        if (!subscription) return isCurrent && setStatus('off')
+        // Saved again so the screen says on only when the server knows this phone, under whoever is signed in now.
+        const isSaved = await saveSubscription(subscription).then(() => true, () => false)
+        if (isCurrent) setStatus(isSaved ? 'on' : 'off')
+      })
       .catch(() => isCurrent && setStatus('unsupported'))
     return () => {
       isCurrent = false
@@ -56,8 +67,12 @@ export function Notifications() {
       const { publicKey } = await call('/api/push')
       const registration = await navigator.serviceWorker.ready
       const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
-      const { endpoint, keys } = subscription.toJSON()
-      await call('/api/push', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ endpoint, keys }) })
+      try {
+        await saveSubscription(subscription)
+      } catch (error) {
+        await subscription.unsubscribe().catch(() => false)
+        throw error
+      }
       setStatus('on')
     })
 

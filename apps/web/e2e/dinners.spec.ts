@@ -727,6 +727,17 @@ test('importing a page whose steps say overnight sets Prep ahead, and the recipe
   await expect(page.getByText('Overnight', { exact: true })).toBeVisible()
 })
 
+test('an import whose steps do not mention prep keeps the Prep ahead set by hand', async ({ importApp: app, pages, browser }) => {
+  pages.add('/toast', { body: recipePage({ name: 'Toast', recipeIngredient: ['2 slices bread'], recipeInstructions: [{ '@type': 'HowToStep', text: 'Toast the bread.' }] }) })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto('/recipes/new')
+  await prepGroup(page).getByRole('radio', { name: 'Overnight' }).check()
+  await page.getByLabel('Import from link').fill(`${pages.url}/toast`)
+  await button(page, 'Import').click()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Toast')
+  await expect(prepGroup(page).getByRole('radio', { name: 'Overnight' })).toBeChecked()
+})
+
 test('a hint offers the prep the steps say, and Set it fills it in', async ({ app, browser }) => {
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/recipes/new')

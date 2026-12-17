@@ -27,6 +27,7 @@ export async function pushTo(phone: PushPhone, payload: string): Promise<'sent' 
   try {
     await sendNotification({ endpoint: phone.endpoint, keys: { p256dh: phone.p256dh, auth: phone.auth } }, payload, {
       TTL: 3600,
+      timeout: 10_000,
       urgency: 'high',
       vapidDetails: { subject: env.appUrl, ...pushKeys(env.dataDir) },
     })

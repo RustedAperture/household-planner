@@ -534,9 +534,9 @@ function RecipeForm({ opened, day, forDraft }: {
     setSteps(recipe.steps.length > 0 ? recipe.steps.map((text) => ({ key: newKey(), typed: text, minutes: '' })) : [emptyStep()])
     // A photo picked by hand stays when the page has none; one from an earlier import goes.
     const isPhotoReplaced = photo !== undefined && (photo !== null || about.photoId === importedPhotoId)
-    const prepAhead = prepFromSteps(recipe.steps.map((text) => ({ text })))
-    if (prepAhead?.kind === 'hours') setHours(String(prepAhead.hours))
-    setAbout({ ...about, prepAhead, ...(recipe.name && { name: recipe.name.slice(0, 120) }), note: recipe.note.slice(0, 4000), source: recipe.source.slice(0, 120), sourceUrl: link, ...(isPhotoReplaced && { photoId: photo }) })
+    const found = prepFromSteps(recipe.steps.map((text) => ({ text })))
+    if (found?.kind === 'hours') setHours(String(found.hours))
+    setAbout({ ...about, ...(found && { prepAhead: found }), ...(recipe.name && { name: recipe.name.slice(0, 120) }), note: recipe.note.slice(0, 4000), source: recipe.source.slice(0, 120), sourceUrl: link, ...(isPhotoReplaced && { photoId: photo }) })
     if (photo !== undefined) setImportedPhotoId(photo)
   }
 

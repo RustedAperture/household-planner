@@ -13,7 +13,6 @@ const invalid = () => problem(400, 'bad-request', 'That is not a phone the app c
 
 export const GET = (request: Request) =>
   respond(async () => {
-    if (!isFromApp(request)) return notFromApp()
     const actor = await whoIs(request)
     if (actor instanceof Response) return actor
     return answer({ publicKey: pushKeys(env.dataDir).publicKey })

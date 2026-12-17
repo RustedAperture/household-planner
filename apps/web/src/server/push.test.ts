@@ -40,7 +40,7 @@ describe('pushing to a phone', () => {
     expect(sent.calls).toEqual([[
       { endpoint: phone.endpoint, keys: { p256dh: 'key', auth: 'secret' } },
       'hello',
-      expect.objectContaining({ TTL: 3600, urgency: 'high', vapidDetails: expect.objectContaining({ subject: 'https://planner.example.test' }) }),
+      expect.objectContaining({ TTL: 3600, timeout: 10_000, urgency: 'high', vapidDetails: expect.objectContaining({ subject: 'https://planner.example.test' }) }),
     ]])
   })
 
