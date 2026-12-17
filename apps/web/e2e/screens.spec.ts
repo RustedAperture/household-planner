@@ -14,6 +14,7 @@ async function screensOf(app: App): Promise<Record<string, string>> {
   const on = (index: number) => home.days[index]!.planned!
   const trip = app.read('trips').open[0]!
   const { drafts, confirmed } = app.read('receipts')
+  const pancakes = app.read('usuals').items.find((u) => u.name === 'Pancake breakfast')!.id
   return {
     plan: '/',
     'other-day': `/?day=${home.days[3]!.day}`,
@@ -21,6 +22,9 @@ async function screensOf(app: App): Promise<Record<string, string>> {
     dinners: '/dinners',
     'new-dinner': '/dinners/new',
     breakfast: '/dinners?show=breakfast',
+    'breakfast-screen': `/breakfast?id=${pancakes}`,
+    'edit-breakfast': `/breakfast/edit?id=${pancakes}`,
+    'new-breakfast': '/breakfast/edit',
     snacks: '/dinners?show=snacks',
     recipes: '/dinners?show=recipes',
     recipe: `/recipe?id=${app.read('recipes')[0]!.id}`,

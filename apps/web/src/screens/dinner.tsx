@@ -10,7 +10,7 @@ import { back, go, Link, useRoute } from '@/client/router'
 import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
 import { Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
-import { Ingredients, LabelInput, nextLabel, RecipeChoices, Steps, useTimers, type ShownIngredient, type Timers } from './recipe-parts'
+import { Ingredients, LabelInput, nextLabel, RecipeChoices, Steps, tabName, timersOf, useTimers, type ShownIngredient } from './recipe-parts'
 
 type DinnerData = QueryResult<'dinner'>
 type ShownRecipe = DinnerData['recipes'][number]
@@ -22,17 +22,6 @@ export function Dinner() {
   if (!data) return <Screen><Top title="Dinner" parent="/dinners" /><Waiting error={error} onRetry={refetch} /></Screen>
   return <Details data={data} today={home.data?.today ?? ''} startsWithSteps={get('cooking') !== undefined} tab={get('tab')} search={search} />
 }
-
-/** A tab is named by its label, and by its recipe too when another tab has the same label. */
-const tabName = (r: ShownRecipe, all: readonly ShownRecipe[]) => (all.filter((o) => o.label === r.label).length > 1 ? `${r.label}: ${r.name}` : r.label)
-
-/** One recipe's timers, kept apart from another recipe's steps that may share an id. */
-const timersOf = (timers: Timers, recipeId: string): Timers => ({
-  ...timers,
-  of: (id) => timers.of(`${recipeId}/${id}`),
-  start: (id, minutes) => timers.start(`${recipeId}/${id}`, minutes),
-  stop: (id) => timers.stop(`${recipeId}/${id}`),
-})
 
 function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerData; today: string; startsWithSteps: boolean; /** The recipe whose tab is open. */ tab?: string; /** This page's address after the `?`. */ search: string }) {
   const { dinner, planned } = data

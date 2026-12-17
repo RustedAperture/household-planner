@@ -45,6 +45,17 @@ export function Ingredients({ list, isSplit }: { list: readonly ShownIngredient[
 
 export type Timers = ReturnType<typeof useTimers>
 
+/** One recipe's timers, kept apart from another recipe's steps that may share an id. */
+export const timersOf = (timers: Timers, recipeId: string): Timers => ({
+  ...timers,
+  of: (id) => timers.of(`${recipeId}/${id}`),
+  start: (id, minutes) => timers.start(`${recipeId}/${id}`, minutes),
+  stop: (id) => timers.stop(`${recipeId}/${id}`),
+})
+
+/** A tab is named by its label, and by its recipe too when another tab has the same label. */
+export const tabName = <R extends { label: string; name: string }>(r: R, all: readonly R[]) => (all.filter((o) => o.label === r.label).length > 1 ? `${r.label}: ${r.name}` : r.label)
+
 /** Timers by step. They hold the end time, so a sleeping screen does not slow them down. */
 export function useTimers() {
   const [ends, setEnds] = useState<Record<string, number>>({})

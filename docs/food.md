@@ -9,7 +9,7 @@ Breakfast, lunch and snacks follow a rotation that changes with the mood. Nobody
 - The Dinners tab becomes Food, with a switch: Dinners, Breakfast, Snacks, Recipes. Breakfast covers lunch.
 - A breakfast is made of labelled recipes from the library, such as Main Pancakes and Side Fruit salad. A new recipe can be written while saving the breakfast. A salmon bagel is one recipe needing bagels, cream cheese and smoked salmon.
 - A snack keeps kinds, and each kind has its own things to buy.
-- "Add to list" shows a checklist of what the breakfast's recipes need, or of a snack's chosen kind. What is at home is unticked. A snack with no kinds goes straight on.
+- "Add to list" asks a breakfast's servings, from 2, then shows a checklist of what its recipes need for that many. A snack shows the checklist of its chosen kind. What is at home is unticked. A snack with no kinds goes straight on.
 - It goes on the next open trip, with the last price and store. What is already on the list is not added twice. With no open trip, the app offers to start one.
 - Each breakfast or snack kind says "Ready to make" or what it needs. "Used up" takes something off again.
 - Nothing is planned by day, and nothing is added by itself.

@@ -1,6 +1,6 @@
 'use client'
 
-import { addDays, checksFor, formatMoney, listChangesOf, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
+import { addDays, checksFor, formatAmount, formatMoney, listChangesOf, longDate, monthDay, shortDate, weekdayNumber } from '@planner/core/domain'
 import { CalendarPlus, Check, Pencil, Plus, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
@@ -9,7 +9,7 @@ import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Column, Columns, Footer, Head, Nav, Screen, Top, Waiting } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Sheet } from '@/components/ui'
-import type { QueryResult } from '@planner/core'
+import type { MutationInputs, QueryResult } from '@planner/core'
 import { useQueries } from '@tanstack/react-query'
 
 export function Trips() {
@@ -143,7 +143,10 @@ function DateRows({ dates, onChange }: { dates: TripDates; onChange: (dates: Tri
   )
 }
 
-function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
+/** A food to put on the new list, with the amount to buy when it is known. */
+type FoodToAdd = NonNullable<MutationInputs['createTrip']['foods']>[number]
+
+function TripForm({ start, foods }: { start: TripDates; foods: FoodToAdd[] }) {
   const [dates, setDates] = useState(start)
   const [tripId] = useState(() => crypto.randomUUID())
   const create = useChange('createTrip')
@@ -177,7 +180,12 @@ function TripForm({ start, foods }: { start: TripDates; foods: string[] }) {
                 }}>Plan more dinners</Button>
               </Section>
             )}
-            {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => <Row key={food} className="min-h-[50px] font-medium">{food}</Row>)}</Rows></Section>}
+            {foods.length > 0 && <Section title="Also on the list"><Rows>{foods.map((food) => typeof food === 'string' ? <Row key={food} className="min-h-[50px] font-medium">{food}</Row> : (
+              <Row key={food.name} className="min-h-[50px]">
+                <span className="flex-1 font-medium">{food.name}</span>
+                <span className="text-[15px] text-muted-foreground">{formatAmount(food)}</span>
+              </Row>
+            ))}</Rows></Section>}
           </Column>
         </Columns>
       </Body>

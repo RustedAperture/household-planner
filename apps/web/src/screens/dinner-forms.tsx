@@ -255,7 +255,8 @@ const importedRow = (i: FilledRecipe['ingredients'][number]): IngredientRow => {
 }
 
 
-interface ListedRecipe { key: string; label: string; recipeId: string; name: string }
+/** A recipe in a form's list, with its label. */
+export interface ListedRecipe { key: string; label: string; recipeId: string; name: string }
 
 interface DinnerDraft {
   dinnerId: string
@@ -267,9 +268,27 @@ interface DinnerDraft {
 
 const DRAFT_KEY = 'planner-dinner-draft:'
 
-/** A dinner form left to write a new recipe. `at` is the form's address, to come back to. */
-const draftOf = (id: string | undefined): (DinnerDraft & { at: string }) | null => (id ? JSON.parse(sessionStorage.getItem(DRAFT_KEY + id) ?? 'null') : null)
-const keepDraft = (id: string, draft: DinnerDraft & { at: string }) => sessionStorage.setItem(DRAFT_KEY + id, JSON.stringify(draft))
+/** A form left to write a new recipe, with the recipes it lists. `at` is the form's address, to come back to. */
+interface RecipeDraft { rows: ListedRecipe[]; at: string }
+
+const draftOf = (id: string | undefined): RecipeDraft | null => (id ? JSON.parse(sessionStorage.getItem(DRAFT_KEY + id) ?? 'null') : null)
+const keepDraft = (id: string, draft: RecipeDraft) => sessionStorage.setItem(DRAFT_KEY + id, JSON.stringify(draft))
+
+/** A form that can be left to write a new recipe. The recipe is added to its list, and the form opens again as it was until `drop`. */
+export function useRecipeDraft<T extends { rows: ListedRecipe[] }>(start: () => T) {
+  const { path, get, search } = useRoute()
+  const [draftId] = useState(() => get('draft') ?? newKey())
+  const [draft, setDraft] = useState<T>(() => (draftOf(get('draft')) as T | null) ?? start())
+  const newRecipe = () => {
+    const params = new URLSearchParams(search)
+    params.set('draft', draftId)
+    const at = `${path}?${params}`
+    keepDraft(draftId, { ...draft, at })
+    go(at, { isReplacing: true })
+    go(`/recipes/new?for=${draftId}`)
+  }
+  return { draft, setDraft, newRecipe, drop: () => sessionStorage.removeItem(DRAFT_KEY + draftId) }
+}
 
 function startDraft(opened?: QueryResult<'dinner'>): DinnerDraft {
   if (!opened) return { dinnerId: newKey(), about: { name: '', type: 'Protein', servings: '2', tags: [], photoId: null, note: '' }, rows: [], was: null }
@@ -279,7 +298,7 @@ function startDraft(opened?: QueryResult<'dinner'>): DinnerDraft {
   return { dinnerId: dinner.id, about, rows, was: { about, recipes: rows.map(({ label, recipeId }) => ({ label, recipeId })) } }
 }
 
-function RecipeRows({ rows, onChange }: { rows: ListedRecipe[]; onChange: (rows: ListedRecipe[]) => void }) {
+export function RecipeRows({ rows, onChange }: { rows: ListedRecipe[]; onChange: (rows: ListedRecipe[]) => void }) {
   const { list, row, grip } = useReorder<HTMLDivElement>(rows.length, (from, to) => onChange(moved(rows, from, to)))
   return (
     <div ref={list} className="-mr-2.5 -ml-3.5 flex flex-col gap-2.5 empty:hidden">
@@ -295,10 +314,21 @@ function RecipeRows({ rows, onChange }: { rows: ListedRecipe[]; onChange: (rows:
   )
 }
 
+/** Adds a recipe from the library to a form's list, or leaves to write a new one. */
+export function AddRecipeSheet({ rows, onChange, onNew, onClose }: { rows: ListedRecipe[]; onChange: (rows: ListedRecipe[]) => void; onNew: () => void; onClose: () => void }) {
+  return (
+    <Sheet title="Add recipe" isOpen onClose={onClose}>
+      <Button look="outline" icon={Plus} onClick={onNew}>New recipe</Button>
+      <RecipeChoices chosen={rows.map((r) => r.recipeId)} onPick={({ id, name }) => {
+        onChange([...rows, { key: id, recipeId: id, name, label: nextLabel(rows.length) }])
+        onClose()
+      }} />
+    </Sheet>
+  )
+}
+
 function DinnerForm({ day, opened }: { day?: string; /** The dinner being edited. Without it, the form makes a new one. */ opened?: QueryResult<'dinner'> }) {
-  const { path, get, search } = useRoute()
-  const [draftId] = useState(() => get('draft') ?? newKey())
-  const [draft, setDraft] = useState<DinnerDraft>(() => draftOf(get('draft')) ?? startDraft(opened))
+  const { draft, setDraft, newRecipe, drop } = useRecipeDraft(() => startDraft(opened))
   const [isPicking, setIsPicking] = useState(false)
   const { dinnerId, about, rows, was } = draft
   const isEasy = about.type === 'Easy'
@@ -309,28 +339,19 @@ function DinnerForm({ day, opened }: { day?: string; /** The dinner being edited
   const setRecipes = useChange('setRecipes')
   const isBusy = addDinner.isBusy || update.isBusy || setRecipes.isBusy
 
-  /** Keeps this form under its draft's id, so the new recipe's form can add it and come back here. */
-  const newRecipe = () => {
-    const params = new URLSearchParams(search)
-    params.set('draft', draftId)
-    const at = `${path}?${params}`
-    keepDraft(draftId, { ...draft, at })
-    go(at, { isReplacing: true })
-    go(`/recipes/new?for=${draftId}`)
-  }
   const save = async () => {
     const recipes = rows.map(({ label, recipeId }) => ({ label: label.trim(), recipeId }))
     if (!isEasy && recipes.length === 0) return toast('Add a recipe first.')
     if (!was) {
       if (!(await addDinner.run({ dinnerId, ...about, type: about.type as RecipeType, servings: Number(about.servings), recipes, day }))) return
-      sessionStorage.removeItem(DRAFT_KEY + draftId)
+      drop()
       return leave(day, about.name, `/dinner?id=${dinnerId}`)
     }
     // Only what this person changed, or it would put back what the other one changed since.
     const changed = Object.entries(about).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(was.about[field as keyof typeof about]))
     if (changed.length > 0 && !(await update.run({ dinnerId, ...Object.fromEntries(changed), ...(about.servings !== was.about.servings && { servings: Number(about.servings) }) }))) return
     if (JSON.stringify(recipes) !== JSON.stringify(was.recipes) && !(await setRecipes.run({ dinnerId, scope: 'all', recipes }))) return
-    sessionStorage.removeItem(DRAFT_KEY + draftId)
+    drop()
     back(`/dinner?id=${dinnerId}`)
   }
 
@@ -363,15 +384,7 @@ function DinnerForm({ day, opened }: { day?: string; /** The dinner being edited
       </Body>
       <Footer><Button type="submit" disabled={isBusy}>{was ? 'Save' : 'Save dinner'}</Button></Footer>
       <AnimatePresence>
-      {isPicking && (
-        <Sheet key="pick" title="Add recipe" isOpen onClose={() => setIsPicking(false)}>
-          <Button look="outline" icon={Plus} onClick={newRecipe}>New recipe</Button>
-          <RecipeChoices chosen={rows.map((r) => r.recipeId)} onPick={({ id, name }) => {
-            setRows([...rows, { key: id, recipeId: id, name, label: nextLabel(rows.length) }])
-            setIsPicking(false)
-          }} />
-        </Sheet>
-      )}
+      {isPicking && <AddRecipeSheet key="pick" rows={rows} onChange={setRows} onNew={newRecipe} onClose={() => setIsPicking(false)} />}
       </AnimatePresence>
     </form>
   )
