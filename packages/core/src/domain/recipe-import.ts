@@ -161,7 +161,8 @@ export function readRecipePage(html: string, pageUrl: URL): ImportedRecipe | nul
   for (const [, json] of html.matchAll(/<script[^>]*type=["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let data: unknown
     try {
-      data = JSON.parse(json!)
+      // Some publishers include literal line breaks in JSON-LD strings, which JSON forbids.
+      data = JSON.parse(json!.replace(/[\r\n\t]+/g, ' '))
     } catch {
       continue
     }

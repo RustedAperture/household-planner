@@ -58,6 +58,11 @@ describe('servingsOf', () => {
 })
 
 describe('readRecipePage', () => {
+  it('reads recipe data with literal line breaks in a publisher description', () => {
+    const html = page(recipe({ description: 'First line|Second line' })).replace('|', '\r\n')
+    expect(readRecipePage(html, at)?.steps).toEqual(['Boil.'])
+  })
+
   it.each([
     ['at the top level', recipe()],
     ['inside an array', [{ '@type': 'Organization', name: 'Site' }, recipe()]],
