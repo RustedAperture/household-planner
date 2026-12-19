@@ -248,26 +248,21 @@ function BudgetCard({ data }: { data: HomeData }) {
         {data.toReview.count > 0 && <Badge look="warning">{data.toReview.count} to review</Badge>}
       </div>
       {shown.length === 0 ? <Link href="/settings/budgets" className="text-sm text-muted-foreground no-underline">Set your budgets in Settings.</Link> : (
-        <>
-          <span aria-hidden className="flex gap-4">
-            {shown.map((c) => <span key={c.id} className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{c.name}</span>)}
-          </span>
-          {rows.map((row) => (
-            <Link key={row.label} href={row.href} className="-mx-2 flex flex-col gap-1 rounded-[10px] px-2 py-1.5 text-inherit no-underline">
-              <span className="flex items-center gap-1 text-sm font-medium">{row.label}<Forward /></span>
-              <span className="flex gap-4">
-                {row.amounts.map(({ left, limit }, i) => (
-                  <span key={shown[i]!.id} className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="sr-only">{shown[i]!.name}</span>
-                    <span className={cn('money text-lg font-semibold', left !== null && left < 0 && 'text-danger')}>{left === null ? '—' : formatMoney(left)}</span>
-                    {left !== null && <Bar isThin parts={[left < 0 ? { share: 1, tone: 'over' } : { share: limit ? left / limit : 0, tone: 'fill' }]} />}
-                    {left !== null && limit !== null && <span className="money truncate text-xs text-muted-foreground">{left < 0 ? 'over' : 'of'} {formatMoney(limit)}</span>}
-                  </span>
-                ))}
-              </span>
-            </Link>
-          ))}
-        </>
+        rows.map((row) => (
+          <Link key={row.label} href={row.href} className="-mx-2 flex flex-col gap-1 rounded-[10px] px-2 py-1.5 text-inherit no-underline">
+            <span className="flex items-center gap-1 text-sm font-medium">{row.label}<Forward /></span>
+            <span className="flex gap-4">
+              {row.amounts.map(({ left, limit }, i) => (
+                <span key={shown[i]!.id} className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="truncate text-sm text-muted-foreground">{shown[i]!.name}</span>
+                  <span className={cn('money text-lg font-semibold', left !== null && left < 0 && 'text-danger')}>{left === null ? '—' : formatMoney(left)}</span>
+                  {left !== null && <Bar isThin parts={[left < 0 ? { share: 1, tone: 'over' } : { share: limit ? left / limit : 0, tone: 'fill' }]} />}
+                  {left !== null && limit !== null && <span className="money truncate text-xs text-muted-foreground">{left < 0 ? 'over' : 'of'} {formatMoney(limit)}</span>}
+                </span>
+              ))}
+            </span>
+          </Link>
+        ))
       )}
       {data.money && <MoneyRow money={data.money} />}
     </section>
