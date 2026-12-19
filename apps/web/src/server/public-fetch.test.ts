@@ -42,6 +42,7 @@ describe('isPublicAddress', () => {
 describe('fetchPublic', () => {
   it.each([
     ['ftp://example.com/'],
+    ['https://user:pass@www.justonecookbook.com/'],
     ['file:///etc/passwd'],
     ['http://127.0.0.1:9/'],
     ['http://[::1]/'],

@@ -30,6 +30,12 @@ const FILTERS: Record<string, (d: DinnerCard) => boolean> = {
 const TYPES = ['Easy', 'Protein', 'Vegetarian', 'Carb']
 const isIn = (d: DinnerCard, filter: string) => FILTERS[filter]?.(d) || d.tags.includes(filter)
 
+function matchesSearch(item: DinnerCard | RecipeCard, words: string[]) {
+  if (!words.length) return true
+  const key = foodKey([item.name, item.source, ...item.tags].join(' '))
+  return words.every((word) => key.includes(word))
+}
+
 export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinners: DinnerCard[]; onPick?: (dinner: DinnerCard) => void; action?: string; isOneColumn?: boolean; beside?: ReactNode }) {
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState<string[]>([])
@@ -39,7 +45,7 @@ export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinne
     setPicked([...picked.filter((p) => !(TYPES.includes(p) && TYPES.includes(filter))), filter])
   }
   const words = foodKey(search).split(' ').filter(Boolean)
-  const shown = dinners.filter((d) => picked.every((p) => isIn(d, p)) && words.every((w) => foodKey(`${d.name} ${d.source} ${d.tags.join(' ')}`).includes(w)))
+  const shown = dinners.filter((d) => picked.every((p) => isIn(d, p)) && matchesSearch(d, words))
   return (
     <>
       <div className="flex gap-2.5">
@@ -101,18 +107,21 @@ type RecipeCard = QueryResult<'recipes'>[number]
 
 function RecipeList() {
   const { data, error, refetch } = useRead('recipes')
+  const [search, setSearch] = useState('')
   const [picked, setPicked] = useState('All')
   if (!data) return <Waiting error={error} onRetry={refetch} />
   const tags = tagsOf(data)
   // A tag nobody uses any more has no chip left to turn it off.
   const tag = tags.includes(picked) ? picked : 'All'
-  const shown = data.filter((r) => tag === 'All' || r.tags.includes(tag))
+  const words = foodKey(search).split(' ').filter(Boolean)
+  const shown = data.filter((r) => (tag === 'All' || r.tags.includes(tag)) && matchesSearch(r, words))
   return (
     <>
       <div className="flex items-center gap-2.5">
-        <div className="min-w-0 flex-1"><Chips label="Show" options={['All', ...tags]} value={tag} onChange={setPicked} /></div>
+        <div className="min-w-0 flex-1"><SearchField label="Search recipes" value={search} onChange={setSearch} /></div>
         <Button look="outline" icon={Plus} href="/recipes/new" aria-label="New recipe">New</Button>
       </div>
+      <Chips label="Show" options={['All', ...tags]} value={tag} onChange={setPicked} />
       {shown.length > 0 && <ul className="two-up divide-y rounded-[14px] border bg-card px-3.5">
         {shown.map((r) => (
           <li key={r.id} className="grid">

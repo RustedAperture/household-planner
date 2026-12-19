@@ -353,7 +353,7 @@ test('pantry counts are corrected, used up and put back', async ({ app, browser 
 })
 
 test('a recipe is added in its own tab, found by its tag, made as a batch, and kept while a dinner uses it', async ({ app, browser }) => {
-  app.run('addRecipe', { recipeId: randomUUID(), name: 'Pesto', tags: ['Sauce'], recipe: { ingredients: [], steps: [] } })
+  app.run('addRecipe', { recipeId: randomUUID(), name: 'Pesto', source: 'Kitchen', tags: ['Sauce'], recipe: { ingredients: [], steps: [] } })
   app.run('addPantryItem', { name: 'Potatoes', dinnersLeft: 3 })
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/dinners')
@@ -378,7 +378,12 @@ test('a recipe is added in its own tab, found by its tag, made as a batch, and k
   await page.goto('/dinners?show=recipes')
   const recipes = page.getByRole('listitem')
   await expect(recipes).toHaveCount(2)
+  const search = page.getByRole('searchbox', { name: 'Search recipes' })
+  await search.fill('PES kitchen sauce')
+  await expect(recipes).toHaveText([/Pesto/])
   await button(page, 'Side').click()
+  await expect(page.getByText('No recipe matches.')).toBeVisible()
+  await search.clear()
   await expect(recipes).toHaveText([/Fries/])
   await page.getByRole('link', { name: /Fries/ }).click()
 

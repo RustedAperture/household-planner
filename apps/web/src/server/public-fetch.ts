@@ -1,4 +1,6 @@
 import { lookup, type LookupAddress } from 'node:dns'
+import { get } from 'node:https'
+import type { IncomingMessage } from 'node:http'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { RuleError } from '@planner/core'
 import { Agent, fetch } from 'undici'
@@ -56,6 +58,25 @@ function isAllowed(url: URL, ownHost: string): boolean {
   return isIP(host) !== 4 || isPublicAddress(host)
 }
 
+async function download(url: URL, signal: AbortSignal, isListed: boolean) {
+  const headers = { 'user-agent': 'HouseholdPlanner/1.0', accept: 'text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8' }
+  // Just One Cookbook returns 403 to undici even with the same request headers.
+  if (url.protocol === 'https:' && ['www.justonecookbook.com', 'justonecookbook.com'].includes(url.hostname)) {
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      get(url, { headers, signal, lookup: publicLookup, agent: false }, resolve).on('error', reject)
+    })
+    return {
+      status: response.statusCode!, location: response.headers.location, contentType: response.headers['content-type'],
+      body: response, cancel: () => response.destroy(),
+    }
+  }
+  const response = await fetch(url, { dispatcher: isListed ? undefined : publicOnly, redirect: 'manual', signal, headers })
+  return {
+    status: response.status, location: response.headers.get('location'), contentType: response.headers.get('content-type'),
+    body: response.body, cancel: () => response.body?.cancel(),
+  }
+}
+
 /** Fetches a page or photo from the public internet for the recipe import. `extraHosts` are "host:port" pairs allowed although they are not public, only for tests. */
 export async function fetchPublic(address: string, { mostBytes, ownHost, extraHosts = [] }: { mostBytes: number; ownHost: string; extraHosts?: string[] }) {
   if (!URL.canParse(address)) throw new PublicFetchError('not-allowed')
@@ -63,31 +84,26 @@ export async function fetchPublic(address: string, { mostBytes, ownHost, extraHo
   const signal = AbortSignal.timeout(10_000)
   for (let hop = 0; hop <= MOST_REDIRECTS; hop++) {
     const isListed = extraHosts.includes(url.host)
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || (!isListed && !isAllowed(url, ownHost))) throw new PublicFetchError('not-allowed')
-    const response = await fetch(url, {
-      dispatcher: isListed ? undefined : publicOnly,
-      redirect: 'manual',
-      signal,
-      headers: { 'user-agent': 'HouseholdPlanner/1.0', accept: 'text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8' },
-    }).catch((error: unknown) => {
+    if (url.username || url.password || (url.protocol !== 'http:' && url.protocol !== 'https:') || (!isListed && !isAllowed(url, ownHost))) throw new PublicFetchError('not-allowed')
+    const response = await download(url, signal, isListed).catch((error: unknown) => {
       throw new PublicFetchError(isNotPublic(error) ? 'not-allowed' : 'unreachable')
     })
-    const location = response.headers.get('location')
+    const { location } = response
     if (response.status >= 300 && response.status < 400 && location) {
-      await response.body?.cancel()
+      await response.cancel()
       if (!URL.canParse(location, url)) throw new PublicFetchError('unreachable')
       url = new URL(location, url)
       continue
     }
-    if (!response.ok) {
-      await response.body?.cancel()
+    if (response.status < 200 || response.status >= 300) {
+      await response.cancel()
       throw new PublicFetchError(REFUSED.has(response.status) ? 'refused' : 'unreachable')
     }
     const body = await readBody(response, mostBytes).catch((error: unknown) => {
       throw new PublicFetchError(error instanceof RuleError ? 'too-big' : 'unreachable')
     })
     if (CHALLENGE.test(body.subarray(0, 65_536).toString())) throw new PublicFetchError('refused')
-    return { url, status: response.status, contentType: response.headers.get('content-type')?.split(';')[0]!.trim() ?? '', body }
+    return { url, status: response.status, contentType: response.contentType?.split(';')[0]!.trim() ?? '', body }
   }
   throw new PublicFetchError('unreachable')
 }
