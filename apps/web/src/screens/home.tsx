@@ -171,7 +171,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
   }
   return (
     <section aria-label={label} className="relative flex min-h-[max(14rem,33dvh)] flex-1 flex-col justify-end wide:min-h-40 overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
-      {dinner.photoId && <img src={`/api/photos/${dinner.photoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
+      {dinner.displayPhotoId && <img src={`/api/photos/${dinner.displayPhotoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
       <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0" />
       {/* Dark behind the whole text block and fading out above it, so white text is readable over any photo. */}
       <div className="pointer-events-none relative flex flex-col gap-3.5 bg-[linear-gradient(to_top,rgba(0,0,0,.86),rgba(0,0,0,.7))] p-4 before:absolute before:inset-x-0 before:bottom-full before:h-20 before:bg-[linear-gradient(to_top,rgba(0,0,0,.7),rgba(0,0,0,0))]">

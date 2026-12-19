@@ -72,7 +72,7 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
         </span>
       } />
       <div className={cn(PAGE, 'flex items-center gap-3.5 px-5 pt-1 pb-4')}>
-        <Photo id={dinner.photoId} alt="" className="size-24 rounded-[14px]" />
+        <Photo id={dinner.displayPhotoId} alt="" className="size-24 rounded-[14px]" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{dinner.name}</h2>
           {dinner.atHome && <span className="text-[15px] text-muted-foreground">{`${dinner.atHome.count} in the ${dinner.atHome.place.toLowerCase()}`}</span>}

@@ -40,7 +40,7 @@ import { currentMonth, forecastFor, payableCard } from './forecast'
 import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
-import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesToCook, type RecipeRow } from './recipes'
+import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesOf, recipesToCook, type RecipeRow } from './recipes'
 import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems } from './stock'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
@@ -121,9 +121,10 @@ function budget(db: Reader, householdId: string, period: PeriodKey) {
     .filter((c) => c.spentCents !== 0 || (!c.isRemoved && c.limitCents !== null))
 }
 
-function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: ReturnType<typeof ratings>) {
+function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: ReturnType<typeof ratings>, planned?: PlannedRow) {
   const stock = d.type === 'Easy' ? findByFood(pantryItems(db, householdId), easyFood(db, householdId, d)) : undefined
-  const first = d.recipes[0] && recipeRow(db, householdId, d.recipes[0].recipeId)
+  const recipes = planned?.cooked ? cookedRecipes(planned.cooked, d.id) : recipesOf(planned, d)
+  const first = recipes[0] && recipeRow(db, householdId, recipes[0].recipeId)
   return {
     id: d.id,
     name: d.name,
@@ -131,6 +132,7 @@ function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: Return
     source: first?.source ?? '',
     isOwn: first?.isOwn ?? false,
     photoId: d.photoId,
+    displayPhotoId: d.photoId ?? first?.photoId ?? null,
     servings: d.servings,
     tags: d.tags,
     rating: rated.get(d.id)?.rating ?? 0,
@@ -164,7 +166,7 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     servings: planned.servings,
     isCooked: planned.cookedAt !== null,
     rating: dayRating(planned),
-    dinner: d ? dinnerCard(db, householdId, d, rated) : null,
+    dinner: d ? dinnerCard(db, householdId, d, rated, planned) : null,
   }
 }
 
@@ -374,7 +376,7 @@ export const queries = {
       const changes = (planned?.dayChanges ?? {}) as Record<string, DayChange>
       return {
         rev: householdOf(db, householdId).rev,
-        dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId)), note: d.note },
+        dinner: { ...dinnerCard(db, householdId, d, ratings(db, householdId), planned), note: d.note },
         recipes: shownRecipes(db, householdId, planned, d, rows, today).map((r) => {
           const row = rows.get(r.recipeId)
           // The amounts a day changed are compared with the recipe at as many servings as are made fresh.

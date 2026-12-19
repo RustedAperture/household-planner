@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { savePhoto } from '@planner/core/photos'
 import type { Page } from '@playwright/test'
 import { addDays, longDate, monthDay, shortDate } from '@planner/core/domain'
 import { schema } from '@planner/database'
@@ -874,4 +875,20 @@ test('the cups and spoons choice on one dinner tab leaves the other tab alone', 
   await page.goto(`/dinner?id=${dinnerId}&tab=${side}`)
   await expect(page.getByRole('radio', { name: 'Loose' })).toBeChecked()
   await expect(page.getByText('⅓ cup', { exact: true })).toBeVisible()
+})
+
+test('a planned dinner uses its first recipe photo until it has its own', async ({ app, browser }) => {
+  const { dinnerId, recipeId } = addPasta(app)
+  const photoId = randomUUID()
+  const data = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#b54' } }).jpeg().toBuffer()
+  await savePhoto(app.db, app.folder, app.alex, photoId, 'dinner', data)
+  app.run('updateRecipe', { recipeId, photoId })
+  const { plannedId } = app.run('planDinner', { day: app.read('home').today, dinnerId })
+  const { page } = await app.phone(browser, 'alex')
+  await page.goto(`/dinner?planned=${plannedId}`)
+  await expect(page.locator(`img[src="/api/photos/${photoId}?small"]`)).toBeVisible()
+  const own = randomUUID()
+  await savePhoto(app.db, app.folder, app.alex, own, 'dinner', data)
+  app.run('updateDinner', { dinnerId, photoId: own })
+  expect(app.read('dinner', { plannedId }).dinner.displayPhotoId).toBe(own)
 })

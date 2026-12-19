@@ -72,7 +72,7 @@ export function Finder({ dinners, onPick, action, isOneColumn, beside }: { dinne
 function DinnerLine({ dinner: d }: { dinner: DinnerCard }) {
   return (
     <>
-      <Photo id={d.photoId} alt="" className="size-15" />
+      <Photo id={d.displayPhotoId} alt="" className="size-15" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-medium">{d.name}</span>
         <span className="text-sm text-muted-foreground">{d.atHome ? `${d.atHome.count} in the ${d.atHome.place.toLowerCase()}` : [d.source || 'Our own', ...d.tags].join(', ')}</span>
