@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { monthName } from '../../domain'
 import { nextPosition, RuleError, type Change } from '../change'
 import { forecastFor, liveLender, monthOf, openPlans, payableCard, planLine, rowsOf, splitProblem } from '../forecast'
-import { cents, id, month, name, signedCents } from '../inputs'
+import { budgetSplit, cents, id, month, name, percent, signedCents } from '../inputs'
 import { budgetFor } from '../periods'
 import { mutation } from '../runner'
 
@@ -20,8 +20,6 @@ export const ROLES = ['grocery', 'leisure', 'pet', 'charging'] as const
 
 const seen = { month, version: z.int() }
 const half = z.union([z.literal(1), z.literal(2)])
-/** Hundredths of a percent. */
-const percent = z.int().min(0).max(10000)
 
 export const budgetMutations = {
   saveLender: mutation({
@@ -127,7 +125,7 @@ export const budgetMutations = {
     area: 'budget',
     input: z.object({
       ...seen,
-      split: z.object({ savings: percent, travel: percent, debt: percent }).optional(),
+      split: budgetSplit.optional(),
       debtSplit: z.array(z.object({ lenderId: id, weight: percent })).max(20).optional(),
       overageReductionCents: cents.optional(),
       redemptions: z.array(z.object({ lenderId: id, cents: cents.min(1) })).max(20).optional(),

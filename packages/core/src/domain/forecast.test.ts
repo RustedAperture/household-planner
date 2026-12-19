@@ -29,6 +29,25 @@ const line = (cents: number, extra: Partial<SpendLine> = {}): SpendLine => ({ re
 const groceries = (cents: number, extra: Partial<SpendLine> = {}) => line(cents, { role: 'grocery', ...extra })
 
 describe('the month-end split', () => {
+  it.each([
+    [0, 0, 400_00, 100_00],
+    [50_00, 0, 400_01, 49_99],
+    [0, 50_00, 400_01, 49_99],
+    [80_00, 60_00, 360_00, 0],
+    [200_00, 0, 300_00, 0],
+  ])('maintains an 80% target with a %i bill and %i receipt', (bill, receipt, net, debt) => {
+    const result = forecast(plan({
+      rows: [row('income', 500_00), row('saving', 300_00), row('bill', bill)],
+      lines: [line(receipt)],
+      goalCents: 500_00,
+      split: { savings: 4500, travel: 500, debt: 5000, targetPercent: 80 },
+      debtSplit: [{ lenderId: 'bank-a', weight: 10000 }],
+    }))
+    expect(result.savings.netCents).toBe(net)
+    expect(result.allocation.debt).toBe(debt)
+    expect(result.allocation.travel).toBe(Math.round(result.availableCents * 0.05))
+  })
+
   it('works through the illustration with invented amounts', () => {
     const result = forecast(plan({
       rows: [row('income', 963_00)],

@@ -40,7 +40,7 @@ export function splitProblem(db: Reader, householdId: string, split: Split, debt
   if (total([split.savings, split.travel, split.debt]) !== 10000) return 'Savings, travel and debt have to add up to 100%.'
   if (new Set(debtSplit.map((d) => d.lenderId)).size !== debtSplit.length) return 'Give each lender one share.'
   if (debtSplit.some((d) => !liveLender(db, householdId, d.lenderId))) return 'A lender in the debt split was removed. Give its share to another.'
-  if (split.debt > 0 && total(debtSplit.map((d) => d.weight)) !== 10000) return 'The lenders have to add up to 100%.'
+  if ((split.debt > 0 || split.targetPercent !== undefined) && total(debtSplit.map((d) => d.weight)) !== 10000) return 'The lenders have to add up to 100%.'
   return null
 }
 

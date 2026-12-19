@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatMoney, formatSigned, monthName, parseMoney, settleUp, splitForGoal, type Split } from '@planner/core/domain'
+import { formatMoney, formatSigned, minimumGoalPercent, monthName, parseMoney, settleUp, type Split } from '@planner/core/domain'
 import { AlertTriangle, ChevronRight, Plus, ReceiptText } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -204,6 +204,13 @@ export function SettleUp() {
 function SettleForm({ data }: { data: PlanData }) {
   const plan = data.plan!
   const forecast = data.forecast!
+  const otherSavingsCents = forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel
+  const goal = plan.goalCents ?? 0
+  const minimum = minimumGoalPercent(otherSavingsCents, goal)
+  const [target, setTarget] = useState(plan.split.targetPercent)
+  const isAutomatic = target !== undefined && goal > 0
+  const selected = Math.max(minimum, target ?? 100)
+  const steps = Array.from({ length: (100 - minimum) / 10 + 1 }, (_, i) => minimum + i * 10)
   const [split, setSplit] = useState({ savings: percentText(plan.split.savings), travel: percentText(plan.split.travel), debt: percentText(plan.split.debt) })
   const lenderIds = [...new Set([...plan.debtSplit.map((d) => d.lenderId), ...data.lenders.map((l) => l.id)])]
   const [weights, setWeights] = useState(Object.fromEntries(lenderIds.map((id) => [id, percentText(plan.debtSplit.find((d) => d.lenderId === id)?.weight ?? 0)])))
@@ -214,21 +221,23 @@ function SettleForm({ data }: { data: PlanData }) {
   const save = useChange('saveMonthPlan')
   const giveBack = useChange('returnFromSavings')
 
-  const parts = { savings: parsePercent(split.savings), travel: parsePercent(split.travel), debt: parsePercent(split.debt) }
+  const travel = parsePercent(split.travel)
+  const parts = isAutomatic && travel !== null && travel <= 10000
+    ? { savings: 10000 - travel, travel, debt: 0, targetPercent: target }
+    : { savings: parsePercent(split.savings), travel, debt: parsePercent(split.debt) }
   const debtSplit = lenderIds.map((lenderId) => ({ lenderId, weight: parsePercent(weights[lenderId] ?? '') })).filter((d) => d.weight !== 0)
   const reductionCents = reduction.trim() ? parseMoney(reduction) : 0
   const redemptions = lenderIds.map((lenderId) => ({ lenderId, cents: redeemed[lenderId]?.trim() ? parseMoney(redeemed[lenderId]!) : 0 }))
   const isRedeemedValid = redemptions.every((r) => r.cents !== null && r.cents >= 0)
-  const isSplitValid = Object.values(parts).every((p) => p !== null) && parts.savings! + parts.travel! + parts.debt! === 10000
-  const isDebtValid = debtSplit.every((d) => d.weight !== null) && (parts.debt === 0 || debtSplit.reduce((sum, d) => sum + d.weight!, 0) === 10000)
-  const isValid = isSplitValid && isDebtValid && reductionCents !== null && reductionCents >= 0 && isRedeemedValid
-  // Only valid input previews; anything else keeps showing what is saved.
-  const chosen = isValid ? { split: parts as Split, debtSplit: debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents!, redemptions: redemptions.filter((r) => r.cents! > 0) as { lenderId: string; cents: number }[] } : plan
+  const isSplitValid = (!isAutomatic || (travel !== null && travel <= 10000)) && Object.values(parts).every((p) => p !== null) && parts.savings! + parts.travel! + parts.debt! === 10000
+  const isDebtValid = debtSplit.every((d) => d.weight !== null) && ((!isAutomatic && parts.debt === 0) || debtSplit.reduce((sum, d) => sum + d.weight!, 0) === 10000)
+  const isReady = isSplitValid && reductionCents !== null && reductionCents >= 0 && isRedeemedValid
+  const isValid = isReady && isDebtValid
+  const chosen = isReady && (isAutomatic || isDebtValid) ? { split: parts as Split, debtSplit: !isDebtValid ? plan.debtSplit : debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents!, redemptions: redemptions.filter((r) => r.cents! > 0) as { lenderId: string; cents: number }[] } : plan
   const advanceLenderId = data.cards.find((c) => c.id === plan.advanceCardId)?.lenderId ?? null
-  const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId }, chosen)
-  const netCents = forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel + shown.allocation.savings + shown.allocation.travel
+  const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId, otherSavingsCents, goalCents: plan.goalCents }, chosen)
+  const netCents = otherSavingsCents + shown.allocation.savings + shown.allocation.travel
   const extraCents = shown.lenders.reduce((sum, l) => sum + l.totalCents, 0)
-  const forGoal = plan.goalCents !== null && parts.travel !== null ? splitForGoal(shown.availableCents, forecast.savings.netCents - forecast.allocation.savings - forecast.allocation.travel, parts.travel, plan.goalCents) : null
   const lenderName = (id: string) => data.lenders.find((l) => l.id === id)?.name ?? 'A removed lender'
   const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents, redemptions: savedRedemptions })
   const redeemedCents = shown.lenders.reduce((sum, l) => sum + l.redeemedCents, 0)
@@ -260,15 +269,35 @@ function SettleForm({ data }: { data: PlanData }) {
             <Section title="Share it">
               <Rows>
                 {(['savings', 'travel', 'debt'] as const).map((part) => (
-                  <PercentRow key={part} label={{ savings: 'More savings', travel: 'Travel', debt: 'Extra debt payments' }[part]} value={split[part]} cents={shown.allocation[part]} onChange={(value) => setSplit({ ...split, [part]: value })} />
+                  <PercentRow key={part} label={{ savings: 'More savings', travel: 'Travel', debt: 'Extra debt payments' }[part]} isReadOnly={isAutomatic && part !== 'travel'} value={isAutomatic && part !== 'travel' ? percentText(shown.split[part]) : split[part]} cents={shown.allocation[part]} onChange={(value) => setSplit({ ...split, [part]: value })} />
                 ))}
               </Rows>
               {!isSplitValid && <p className="text-sm text-warning-foreground">These have to add up to 100%.</p>}
-              {forGoal && (
-                <>
-                  <Button look="outline" onClick={() => setSplit({ savings: percentText(forGoal.split.savings), travel: split.travel, debt: percentText(forGoal.split.debt) })}>Reach {formatMoney(plan.goalCents!)} goal</Button>
-                  {forGoal.shortCents > 0 && <p className="text-sm text-warning-foreground">Even with all but travel in savings, it is {formatMoney(forGoal.shortCents)} short of the goal.</p>}
-                </>
+              {goal > 0 && (
+                <Card className="gap-2 p-4">
+                  <label className="flex min-h-11 items-center gap-2 font-medium">
+                    <input type="checkbox" className="size-5 accent-primary" checked={isAutomatic} onChange={(e) => {
+                      if (!e.target.checked) setSplit({ savings: percentText(shown.split.savings), travel: split.travel, debt: percentText(shown.split.debt) })
+                      setTarget(e.target.checked ? 100 : undefined)
+                    }} />
+                    Maintain savings goal
+                  </label>
+                  {isAutomatic && shown.targetCents !== null && (
+                    <>
+                      <div className="flex justify-between font-semibold"><span>{formatMoney(shown.targetCents)} of {formatMoney(goal)}</span>{selected}%</div>
+                      {minimum < 100 && <>
+                        <input aria-label="Savings goal percentage" className="h-8 w-full accent-primary" type="range" min={minimum} max={100} step={10} value={selected} onChange={(e) => setTarget(Number(e.target.value))} />
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          {steps.map((step) => <button type="button" key={step} aria-pressed={step === selected} className="min-h-8 aria-pressed:font-bold aria-pressed:text-foreground" onClick={() => setTarget(step)}>{step}%</button>)}
+                        </div>
+                      </>}
+                      <div className="flex justify-between text-sm text-muted-foreground">Net automatic savings<span>{formatMoney(otherSavingsCents)}</span></div>
+                      <div className="flex justify-between text-sm text-muted-foreground">Extra incl. travel<span>{formatMoney(shown.allocation.savings + shown.allocation.travel)}</span></div>
+                      <div className="flex justify-between border-t pt-2 font-semibold">Projected savings<span>{formatMoney(netCents)}</span></div>
+                      {netCents < shown.targetCents && <p role="status" className="text-sm text-warning-foreground">{formatMoney(shown.targetCents - netCents)} short of the target with travel protected.</p>}
+                    </>
+                  )}
+                </Card>
               )}
               <Field label="Overage reduction" hint="Taken off what goes to the advance card this month. Never below zero."><Input inputMode="decimal" className="money" placeholder="None" value={reduction} isMissing={reductionCents === null} onChange={(e) => setReduction(e.target.value)} /></Field>
             </Section>
@@ -294,7 +323,7 @@ function SettleForm({ data }: { data: PlanData }) {
                   </Card>
                 )
               })}
-              {parts.debt !== 0 && !isDebtValid && <p className="text-sm text-warning-foreground">The lenders’ shares have to add up to 100%.</p>}
+              {(isAutomatic || parts.debt !== 0) && !isDebtValid && <p className="text-sm text-warning-foreground">The lenders’ shares have to add up to 100%.</p>}
               <p className="text-sm text-muted-foreground">Statement bills, advances and charging are paid in their own pay periods, under Cash flow.</p>
             </Section>
             <Savings data={data} allocation={shown.allocation} />
@@ -312,11 +341,11 @@ function SettleForm({ data }: { data: PlanData }) {
   )
 }
 
-function PercentRow({ label, value, cents, onChange }: { label: string; value: string; cents: number; onChange: (value: string) => void }) {
+function PercentRow({ label, value, cents, onChange, isReadOnly }: { isReadOnly?: boolean; label: string; value: string; cents: number; onChange: (value: string) => void }) {
   return (
     <div className="flex min-h-14 items-center gap-2">
       <span className="flex flex-1 flex-col"><span className="font-medium">{label}</span><span className="money text-sm text-muted-foreground">{formatMoney(cents)}</span></span>
-      <Input inputMode="decimal" aria-label={`${label}, percent`} className="money h-11 w-20 text-right" value={value} isMissing={parsePercent(value) === null} onChange={(e) => onChange(e.target.value)} />
+      <Input readOnly={isReadOnly} inputMode="decimal" aria-label={`${label}, percent`} className="money h-11 w-20 text-right" value={value} isMissing={parsePercent(value) === null} onChange={(e) => onChange(e.target.value)} />
       <span className="text-muted-foreground">%</span>
     </div>
   )

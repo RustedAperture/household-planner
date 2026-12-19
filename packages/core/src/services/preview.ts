@@ -5,9 +5,8 @@ import { z } from 'zod'
 import { forecast, type DebtWeight, type ForecastInput, type PlanRow, type Split } from '../domain'
 import { RuleError, type Reader } from './change'
 import { inputFor, planLine, splitProblem } from './forecast'
-import { cents, id, month, name, signedCents } from './inputs'
+import { budgetSplit, cents, id, month, name, percent, signedCents } from './inputs'
 
-const percent = z.int().min(0).max(10000)
 
 /** A change someone is thinking about. Nothing here is saved. */
 export const previewInput = z.object({
@@ -27,7 +26,7 @@ export const previewInput = z.object({
     )
     .max(40)
     .default([]),
-  split: z.object({ savings: percent, travel: percent, debt: percent }).optional(),
+  split: budgetSplit.optional(),
   debtSplit: z.array(z.object({ lenderId: id, weight: percent })).max(20).optional(),
   overageReductionCents: cents.optional(),
 })
@@ -35,7 +34,9 @@ export const previewInput = z.object({
 const FIELDS = ['half', 'kind', 'name', 'day', 'cents', 'increaseCents'] as const
 const fieldsOf = (row: PlanRow, fields: readonly (typeof FIELDS)[number][] = FIELDS) => Object.fromEntries(fields.map((f) => [f, row[f]]))
 const percentText = (weight: number) => `${weight / 100}%`
-const splitText = (s: Split) => [s.savings, s.travel, s.debt].map(percentText).join(' / ')
+const splitText = (s: Split) => s.targetPercent !== undefined
+  ? `Maintain ${s.targetPercent}% of goal, ${percentText(s.travel)} travel`
+  : [s.savings, s.travel, s.debt].map(percentText).join(' / ')
 
 /** The figures before and after a proposed change, worked out the same way as the month itself and refused by the same rules as saving it. */
 export function previewChange(db: Reader, householdId: string, input: z.output<typeof previewInput>) {

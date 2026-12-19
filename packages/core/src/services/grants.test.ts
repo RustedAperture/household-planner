@@ -107,6 +107,17 @@ const refusalOf = (run: () => unknown) => {
 }
 
 describe('previewing a budget change', () => {
+  it('previews the saved target instead of the fallback shares', () => {
+    const { home, version } = january()
+    home.run(home.alex, 'saveMonthPlan', { month: '2027-01', version, goalCents: 1050_00 })
+    const shown = preview(home, {
+      split: { savings: 9500, travel: 500, debt: 0, targetPercent: 80 },
+      debtSplit: [{ lenderId: home.lenderId, weight: 10000 }],
+    })
+    expect(shown.changes[0]?.after).toBe('Maintain 80% of goal, 5% travel')
+    expect(shown.totals).toMatchObject({ savings: { after: 787_50 }, travel: { after: 52_50 } })
+  })
+
   it('shows old and new values and totals, and changes nothing', () => {
     const { home, rowId } = january()
     const before = read(home.db, home.alex, 'budgetPlan', { month: '2027-01' }, home.now)

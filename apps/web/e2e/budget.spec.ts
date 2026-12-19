@@ -87,15 +87,20 @@ test('a bank correction is typed without a minus sign and saved as money out', a
   await expect.poll(() => demo.read('budgetPlan').plan!.rows.find((r) => r.name === 'Bank fee')?.cents).toBe(24_48)
 })
 
-test('one tap sets the savings share that reaches the goal, leaving travel as it was', async ({ demo, browser }) => {
+test('automatic mode sets the savings share that reaches the goal, leaving travel as it was', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   const { month, plan, forecast } = demo.read('budgetPlan')
   const expected = splitForGoal(forecast!.availableCents, forecast!.savings.netCents - forecast!.allocation.savings - forecast!.allocation.travel, plan!.split.travel, plan!.goalCents!)!
   await page.goto(`/budget/settle?month=${month}`)
-  await button(page, `Reach ${formatMoney(plan!.goalCents!)} goal`).click()
+  await page.getByLabel('Maintain savings goal').check()
   await expect(page.getByLabel('More savings, percent')).toHaveValue(String(expected.split.savings / 100))
   await expect(page.getByLabel('Travel, percent')).toHaveValue(String(plan!.split.travel / 100))
   await expect(page.getByLabel('Extra debt payments, percent', { exact: true })).toHaveValue(String(expected.split.debt / 100))
+  await button(page, '40%').click()
+  await button(page, 'Save').click()
+  await expect.poll(() => demo.read('budgetPlan').plan!.split.targetPercent).toBe(40)
+  await page.reload()
+  await expect(page.getByLabel('Savings goal percentage')).toHaveValue('40')
 })
 
 test('Home’s money card shows savings against the goal, extra to cards and what needs checking', async ({ demo, browser }) => {

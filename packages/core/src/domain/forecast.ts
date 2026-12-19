@@ -4,6 +4,7 @@ import type { PeriodKey } from './periods'
 
 /** Hundredths of a percent, so 4500 is 45%. */
 export interface Split {
+  targetPercent?: number
   savings: number
   travel: number
   debt: number
@@ -125,16 +126,25 @@ export function splitForGoal(availableCents: Cents, otherSavingsCents: Cents, tr
   return { split: { savings: low, travel, debt: most - low }, shortCents: Math.max(0, goalCents - netAt(low)) }
 }
 
+export function minimumGoalPercent(otherSavingsCents: number, goalCents: number) {
+  return goalCents > 0 ? Math.min(100, Math.max(0, Math.ceil(otherSavingsCents * 10 / goalCents) * 10)) : 0
+}
+
 /** What goes to savings, travel and each lender at month-end. The screens call it too, to preview a change before it is saved. */
 export function settleUp(
-  month: { cashCents: Cents; reserves: ReadonlyMap<string, Cents>; excessCents: Cents; advanceLenderId: string | null },
+  month: { goalCents: number | null; otherSavingsCents: number; cashCents: Cents; reserves: ReadonlyMap<string, Cents>; excessCents: Cents; advanceLenderId: string | null },
   choice: { split: Split; debtSplit: readonly DebtWeight[]; overageReductionCents: Cents; redemptions: readonly Redemption[] },
 ) {
   const overageCents = Math.max(0, month.excessCents - choice.overageReductionCents)
   // Cash back pays down only what was bought on that lender's cards, so the rest of a large redemption frees nothing this month.
   const redeemed = new Map([...month.reserves].map(([lenderId, cents]) => [lenderId, Math.min(cents, sum(choice.redemptions.filter((r) => r.lenderId === lenderId).map((r) => r.cents)))]))
   const availableCents = month.cashCents - sum(month.reserves.values()) + sum(redeemed.values()) - overageCents
-  const { lenders: extra, ...allocation } = allocateAvailable(availableCents, choice.split, choice.debtSplit)
+  const { targetPercent, travel } = choice.split
+  const targetCents = targetPercent !== undefined && month.goalCents
+    ? Math.round(month.goalCents * Math.max(targetPercent, minimumGoalPercent(month.otherSavingsCents, month.goalCents)) / 100) : null
+  const split = targetCents === null ? choice.split : splitForGoal(availableCents, month.otherSavingsCents, travel, targetCents)?.split
+    ?? { savings: 10000 - travel, travel, debt: 0 }
+  const { lenders: extra, ...allocation } = allocateAvailable(availableCents, split, choice.debtSplit)
   const lenderIds = [...new Set([...month.reserves.keys(), ...(overageCents > 0 && month.advanceLenderId ? [month.advanceLenderId] : []), ...choice.debtSplit.map((d) => d.lenderId)])]
   const lenders: LenderPayment[] = lenderIds.map((lenderId) => {
     const redeemedCents = redeemed.get(lenderId) ?? 0
@@ -143,7 +153,7 @@ export function settleUp(
     const extraCents = extra.get(lenderId) ?? 0
     return { lenderId, purchasesCents, redeemedCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
   })
-  return { overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
+  return { split, targetCents, overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
 }
 
 /** Every figure of a month's plan, worked out from its rows and the confirmed receipts. Nothing here is stored. */
@@ -206,10 +216,10 @@ export function forecast(input: ForecastInput) {
   })
 
   const cashCents = halves[0]!.endCents + halves[1]!.endCents
-  const { overageCents, availableCents, allocation, lenders, gapCents } = settleUp({ cashCents, reserves, excessCents: excess, advanceLenderId: input.advanceLenderId }, input)
 
   const ofKind = (kind: RowKind) => sum(input.rows.filter((r) => r.kind === kind).map((r) => r.cents))
   const [automatic, returned] = [ofKind('saving'), ofKind('return')]
+  const { overageCents, availableCents, allocation, lenders, gapCents } = settleUp({ cashCents, reserves, excessCents: excess, advanceLenderId: input.advanceLenderId, goalCents: input.goalCents, otherSavingsCents: automatic - returned }, input)
   const { openings } = input
   const closes = {
     general: openings.general === null ? null : openings.general + automatic - input.investmentCents + allocation.savings - returned,

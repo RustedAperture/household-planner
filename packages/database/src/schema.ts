@@ -233,6 +233,7 @@ export const lender = sqliteTable(
 
 /** Hundredths of a percent, so 4500 is 45%. */
 export interface MonthSplit {
+  targetPercent?: number
   savings: number
   travel: number
   debt: number

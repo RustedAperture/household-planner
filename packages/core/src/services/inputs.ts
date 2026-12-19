@@ -18,3 +18,12 @@ export const webAddress = z.union([z.literal(''), z.url({ protocol: /^https?$/ }
 export const prepAhead = z
   .discriminatedUnion('kind', [z.object({ kind: z.literal('overnight') }), z.object({ kind: z.literal('hours'), hours: z.number().gt(1).max(72).multipleOf(0.5) })])
   .nullable()
+
+/** Allocation shares use hundredths of a percent. The goal slider uses whole percentages. */
+export const percent = z.int().min(0).max(10000)
+export const budgetSplit = z.object({
+  savings: percent,
+  travel: percent,
+  debt: percent,
+  targetPercent: z.int().min(0).max(100).multipleOf(10).optional(),
+})
