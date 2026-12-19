@@ -643,6 +643,28 @@ test('a recipe link fills the new recipe form', async ({ importApp: app, pages, 
   expect(saved.recipe.steps[0]!.text).toContain('{i:')
   expect(saved).toMatchObject({ servings: 4, note: 'onion: sliced', source: 'Made With Lau', sourceUrl: `${pages.url}/chow-mein` })
   expect(saved.photoId).not.toBeNull()
+
+  pages.add('/chow-mein', { body: recipePage({ name: 'Different name', recipeYield: '2 servings', recipeIngredient: ['1 carrot'], recipeInstructions: ['Drain carefully.'], image: '/photo.jpg' }) })
+  await page.goto(`/recipe/edit?id=${saved.id}`)
+  await button(page, 'Reimport recipe').click()
+  await expect(page.getByText('Drain carefully.', { exact: true })).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Steps' }).uncheck()
+  await page.getByRole('checkbox', { name: 'Photo' }).uncheck()
+  await expect(button(page, 'Apply to draft')).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Ingredients' }).check()
+  await expect(button(page, 'Apply to draft')).toBeEnabled()
+  await button(page, 'Cancel').click()
+  await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Boil 18 oz noodles.')
+  await button(page, 'Reimport recipe').click()
+  await button(page, 'Apply to draft').click()
+  await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Drain carefully.')
+  await button(page, 'Save').click()
+  await expect(page.getByRole('heading', { name: 'Chow mein' })).toBeVisible()
+  const refreshed = app.db.select().from(schema.recipe).all().find((r) => r.id === saved.id)!
+  expect(refreshed.recipe.ingredients).toEqual(saved.recipe.ingredients)
+  expect(refreshed.recipe.steps[0]?.text).toBe('Drain carefully.')
+  expect(refreshed.photoId).toBeTruthy()
+  expect(refreshed.photoId).not.toBe(saved.photoId)
 })
 
 test('an import keeps a photo picked by hand but not one from an earlier import', async ({ importApp: app, pages, browser }) => {

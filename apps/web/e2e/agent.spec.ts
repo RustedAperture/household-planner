@@ -71,6 +71,10 @@ test('an approved agent works within the household’s rules until it is disconn
 
   // A recipe can be in many dinners, and one that a dinner uses cannot be removed.
   const { recipeId: fries } = (await agent.call('add_recipe', { name: 'Fries', recipe: { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [] } })).value
+  const imageBase64 = (await sharp({ create: { width: 80, height: 80, channels: 3, background: '#888' } }).png().toBuffer()).toString('base64')
+  expect((await agent.call('add_photo', { recipeId: fries, imageBase64 })).value.done).toBe(true)
+  const photoResult = await agent.client.callTool({ name: 'get_recipe_photo', arguments: { recipeId: fries } })
+  expect(photoResult.content).toMatchObject([{ type: 'image', mimeType: 'image/jpeg', data: expect.any(String) }])
   const main = randomUUID()
   const { dinnerId: burgers } = (
     await agent.call('add_dinner', {
@@ -178,4 +182,27 @@ test('the approval page names the site that gets access, not another one the age
   await expect(page.getByRole('heading', { name: 'Let ChatGPT help?' })).toBeVisible()
   await expect(page.getByText('other.example')).toBeVisible()
   await expect(page.getByText('chatgpt.com')).toHaveCount(0)
+})
+
+test('an agent refreshes the source steps without replacing ingredients or a missing source photo', async ({ importApp: app, pages, browser }) => {
+  pages.add('/soup', { body: '<script type="application/ld+json">{"@type":"Recipe","name":"Soup","recipeIngredient":["2 carrots"],"recipeInstructions":["Simmer until tender."]}</script>' })
+  const { page } = await app.phone(browser, 'alex')
+  const agent = await connect(app, page, allow)
+  const { recipeId } = (await agent.call('add_recipe', { name: 'Soup', sourceUrl: `${pages.url}/soup`, recipe: { ingredients: [{ food: 'Onion', amount: 1 }], steps: [] } })).value
+  const before = (await agent.call('get_recipe', { recipeId })).value
+  const input = { recipeId, seenRev: before.rev }
+  const preview = (await agent.call('reimport_recipe', input)).value
+  expect(preview.proposed).toEqual(['Simmer until tender.'])
+  expect((await agent.call('reimport_recipe', { ...input, confirmation: 'invalid' })).isError).toBe(true)
+  expect((await agent.call('get_recipe', { recipeId })).value.steps).toEqual(before.steps)
+  expect((await agent.call('reimport_recipe', { ...input, accept: ['steps'], confirmation: preview.confirmation })).value).toEqual({ stepsUpdated: true, ingredientsUpdated: false, photoUpdated: false })
+  const after = (await agent.call('get_recipe', { recipeId })).value
+  expect(after.ingredients).toEqual(before.ingredients)
+  expect(after.steps[0].text).toBe('Simmer until tender.')
+  const next = { recipeId, seenRev: after.rev }
+  const { confirmation } = (await agent.call('reimport_recipe', next)).value
+  await agent.call('reimport_recipe', { ...next, confirmation, accept: ['ingredients'] })
+  const refreshed = (await agent.call('get_recipe', { recipeId })).value
+  expect(refreshed.ingredients[0]).toMatchObject({ amount: 2, food: 'carrots' })
+  expect(refreshed.steps).toEqual(after.steps)
 })

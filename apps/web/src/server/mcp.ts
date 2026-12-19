@@ -1,14 +1,16 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { isAgentConnected, previewInput, actorFor, mutations, read, RuleError, type Actor, type MutationName } from '@planner/core'
-import { formatAmount, isDay, shownDepartment, statusOf } from '@planner/core/domain'
+import { formatAmount, scaleIngredients, readRecipePage, isDay, shownDepartment, statusOf } from '@planner/core/domain'
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { db } from './db'
 import { env } from './env'
 import { isFileHost } from './file-hosts'
 import { apply } from './http'
+import { fetchFor, photoFrom } from './recipe-source'
+import { PublicFetchError } from './public-fetch'
 import { isAllowed } from './limits'
-import { MAX_PHOTO_BYTES, isPhotoSaved, savePhoto } from './photos'
+import { MAX_PHOTO_BYTES, isPhotoSaved, openPhoto, savePhoto } from './photos'
 
 const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt and budget planner.
 
@@ -178,20 +180,21 @@ async function download(address: string): Promise<Buffer> {
 }
 
 const photoInput = z.object({
+  recipeId: id.optional(),
   receiptId: id.optional(),
   dinnerId: id.optional(),
   photo: chatFile.optional().describe('The photo the person attached.'),
   imageBase64: z.string().max(Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 4).optional().describe('The JPEG, PNG, WebP or HEIC itself in base64, when you cannot send "photo".'),
 })
 
-async function addPhoto(actor: Actor, { receiptId, dinnerId, photo, imageBase64 }: z.output<typeof photoInput>): Promise<CallToolResult> {
-  if ((receiptId === undefined) === (dinnerId === undefined)) return refused('Give either receiptId or dinnerId.')
+async function addPhoto(actor: Actor, { receiptId, dinnerId, recipeId, photo, imageBase64 }: z.output<typeof photoInput>): Promise<CallToolResult> {
+  if ([receiptId, dinnerId, recipeId].filter(Boolean).length !== 1) return refused('Give exactly one of receiptId, dinnerId or recipeId.')
   if (!photo && !imageBase64) return refused('Send the photo, or its base64 text.')
   const { agentAccess } = read(db(), actor, 'settings', {})
   if (!(receiptId ? agentAccess.receipts : agentAccess.dinners)) return refused('The household has not allowed agents to change this. A person can turn it on in Settings, Agent.')
-  const attach = (input: Record<string, unknown>, changeId: string = randomUUID()) => apply(actor, { id: changeId, name: receiptId ? 'updateReceipt' : 'updateDinner', input: { ...(receiptId ? { receiptId } : { dinnerId }), ...input } })
+  const attach = (input: Record<string, unknown>, changeId: string = randomUUID()) => apply(actor, { id: changeId, name: receiptId ? 'updateReceipt' : recipeId ? 'updateRecipe' : 'updateDinner', input: { ...(receiptId ? { receiptId } : recipeId ? { recipeId } : { dinnerId }), ...input } })
   // The same file for the same record keeps its ids, so a repeated call adds nothing and cannot replace a newer photo.
-  const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? dinnerId!, photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
+  const photoId = idFrom(actor.agentId!, 'photo', receiptId ?? (recipeId ? 'recipe:' + recipeId : dinnerId!), photo ? photo.file_id : createHash('sha256').update(imageBase64!).digest('hex'))
   const finish = () => {
     const result = attach({ photoId }, idFrom(photoId, 'attach'))
     return result.ok ? said({ done: true, photoId }) : refused(result.message)
@@ -227,8 +230,75 @@ const handler = createMcpHandler(
     }
     server.registerTool(
       'add_photo',
-      { description: 'Add the photo of a receipt or a dinner. Give receiptId or dinnerId, and the photo.', inputSchema: photoInput, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, _meta: { 'openai/fileParams': ['photo'] } },
+      { description: 'Attach a photo to one receipt, dinner or recipe. Give receiptId, dinnerId or recipeId and the photo.', inputSchema: photoInput, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, _meta: { 'openai/fileParams': ['photo'] } },
       (args) => attempt(() => addPhoto(actor, args)),
+    )
+    server.registerTool(
+      'reimport_recipe',
+      { description: 'First omit confirmation to preview source changes. Show the changes to the person and ask before applying to all dinners. Only after approval send only the approved fields in accept and the returned confirmation with the same seenRev from get_recipe.', inputSchema: z.object({ recipeId: id, seenRev: z.int().nonnegative(), confirmation: z.string().min(1).optional(), accept: z.array(z.enum(['steps', 'photo', 'ingredients'])).min(1).optional(), retryKey }), annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true } },
+      ({ recipeId, seenRev, confirmation, accept, retryKey }) => attempt(async () => {
+        if (!read(db(), actor, 'settings', {}).agentAccess.dinners) return refused('Recipe changes are disabled in Agent settings.')
+        const { recipe, ingredients, steps, usedIn } = read(db(), actor, 'recipe', { recipeId })
+        if (!recipe.sourceUrl) return refused('This recipe has no source link.')
+        let page
+        try {
+          page = await fetchFor(recipe.sourceUrl)
+        } catch (error) {
+          if (error instanceof PublicFetchError) return refused('Could not read the recipe source.')
+          throw error
+        }
+        const source = readRecipePage(page.body.toString('utf8'), page.url)
+        if (!source) return refused('No readable recipe found.')
+        const current = steps.map((step) => step.shown)
+        const isStepChangeAvailable = source.steps.length > 0 && JSON.stringify(current) !== JSON.stringify(source.steps)
+        const photoId = confirmation ? confirmation.split('.')[0] || null : await photoFrom(actor, source.imageUrl)
+        const proposedIngredients = scaleIngredients(source.ingredients.map((item, i) => ({ ...item, id: String(i) })), source.servings ?? recipe.servings, recipe.servings).map(({ id, ...item }) => item)
+        const signature = createHmac('sha256', env.secret).update(JSON.stringify([
+          'reimport', actor.agentId, recipeId, seenRev, recipe.sourceUrl, recipe.photoId, steps, source.steps, ingredients, proposedIngredients, recipe.servings, source.servings, photoId,
+        ])).digest('hex')
+        const token = (photoId ?? '') + '.' + signature
+        if (!confirmation) {
+          const preview = said({
+            currentIngredients: ingredients, proposedIngredients, sourceServings: source.servings, servings: recipe.servings,
+            current, proposed: isStepChangeAvailable ? source.steps : current, removesTimers: isStepChangeAvailable && steps.some((step) => step.minutes),
+            photo: photoId ? (recipe.photoId ? 'replace' : 'add') : 'unchanged', usedIn, confirmation: token,
+          })
+          if (photoId) {
+            const { data } = await openPhoto(actor, photoId, 'small')
+            preview.content.push({ type: 'image', mimeType: 'image/jpeg', data: data.toString('base64') })
+          }
+          return preview
+        }
+        if (confirmation !== token) return refused('The preview is no longer valid. Preview again before applying.')
+        if (!accept) return refused('Choose steps, photo or ingredients to apply.')
+        const isUpdatingSteps = accept.includes('steps') && isStepChangeAvailable
+        const isUpdatingIngredients = accept.includes('ingredients') && proposedIngredients.length > 0
+        const isUpdatingPhoto = accept.includes('photo') && Boolean(photoId)
+        if (isUpdatingSteps || isUpdatingIngredients) {
+          const result = apply(actor, { id: idFrom(actor.agentId!, retryKey, recipeId, 'steps'), name: 'editRecipe', input: {
+            recipeId, seenRev, scope: 'all', servings: recipe.servings, recipe: {
+              ingredients: isUpdatingIngredients ? proposedIngredients : ingredients,
+              steps: isUpdatingSteps ? source.steps.map((text) => ({ text })) : steps.map((step) => ({ ...step, text: step.shown })),
+            },
+          } })
+          if (!result.ok) return refused(result.message, result.details)
+        }
+        if (isUpdatingPhoto) {
+          const result = apply(actor, { id: idFrom(actor.agentId!, retryKey, recipeId, 'photo'), name: 'updateRecipe', input: { recipeId, photoId } })
+          if (!result.ok) return refused(result.message, { stepsUpdated: isUpdatingSteps })
+        }
+        return said({ stepsUpdated: isUpdatingSteps, ingredientsUpdated: isUpdatingIngredients, photoUpdated: isUpdatingPhoto })
+      }),
+    )
+    server.registerTool(
+      'get_recipe_photo',
+      { description: 'View the saved photo for a recipe.', inputSchema: z.object({ recipeId: id }), annotations: { readOnlyHint: true, openWorldHint: false } },
+      ({ recipeId }) => attempt(async () => {
+        const { photoId } = read(db(), actor, 'recipe', { recipeId }).recipe
+        if (!photoId) return said({ photoId: null })
+        const { data } = await openPhoto(actor, photoId, 'small')
+        return { content: [{ type: 'image', mimeType: 'image/jpeg', data: data.toString('base64') }] }
+      }),
     )
     return server
   },

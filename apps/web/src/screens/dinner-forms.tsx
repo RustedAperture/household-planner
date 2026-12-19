@@ -1,14 +1,14 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { formatAmount, longDate, monthDay, parseAmount, prepFromSteps, readRecipeText, shortDate, siteName, stepText, tagsOf, type ImportedRecipe, type Ingredient, type PrepAhead } from '@planner/core/domain'
+import { formatAmount, longDate, monthDay, parseAmount, prepFromSteps, readRecipeText, scaleIngredients, shortDate, siteName, stepText, tagsOf, type ImportedRecipe, type Ingredient, type PrepAhead } from '@planner/core/domain'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useId, useState, useSyncExternalStore } from 'react'
 import { ApiError, call, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Column, Columns, Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Top, Waiting } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
 import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
@@ -188,6 +188,10 @@ const subscribeToConnection = (changed: () => void) => {
 const useIsOnline = () => useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true)
 
 /** Fills a new recipe from a page, or from text pasted when the page cannot be read. */
+async function importLinkData(address: string): Promise<{ recipe: FilledRecipe; photoId: string | null; saved: { id: string; name: string } | null }> {
+  return call('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: address }), signal: AbortSignal.timeout(30_000) })
+}
+
 function ImportBox({ onFill }: { /** `photoId` is left out when nothing was fetched. */ onFill: (recipe: FilledRecipe, link: string, photoId?: string | null) => void }) {
   const isOnline = useIsOnline()
   const inputId = useId()
@@ -205,7 +209,7 @@ function ImportBox({ onFill }: { /** `photoId` is left out when nothing was fetc
     setSaved(null)
     try {
       // The server waits up to 10 seconds for the page and 10 more for its photo.
-      const found: { recipe: FilledRecipe; photoId: string | null; saved: { id: string; name: string } | null } = await call('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: address }), signal: AbortSignal.timeout(30_000) })
+      const found = await importLinkData(address)
       onFill(found.recipe, address, found.photoId)
       setSaved(found.saved)
       setIsPasting(false)
@@ -528,6 +532,28 @@ function RecipeForm({ opened, day, forDraft }: {
     set({ prepAhead })
   }
 
+  const [preview, setPreview] = useState<{ steps: string[]; photoId: string | null; ingredients: IngredientRow[]; servings: number | null } | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [isRefreshing, setRefreshing] = useState(false)
+  const refresh = async () => {
+    setRefreshing(true)
+    try {
+      const { recipe, photoId } = await importLinkData(about.sourceUrl)
+      const current = steps.map((step) => shownText(step, toIngredients(rows)))
+      const changed = recipe.steps.length && JSON.stringify(current) !== JSON.stringify(recipe.steps) ? recipe.steps : []
+      const ingredients = recipe.ingredients.map(importedRow)
+      if (!changed.length && !photoId && !ingredients.length) return toast('No changes available.')
+      setSelected([...(changed.length ? ['Steps'] : []), ...(photoId ? ['Photo'] : [])])
+      setPreview({ steps: changed, photoId, ingredients, servings: recipe.servings })
+    } catch (error) {
+      toast((error as Error).message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const proposed = preview ? scaleIngredients(toIngredients(preview.ingredients), preview.servings ?? serves, serves) : []
+  const describe = (items: Ingredient[]) => items.map((item) => [formatAmount(item), item.food, item.isOptional ? '(optional)' : ''].filter(Boolean).join(' '))
   const fill = (recipe: FilledRecipe, link: string, photo?: string | null) => {
     if (recipe.servings !== null) setServings(String(recipe.servings))
     setRows(recipe.ingredients.length > 0 ? recipe.ingredients.map(importedRow) : [emptyRow()])
@@ -586,6 +612,7 @@ function RecipeForm({ opened, day, forDraft }: {
         <Columns>
           <Column>
             {!opened && <ImportBox onFill={fill} />}
+            {opened && !day && about.sourceUrl.trim() && <Button look="outline" disabled={isRefreshing || isBusy} onClick={refresh}>{isRefreshing ? 'Reimporting…' : 'Reimport recipe'}</Button>}
             {opened && opened.usedIn.length > 1 && <p className="text-[15px] text-muted-foreground">{`Used in ${opened.usedIn.length} dinners`}</p>}
             <Field label="Name"><Input required maxLength={120} value={about.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             {!opened && <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>}
@@ -613,9 +640,42 @@ function RecipeForm({ opened, day, forDraft }: {
             <Button disabled={isBusy} onClick={() => void saveEdit(opened, 'all')}>Save for all dates</Button>
             {!day.planned.isCooked && <Button look="outline" disabled={isBusy} onClick={() => void saveEdit(opened, 'day')}>Only for {monthDay(day.planned.day)}</Button>}
           </div>
-        ) : <Button type="submit" disabled={isBusy}>{opened ? 'Save' : 'Save recipe'}</Button>}
+        ) : <Button type="submit" disabled={isBusy || isRefreshing}>{opened ? 'Save' : 'Save recipe'}</Button>}
       </Footer>
       <AnimatePresence>
+      {preview && <Confirm title="Review reimport" action="Apply to draft" isBusy={!selected.length} isOpen onClose={() => setPreview(null)} onConfirm={() => {
+        if (selected.includes('Steps')) setSteps(preview.steps.map((typed) => ({ key: newKey(), typed, minutes: '' })))
+        else if (selected.includes('Ingredients')) setSteps(steps.map((step) => ({ ...step, typed: shownText(step, toIngredients(rows)) })))
+        if (selected.includes('Ingredients')) setRows(proposed.map((item) => importedRow({ ...item, isOptional: Boolean(item.isOptional) })))
+        if (selected.includes('Photo')) setAbout({ ...about, photoId: preview.photoId })
+        setPreview(null)
+      }} text={<div className="flex flex-col gap-3 text-sm">
+        <p>Choose what to replace. Saving updates every dinner using this recipe.</p>
+        {[
+          { title: 'Steps', before: steps.map((step) => shownText(step, toIngredients(rows))), after: preview.steps, hint: steps.some((step) => Number(step.minutes) > 0) ? 'Replacing steps removes their timers.' : '' },
+          { title: 'Photo', before: [], after: [], hint: '' },
+          { title: 'Ingredients', before: describe(toIngredients(rows)), after: describe(proposed), hint: preview.servings ? `Amounts shown for ${serves} servings.` : 'Source servings unknown. Check amounts before saving.' },
+        ].map(({ title, before, after, hint }) => {
+          const isPhoto = title === 'Photo'
+          const isAvailable = isPhoto ? Boolean(preview.photoId) : after.length > 0
+          return <div key={title} className="border-t pt-2">
+            <label className="flex min-h-11 items-center gap-2 font-semibold text-foreground">
+              <input type="checkbox" className="size-5 accent-primary" disabled={!isAvailable} checked={selected.includes(title)} onChange={(event) => setSelected(event.target.checked ? [...selected, title] : selected.filter((item) => item !== title))} />
+              {title}
+            </label>
+            {!isAvailable ? <p>No replacement available.</p> : <>
+              {hint && <p className="mb-2">{hint}</p>}
+              <div className="grid grid-cols-2 gap-3">
+                {[before, after].map((lines, index) => <div key={index} className="min-w-0 space-y-1">
+                  <strong>{index ? 'From source' : 'Current'}</strong>
+                  {isPhoto ? <Photo id={index ? preview.photoId : about.photoId} alt={index ? 'From source' : 'Current'} className="aspect-square w-full rounded-xl" /> :
+                    <ol className="list-decimal space-y-1 pl-5 wrap-anywhere text-foreground">{lines.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+                </div>)}
+              </div>
+            </>}
+          </div>
+        })}
+      </div>} />}
       {conflict && opened && <Confirm key="conflict" title="Replace their change?" text={conflict.message} action="Replace it" isOpen isBusy={isBusy} onClose={() => setConflict(null)} onConfirm={() => void saveEdit(opened, conflict.scope, true)} />}
       </AnimatePresence>
     </form>

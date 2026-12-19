@@ -1,13 +1,9 @@
-import { randomUUID } from 'node:crypto'
 import { readRecipePage } from '@planner/core/domain'
 import { and, eq, schema } from '@planner/database'
 import { db } from '@/server/db'
-import { env } from '@/server/env'
-import { answer, isFromApp, notFromApp, problem, readJson, respond, whoIs, type SignedIn } from '@/server/http'
-import { savePhoto } from '@/server/photos'
-import { fetchPublic, PublicFetchError, type FetchProblem } from '@/server/public-fetch'
-
-const MOST_BYTES = 5_000_000
+import { answer, isFromApp, notFromApp, problem, readJson, respond, whoIs } from '@/server/http'
+import { PublicFetchError, type FetchProblem } from '@/server/public-fetch'
+import { fetchFor, photoFrom } from '@/server/recipe-source'
 
 const MESSAGES: Record<FetchProblem | 'no-recipe', string> = {
   refused: 'That site turned the app away.',
@@ -18,18 +14,6 @@ const MESSAGES: Record<FetchProblem | 'no-recipe', string> = {
 }
 
 const cannot = (code: FetchProblem | 'no-recipe') => problem(422, code, MESSAGES[code])
-
-const fetchFor = (url: string) => fetchPublic(url, { mostBytes: MOST_BYTES, ownHost: env.host, extraHosts: env.importPrivateHosts })
-
-/** A missing photo never stops an import. */
-async function photoFrom(actor: SignedIn, url: string | null): Promise<string | null> {
-  if (!url) return null
-  try {
-    return await savePhoto(actor, randomUUID(), 'dinner', (await fetchFor(url)).body)
-  } catch {
-    return null
-  }
-}
 
 /** Reads the recipe on a page so the new-recipe form can be filled in. Nothing is saved but the photo. */
 export const POST = (request: Request) =>
