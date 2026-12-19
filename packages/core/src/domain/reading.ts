@@ -28,11 +28,12 @@ export interface PrintedReceipt {
 
 /** A price at the end of a row, with the letters or the star some stores print after it. */
 const PRICE = /(-)?\s?\$?\s?(-)?(\d{1,3},\d{3}|\d{1,5})\s?[.,]\s?(\d{2})\s?(-)?\s?([A-Z]{1,2}|\*)?$/
+const SINGLE_ITEM_WITH_TAX_CODE = /^\d\s+(.+?)\s+\d{9}\s+1\s+(\$?\d+[.,]\d{2})\s+1$/
 const PRODUCT_NUMBER = /^\W*(?:\((\d+)\)\s?)?\d[\d-]{3,}\s+/
 /** The letters before a price. H is taxed. The others say which points or returns apply. */
 const CODE = /\s+\d?(H?MRJ|H?RQ)$/
 const DEPARTMENT = /^\d{2}\s?-\s?(?!PA?C?K\b)[A-Z]/
-const NOT_AN_ITEM = /^\W*(saving|(?:you )?saved|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|\ba?mount\b|stamp earn|items?\(s\)|items? sold/i
+const NOT_AN_ITEM = /^\W*(saving|(?:you )?saved|you save\b|points|regular price|rounding|number of|description|quantity|item no|account)|return ?am|\ba?mount\b|stamp earn|items?\(s\)|items? sold/i
 /** Only at the start, because "BIRTHDAY CARD" is something to buy. */
 const PAYMENT = /^\W*(?:(?:total|paid|your|tender)\s)?(payment|balance(?=\W*$)|mcard|m\/c|visa|master ?card|amex|debit|interac|credit|cash|change|tend(?:er(?:ed)?)?(?=\W*$)|card|auth)\b/i
 /** A card number, whole or partly covered. Product numbers have at most 14 digits, and the digits of a price after one don't count. */
@@ -115,7 +116,9 @@ function readRows(rows: readonly string[], isOffTaken: boolean): Omit<PrintedRec
     return added
   }
 
-  for (const [at, row] of rows.entries()) {
+  for (const [at, printed] of rows.entries()) {
+    // The final 1 is a tax marker. The printed tax still has to match the marked items.
+    const row = printed.replace(SINGLE_ITEM_WITH_TAX_CODE, '$1 $2 T')
     const price = PRICE.exec(row)
     const isNegative = price !== null && Boolean(price[1] || price[2] || price[5])
     const cents = price && (Number(price[3]!.replace(',', '')) * 100 + Number(price[4])) * (isNegative ? -1 : 1)

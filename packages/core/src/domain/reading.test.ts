@@ -6,6 +6,7 @@ type Expected = Partial<Omit<PrintedReceipt, 'lines'>> & { lines: (Partial<Print
 
 describe('readPrinted', () => {
   it.each<[string, string, Expected]>([
+    ['numeric tax codes after prices and savings already applied', 'BIG BRANDS BIG SAVINGS / ITEM QTY TOTAL / --- ----- ----- / 0 POP SHOP 355ML SOUR K 001150863 1 1.99 1 / 7 HERSH SS 51G NOUGAT 001161921 1 1.49 1 / 0 WB JFUDGE 150G MAPLE 001005333 1 2.50 1 / You Save: $0.99 / 0 WB WINE GUM 175G ORIG 000857605 1 2.50 1 / You Save: $0.99 / 7 MERCI CHOC 400G 000961312 1 20.49 1 / Sub Total $28.97 / Tax $3.77 / Total $32.74', { subtotalCents: 2897, taxCents: 377, totalCents: 3274, discountCents: 0, lines: [{ rawText: 'POP SHOP 355ML SOUR K', cents: 199, isTaxed: true }, { cents: 149 }, { cents: 250 }, { cents: 250 }, { rawText: 'MERCI CHOC 400G', cents: 2049 }] }],
     ['a price on the next row', 'MAPLE FOODS / 21-GROCERY / 06000000001 TOM SOUP MRJ 1.49 / 06000000002 RND CRACKERS MRJ / $1.50 Int 2, $2.25 ea / 1 @ $1.50 ea 1.50 / SUBTOTAL 2.99 / TOTAL 2.99', { subtotalCents: 299, totalCents: 299, lines: [{ rawText: 'TOM SOUP', cents: 149 }, { rawText: 'RND CRACKERS', cents: 150, count: 1 }] }],
     ['something sold by weight', '4012 PEARS MRJ / 0.500 kg @ $3.00/kg 1.50 / TOTAL 1.50', { lines: [{ rawText: 'PEARS', cents: 150, weightGrams: 500, unitPriceCents: 300, count: 1 }] }],
     ['a weight printed under the price', 'WALNUT PIECES $6.00 HD / 0.250 kg @ $24.00 /kg / TOTAL 6.00', { lines: [{ rawText: 'WALNUT PIECES', cents: 600, weightGrams: 250, unitPriceCents: 2400 }] }],
