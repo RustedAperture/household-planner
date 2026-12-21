@@ -4,6 +4,7 @@
 - [ ] Choose a main for the icon, name, photos and cooking tabs.
 - [ ] Bring Easy meals into Recipes with optional stock tracking.
 - [ ] Count freezer food in family meals and use it in date order.
+- [ ] Record leftovers by recipe and storage location after cooking.
 - [ ] Preserve the calendar, history and shopping data during the move.
 
 The household wants to plan chicken and fries without maintaining a separate dinner that groups them. Keep dinner as the meal on a date. Remove the Dinners menu and the need for saved dinner combinations. Leave out pairing suggestions.
@@ -39,6 +40,12 @@ Offer available stock to the earliest upcoming meal first, regardless of plannin
 With half a meal of frozen chicken, suggest using it and cooking half fresh. Scale ingredients and prep to the fresh share. When stock covers the whole recipe, show the amount to take from the freezer and skip fresh ingredients, cooking steps, timers and prep alerts for that recipe. For ready-made food, shop for the uncovered amount. Preserve manual shopping changes. Deduct stock only when marked cooked. Undo reverses the actual deductions. Keep corrections after cooking.
 
 My call — show the proposed amounts in the picker before saving. Saving accepts visible suggestions. Carry a skip or adjusted maximum with the day. Show changes to other dates when reallocating. Cap use at available stock and actual need, using exact proportions for ingredient calculations. Keep count corrections and existing pantry level tracking available. Avoid charging both a finished item and its ingredients for the same portion.
+
+## 4a. Leftovers after cooking
+
+Show “Any leftovers?” on the rating screen with No preselected for a newly cooked meal. No extra tap is needed to continue. Choosing Yes lets the household select the recipes with leftovers. For each selected recipe, enter the amount in half-meal steps and choose Fridge or Freezer.
+
+Save leftovers with the rating even when no stars are given. Reopening the rating shows the saved choices. Edits update the same stock entries without duplicating them. Undo cooking reverses those additions as well as the original deductions.
 
 ## 5. Moving existing data
 
