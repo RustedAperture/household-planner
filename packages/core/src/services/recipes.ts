@@ -81,7 +81,7 @@ export function recipesToCook(db: Reader, householdId: string, first: Day, last:
     const product = preferred && byId.get(preferred)
     if (!product) return r
     const store = pantry.find((i) => i.recipeId === null && i.foodKeys.includes(product.foodKey))
-    return { ...r, readyMade: { name: product.name, foodKey: product.foodKey, mealSize: store?.mealSize ?? size } }
+    return { ...r, readyMade: { name: product.name, foodKey: product.foodKey, mealSize: store?.mealSize ?? size, isBoughtWhole: r.recipe.ingredients.length === 0 } }
   }
   const days = plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner: d }) =>
     d && planned.cookedAt === null && planned.day !== draft?.day ? [{
@@ -117,7 +117,7 @@ export function dinnersToCook(db: Reader, householdId: string, first: Day, last:
     from && planned.cookedAt === null
       ? [{ plannedId: planned.id, day: planned.day, name: from.name,
           ingredients: (recipes.get(planned.id) ?? []).flatMap((r) => r.fresh.ingredients).map((i) => reallyUsed(planned.id, i)),
-          readyMade: (recipes.get(planned.id) ?? []).flatMap((r) => r.readyMade ? [{
+          readyMade: (recipes.get(planned.id) ?? []).flatMap((r) => r.readyMade?.isBoughtWhole ? [{
             ...r.readyMade, missing: Math.max(0, planned.servings - r.fromBatch) / r.readyMade.mealSize,
           }] : []),
         }]

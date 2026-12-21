@@ -153,7 +153,7 @@ function EasyForm({ day }: { day?: string }) {
   return (
     <form className="flex flex-1 flex-col" onSubmit={async (event) => {
       event.preventDefault()
-      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, tags, photoId, day })) leave(day, name, '/dinners')
+      if (await add.run({ dinnerId, name, brands: brands.split(',').map((b) => b.trim()).filter(Boolean), keepOnHand, atHome, tags, photoId, day })) leave(day, name, `/dinner?id=${dinnerId}`)
     }}>
       <Body className="gap-[22px]">
         <Columns>

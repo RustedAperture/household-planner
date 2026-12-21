@@ -41,7 +41,7 @@ import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesOf, recipesToCook, type RecipeRow } from './recipes'
-import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, type PantryRow } from './stock'
+import { batchMovement, cookMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, type PantryRow } from './stock'
 import { estimateMeals } from '../domain/family-meals'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
@@ -291,7 +291,7 @@ export const queries = {
       const pantry = new Map(pantryItems(db, householdId).map((i) => [i.id, i]))
       return {
         recipes: (after.get(draft.day) ?? []).map(({ recipeId, fromBatch, readyMade, stock }) => ({
-          recipeId, fromBatch, isReadyMade: readyMade !== undefined,
+          recipeId, fromBatch, isReadyMade: readyMade?.isBoughtWhole ?? false,
           places: [...new Set((stock ?? []).flatMap(({ pantryItemId }) => pantry.get(pantryItemId)?.place ?? []))],
         })),
         affected: plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner }) => {
@@ -479,10 +479,16 @@ export const queries = {
       const made: CookedRecipe[] = planned.cooked
         ? cookedRecipes(planned.cooked, d.id)
         : dayRecipes(recipeRows(db, householdId), planned, d).map(({ recipeId, label, name, recipe: fresh }) => ({ recipeId, label, name, recipe: fresh, fromBatch: 0 }))
-      const foods = [...(isEasy ? [easyFood(db, householdId, d)] : []), ...made.flatMap((r) => r.recipe.ingredients.map((i) => foodKey(i.food)))]
+      const foods = [
+        ...(isEasy ? [easyFood(db, householdId, d)] : []),
+        ...made.flatMap((r) => [...r.recipe.ingredients.map((i) => foodKey(i.food)), ...(r.readyMadeShortfall ? [r.readyMadeShortfall.foodKey] : [])]),
+      ]
       const pantry = pantryItems(db, householdId)
-      const batches = pantry.filter((i) => made.some((r) => r.fromBatch > 0 && r.recipeId === i.recipeId))
-      const left = [...itemsUsed(db, planned, foods, pantry), ...batches].filter((i) => i.trackBy === 'dinners')
+      const consumed = new Set(db.select({ pantryItemId: pantryMovement.pantryItemId }).from(pantryMovement)
+        .where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${cookMovement(planned.id, '')}%`)))
+        .all().map((m) => m.pantryItemId))
+      const matching = itemsUsed(db, planned, foods, pantry)
+      const left = pantry.filter((i) => i.trackBy === 'dinners' && (consumed.has(i.id) || matching.has(i)))
       return {
         plannedId,
         dinnerId: d.id,
@@ -507,8 +513,11 @@ export const queries = {
       const dinners = plannedBetween(db, householdId, today, addDays(today, 60)).filter((p) => p.dinner && !p.planned.cookedAt)
       const recipes = recipesToCook(db, householdId, today, addDays(today, 60))
       const usedOn = ({ planned, dinner: d }: (typeof dinners)[number]): string[] => [
-        ...(d!.type === 'Easy' ? [easyFood(db, householdId, d!)] : []),
-        ...(recipes.get(planned.id) ?? []).flatMap((r) => r.fresh.ingredients.map((g) => foodKey(g.food))),
+        ...(!planned.mainRecipeId && d!.type === 'Easy' ? [easyFood(db, householdId, d!)] : []),
+        ...(recipes.get(planned.id) ?? []).flatMap((r) => [
+          ...r.fresh.ingredients.map((g) => foodKey(g.food)),
+          ...(r.readyMade?.isBoughtWhole ? [r.readyMade.foodKey] : []),
+        ]),
       ]
       const swapped = standIns(db, householdId)
       const foods = new Map(dinners.map((p) => [p, usedOn(p).map((food) => foodKey(swapped.find((s) => s.plannedId === p.planned.id && s.food === food)?.name ?? food))]))
@@ -526,7 +535,7 @@ export const queries = {
             isUseSoon: isUseSoon(db, i),
             note: i.note,
             usedBy: dinners
-              .filter((p) => (i.recipeId ? (recipes.get(p.planned.id) ?? []).some((r) => r.recipeId === i.recipeId && r.fromBatch > 0) : foods.get(p)!.some((food) => i.foodKeys.includes(food))))
+              .filter((p) => (i.recipeId ? (recipes.get(p.planned.id) ?? []).some((r) => r.stock?.some((source) => source.pantryItemId === i.id)) : foods.get(p)!.some((food) => i.foodKeys.includes(food))))
               .map(({ planned, dinner: d }) => ({ plannedId: planned.id, day: planned.day, name: d!.name })),
           })),
       }

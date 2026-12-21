@@ -273,9 +273,57 @@ it('uses tracked sides and shops for the remainder when guest servings need extr
   const { plannedId } = home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [chicken, fries], mainRecipeId: chicken, servings: 4, category: 'Protein' }).value
   expect(read(home.db, home.alex, 'dinner', { plannedId }, home.now).recipes[1]?.fromBatch).toBe(3)
   expect(home.shopping(tripId).items).toMatchObject([{ name: 'Frozen fries', amount: 0.5, covers: 0.5 }])
+  const itemId = home.shopping(tripId).items[0]!.id
+  home.run(home.alex, 'tickItem', { itemId, seen: [] })
+  expect(read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Frozen fries')?.mealsLeft).toBe(2)
   home.setNow(NOON + 12 * DAY)
   home.run(home.alex, 'markCooked', { plannedId })
   expect(read(home.db, home.alex, 'pantry', {}, home.now).items.some((i) => i.name === 'Frozen fries')).toBe(false)
+  expect(read(home.db, home.alex, 'rating', { plannedId }, home.now).left).toMatchObject([{ name: 'Frozen fries', mealsLeft: 0 }])
   home.run(home.alex, 'undoCooked', { plannedId })
-  expect(read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Frozen fries')?.mealsLeft).toBe(1.5)
+  expect(read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Frozen fries')?.mealsLeft).toBe(2)
+})
+
+it('removes the generated need on a later trip when another trip buys the stock first', () => {
+  const home = testHousehold()
+  const earlier = randomUUID()
+  home.run(home.alex, 'createTrip', { tripId: earlier, shopOn: '2026-12-05', firstDinner: '2026-12-06', lastDinner: '2026-12-12' })
+  const later = home.addTrip()
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  const recipeId = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Frozen fries', category: 'Easy', isStockTracked: true, recipe: { ingredients: [], steps: [] } })
+  home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [recipeId], mainRecipeId: recipeId })
+  expect(home.shopping(later).items.find((row) => row.name === 'Frozen fries')?.amount).toBe(1)
+  const itemId = home.addItem(earlier, 'Frozen fries', { department: 'Frozen' })
+  home.run(home.alex, 'tickItem', { itemId, seen: [] })
+  expect(home.shopping(later).items.find((item) => item.name === 'Frozen fries')).toBeUndefined()
+})
+
+it('shops for the ingredients of a stock-tracked homemade recipe', () => {
+  const home = testHousehold()
+  const recipeId = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Quick mash', category: 'Easy', isStockTracked: true, recipe: { ingredients: [{ food: 'Potatoes', amount: 400, unit: 'g' }], steps: [] } })
+  const trip = home.addTrip()
+  home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [recipeId], mainRecipeId: recipeId })
+  expect(home.shopping(trip).items.map((item) => [item.name, item.amount])).toEqual([['Potatoes', 400]])
+})
+
+it.each([0, 0.5])('accounts for an earlier offline purchase after cooking with %s meals in stock', (atHome) => {
+  const home = testHousehold()
+  const recipeId = randomUUID()
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Frozen pizza', category: 'Easy', isStockTracked: true, recipe: { ingredients: [], steps: [] } })
+  if (atHome > 0) home.run(home.alex, 'addPantryItem', { name: 'Frozen pizza', dinnersLeft: atHome })
+  const trip = home.addTrip()
+  const { plannedId } = home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [recipeId], mainRecipeId: recipeId }).value
+  const item = home.shopping(trip).items.find((row) => row.name === 'Frozen pizza')!
+  const boughtAt = NOON + 11 * DAY
+  home.setNow(NOON + 12 * DAY)
+  home.run(home.alex, 'markCooked', { plannedId })
+  home.run(home.alex, 'updateRecipe', { recipeId, isStockTracked: false })
+  home.run(home.alex, 'tickItem', { itemId: item.id, seen: [] }, { at: boughtAt, seenAt: boughtAt })
+  const stock = () => read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Frozen pizza')?.mealsLeft ?? 0
+  expect(stock()).toBe(0)
+  home.run(home.alex, 'undoCooked', { plannedId })
+  expect(stock()).toBe(1)
 })

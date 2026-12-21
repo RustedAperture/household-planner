@@ -235,7 +235,8 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
     const others = shortages.filter((o) => o.foodKey !== want.foodKey && needs.some((n) => n.tripItemId === item.id && n.foodKey === o.foodKey))
     const total = others.reduce<Amount | null>((sum, o) => sum && addAmounts(sum, o), want) ?? { amount: null, unit: '' }
     const to = isTyped ? { amount: item.amount, unit: item.unit } : { amount: total.amount, unit: total.unit }
-    const covers = others.length > 0 ? new Set([want, ...others].flatMap((w) => w.needs.map((n) => n.plannedId))).size : want.covers
+    const covers = isSetByPerson(db, householdId, item, ['covers']) ? item.covers
+      : others.length > 0 ? new Set([want, ...others].flatMap((w) => w.needs.map((n) => n.plannedId))).size : want.covers
     result.change.push({ itemId: item.id, name: item.name, foodKey: want.foodKey, from: { amount: item.amount, unit: item.unit }, to, covers, isOptional, isDinnersOnly: isSame([item.amount, item.unit], [to.amount, to.unit]) })
   }
 
@@ -388,6 +389,7 @@ const RECIPE_LIST_CHANGES = new Set([
   'planRecipes', 'planDinner', 'planEatingOut', 'clearDay', 'moveDinner', 'setDayServings',
   'markCooked', 'undoCooked', 'rateDinner', 'undo', 'setPantryStock', 'confirmBatch', 'addPantryItem',
   'updatePantryItem', 'removePantryItem', 'makeBatch', 'undoBatch', 'markMade', 'undoMade', 'editRecipe', 'updateRecipe',
+  'tickItem', 'clearItem', 'skipItem', 'updateItem', 'swapItem', 'removeItem', 'confirmReceipt', 'importConfirmReceipt', 'updateReceiptLine', 'removeReceipt',
 ])
 
 /** Reconcile generated needs caused by this change. Existing requests for manual review stay pending. */
@@ -408,7 +410,7 @@ export function afterRecipeChanges(change: Change, name: string): () => void {
         if (!itemId) return true
         const item = change.need('tripItem', itemId)
         if (item.swappedFrom) return false
-        return offer.how !== 'remove' || !isSetByPerson(db, householdId, item, ['name', 'amount', 'unit', 'isOptional', 'storeId', 'department', 'quotedCents'])
+        return offer.how !== 'remove' || !isSetByPerson(db, householdId, item, ['name', 'amount', 'unit', 'covers', 'isOptional', 'storeId', 'department', 'quotedCents'])
       })
     }
   }

@@ -190,6 +190,16 @@ function takeCookedSince(change: Change, pantryItemId: string, at: number) {
   const { db, householdId } = change
   const item = change.need('pantryItem', pantryItemId)
   for (const planned of db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), gte(plannedDinner.cookedAt, at))).all()) {
+    if (item.trackBy === 'dinners' && planned.cooked && 'recipes' in planned.cooked) {
+      const shortfalls = new Map<string, number>()
+      for (const { readyMadeShortfall: short } of planned.cooked.recipes) {
+        if (short) shortfalls.set(short.foodKey, (shortfalls.get(short.foodKey) ?? 0) + short.meals)
+      }
+      const matched = [...shortfalls].filter(([food]) => itemsUsed(db, planned, [food], [item]).has(item))
+      for (const [food, amount] of matched) setMovement(change, cookMovement(planned.id, `late:${food}`), { pantryItemId, kind: 'cooked', amount, at: planned.cookedAt! })
+      // The stock already allocated to a prepared recipe is separate from the later purchase.
+      if (matched.length) continue
+    }
     const isTaken = db.select({ id: pantryMovement.id }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), eq(pantryMovement.id, cookMovement(planned.id, item.id)))).get()
     if (isTaken) continue
     // Cooked before the phone with the swap had a signal, so the first food was taken instead.
@@ -320,13 +330,14 @@ function setPurchases(change: Change, itemId: string, purchases: Omit<MovementRo
 
 /** How many dinners were really bought: twice the packs covers twice the dinners, unless someone typed a number. */
 export function coversOf(item: Row<'tripItem'>, lines: Row<'receiptLine'>[]): number {
-  const planned = Math.max(1, item.covers)
+  const planned = item.covers > 0 ? item.covers : 1
   if (lines.length === 0) return planned
   const typed = lines.reduce((sum, l) => sum + (l.covers ?? 0), 0)
   const untyped = lines.filter((l) => l.covers === null)
   if (untyped.length === 0) return typed
   const wanted = countOf(item)
-  return typed + (wanted ? Math.max(1, Math.round((planned * untyped.reduce((sum, l) => sum + l.count, 0)) / wanted)) : planned)
+  const estimated = wanted ? planned * untyped.reduce((sum, l) => sum + l.count, 0) / wanted : planned
+  return typed + (Number.isInteger(planned) ? Math.max(1, Math.round(estimated)) : estimated)
 }
 
 /** How many dinners an item in the cart is enough for, going by its receipt if there is one. */

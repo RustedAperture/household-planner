@@ -33,7 +33,7 @@ export interface DayRecipe {
   name: string
   servings: number
   recipe: Recipe
-  readyMade?: { name: string; foodKey: string; mealSize: number }
+  readyMade?: { name: string; foodKey: string; mealSize: number; isBoughtWhole: boolean }
 }
 
 export interface RecipeStock {

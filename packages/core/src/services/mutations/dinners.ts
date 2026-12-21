@@ -387,7 +387,12 @@ export const dinnerMutations = {
       if (planned.day > today(change.db, change.householdId, change.now)) throw new RuleError('too-early', 'This dinner is planned for a later day.')
       // Only this day, so it takes the batch even if an earlier day was never marked cooked.
       const made = recipesToCook(change.db, change.householdId, planned.day, planned.day).get(plannedId) ?? []
-      const recipes = made.map(({ recipeId, label, name, fresh, fromBatch }) => ({ recipeId, label, name, recipe: fresh, fromBatch }))
+      const recipes = made.map(({ recipeId, label, name, fresh, fromBatch, readyMade }) => ({
+        recipeId, label, name, recipe: fresh, fromBatch,
+        ...(readyMade?.isBoughtWhole && planned.servings > fromBatch && {
+          readyMadeShortfall: { foodKey: readyMade.foodKey, meals: (planned.servings - fromBatch) / readyMade.mealSize },
+        }),
+      }))
       // Stars from before Undo Cooked stay only for recipes still cooked that day.
       const ratings = planned.ratings && Object.fromEntries(Object.entries(planned.ratings).filter(([recipeId]) => recipes.some((r) => r.recipeId === recipeId)))
       change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: planned.servings, recipes }, ratings })

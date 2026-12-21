@@ -410,6 +410,8 @@ export interface CookedRecipe {
   recipe: RecipeDocument
   /** Servings taken from a batch. */
   fromBatch: number
+  /** Ready-made food needed beyond the stock recorded when this was cooked. */
+  readyMadeShortfall?: { foodKey: string; meals: number }
 }
 
 export interface Cooked {
