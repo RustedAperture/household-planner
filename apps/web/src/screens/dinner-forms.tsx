@@ -8,10 +8,10 @@ import { useId, useState, useSyncExternalStore } from 'react'
 import { ApiError, call, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
-import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Top, Waiting } from '@/components/parts'
+import { Body, Column, Columns, DINNER_TYPES, Footer, PAGE, Photo, Screen, Top, Waiting, type DinnerType } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, TextArea, WordList } from '@/components/ui'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, Switch, TextArea, WordList } from '@/components/ui'
 import { LabelInput, nextLabel, RecipeChoices } from './recipe-parts'
 
 interface IngredientRow {
@@ -496,7 +496,7 @@ function RecipeForm({ opened, day, forDraft }: {
   const [recipeId] = useState(() => opened?.recipe.id ?? newKey())
   const [about, setAbout] = useState(() => {
     const r = opened?.recipe
-    return { name: r?.name ?? '', source: r?.source ?? '', sourceUrl: r?.sourceUrl ?? '', note: r?.note ?? '', photoId: r?.photoId ?? null, prepAhead: (r?.prepAhead ?? null) as PrepAhead | null }
+    return { name: r?.name ?? '', source: r?.source ?? '', sourceUrl: r?.sourceUrl ?? '', note: r?.note ?? '', photoId: r?.photoId ?? null, prepAhead: (r?.prepAhead ?? null) as PrepAhead | null, category: r?.category ?? null, isStockTracked: Boolean(r?.preferredItemId) }
   })
   const [tags, setTags] = useState(opened?.recipe.tags ?? [])
   // A new recipe's servings are typed. An opened one's amounts are for the servings it opened with until "Serves" says otherwise.
@@ -583,7 +583,7 @@ function RecipeForm({ opened, day, forDraft }: {
   const saveEdit = async (was: QueryResult<'recipe'>, scope: 'all' | 'day', isOverwriting = false) => {
     if (isPrepInvalid()) return
     // Only what this person changed, or it would put back what the other one changed since.
-    const before: Record<string, unknown> = was.recipe
+    const before: Record<string, unknown> = { ...was.recipe, isStockTracked: Boolean(was.recipe.preferredItemId) }
     const changed = Object.entries({ ...about, tags }).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(before[field]))
     if (scope === 'day' && changed.length > 0) return toast('Only ingredients and steps can be for one day. Change the rest for all dates.')
     if (changed.length > 0 && !(await update.run({ recipeId, ...Object.fromEntries(changed) }))) return
@@ -615,6 +615,10 @@ function RecipeForm({ opened, day, forDraft }: {
             {opened && !day && about.sourceUrl.trim() && <Button look="outline" disabled={isRefreshing || isBusy} onClick={refresh}>{isRefreshing ? 'Reimporting…' : 'Reimport recipe'}</Button>}
             {opened && opened.usedIn.length > 1 && <p className="text-[15px] text-muted-foreground">{`Used in ${opened.usedIn.length} dinners`}</p>}
             <Field label="Name"><Input required maxLength={120} value={about.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+            {!day && <>
+              <Field label="Category"><Choose label="Category" value={about.category ?? ''} options={[{ value: '', label: 'None' }, ...(Object.keys(DINNER_TYPES) as DinnerType[]).map((value) => ({ value, label: value }))]} onChange={(value) => set({ category: value || null })} /></Field>
+              {about.category === 'Easy' && <Switch label="Track stock" isOn={about.isStockTracked} onChange={(isStockTracked) => set({ isStockTracked })} />}
+            </>}
             {!opened && <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>}
             <WordList label="Tags" values={tags} onChange={setTags} options={tagsOf((library.data ?? []).filter((r) => r.id !== recipeId))} maxLength={40} />
             <Section title="Ingredients" side={opened && <span className="flex items-center gap-2.5 font-medium">Serves<Stepper isSmall label="Serves" value={serves} min={1} max={50} onChange={setServes} /></span>}>

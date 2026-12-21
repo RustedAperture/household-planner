@@ -6,6 +6,7 @@ import {
   changeForDay,
   cookedRecipes,
   editRecipe,
+  foodKey,
   isDayChangeEmpty,
   keepForDay,
   linkStep,
@@ -22,6 +23,7 @@ import { recipesOf } from '../recipes'
 import { amount, id, name, note, prepAhead, servings, tags, unit, webAddress } from '../inputs'
 import { today } from '../periods'
 import { mutation } from '../runner'
+import { pantryItemFor } from '../stock'
 import { peopleOf } from '../trips'
 
 const { dinner, plannedDinner, recipe: recipeTable, trip, tripBake, usual, changeLog, mutationLog } = schema
@@ -119,10 +121,24 @@ export const newRecipe = z.object({
   tags: tags.default([]),
   photoId: id.nullish(),
   prepAhead: prepAhead.optional(),
+  category: z.enum(schema.RECIPE_CATEGORIES).nullish(),
+  isStockTracked: z.boolean().optional(),
   recipe: recipeInput,
 })
 
+function stockForRecipe(change: Change, recipeName: string) {
+  const { preferredItem } = schema
+  const food = foodKey(recipeName)
+  const existing = change.db.select().from(preferredItem).where(and(eq(preferredItem.householdId, change.householdId), eq(preferredItem.foodKey, food), isNull(preferredItem.removedAt))).get()
+  const preferredItemId = existing?.id ?? randomUUID()
+  if (!existing) change.insert('preferredItem', { id: preferredItemId, name: recipeName, foodKey: food, prefer: [], avoid: [], keepOnHand: 0 })
+  const stock = pantryItemFor(change, recipeName, 'Frozen')
+  if (stock.trackBy !== 'dinners') change.update('pantryItem', stock.id, { trackBy: 'dinners' })
+  return preferredItemId
+}
+
 export function insertRecipe(change: Change, input: z.output<typeof newRecipe>) {
+  const tracked = input.isStockTracked ? stockForRecipe(change, input.name) : null
   change.insert('recipe', {
     id: input.recipeId,
     name: input.name,
@@ -135,6 +151,8 @@ export function insertRecipe(change: Change, input: z.output<typeof newRecipe>) 
     tags: oneSpelling(change, input.tags, { entity: 'recipe', id: input.recipeId }),
     photoId: input.photoId ?? null,
     prepAhead: input.prepAhead ?? null,
+    category: input.category ?? null,
+    preferredItemId: tracked,
     createdAt: change.now,
   })
 }
@@ -166,10 +184,12 @@ export const recipeMutations = {
 
   updateRecipe: mutation({
     area: 'dinners',
-    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional(), prepAhead: prepAhead.optional(), measures: z.enum(['exact', 'loose']).optional() }),
-    run(change, { recipeId, ...patch }) {
-      needRecipe(change, recipeId)
-      change.update('recipe', recipeId, { ...patch, ...(patch.tags && { tags: oneSpelling(change, patch.tags, { entity: 'recipe', id: recipeId }) }) })
+    input: z.object({ recipeId: id, name: name.optional(), source: details.source.optional(), sourceUrl: details.sourceUrl.optional(), note: details.note.optional(), tags: tags.optional(), photoId: details.photoId.optional(), prepAhead: prepAhead.optional(), measures: z.enum(['exact', 'loose']).optional(), category: z.enum(schema.RECIPE_CATEGORIES).nullable().optional(), isStockTracked: z.boolean().optional() }),
+    run(change, { recipeId, isStockTracked, ...patch }) {
+      const stored = needRecipe(change, recipeId)
+      const preferredItemId = isStockTracked === undefined ? stored.preferredItemId
+        : isStockTracked ? stored.preferredItemId ?? stockForRecipe(change, patch.name ?? stored.name) : null
+      change.update('recipe', recipeId, { ...patch, preferredItemId, ...(patch.tags && { tags: oneSpelling(change, patch.tags, { entity: 'recipe', id: recipeId }) }) })
     },
   }),
 

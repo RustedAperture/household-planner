@@ -892,3 +892,38 @@ test('a planned dinner uses its first recipe photo until it has its own', async 
   app.run('updateDinner', { dinnerId, photoId: own })
   expect(app.read('dinner', { plannedId }).dinner.displayPhotoId).toBe(own)
 })
+
+test('recipe picker keeps choices across search and puts the main first', async ({ app, browser }) => {
+  for (const name of ['Fries', 'Salad', 'Chicken']) {
+    app.run('addRecipe', { recipeId: randomUUID(), name, recipe: { ingredients: [], steps: [] } })
+  }
+  const { page } = await app.phone(browser, 'alex')
+  if (process.env.RECIPE_PLANNING_SCREENSHOT) {
+    await expect(page.getByText('Nothing planned', { exact: true })).toBeVisible()
+    await page.screenshot({ path: process.env.RECIPE_PLANNING_SCREENSHOT })
+  }
+  await page.getByRole('button', { name: /nothing planned/i }).nth(1).click()
+  const search = page.getByLabel('Search recipes')
+  for (const name of ['Fries', 'Salad', 'Chicken']) {
+    await search.fill(name)
+    await page.getByRole('checkbox', { name }).click()
+  }
+  await page.getByRole('button', { name: 'Make Chicken main' }).click()
+  await button(page, 'Add 3 recipes').click()
+  const category = page.getByRole('dialog', { name: 'Category for Chicken' })
+  await expect(category).toBeVisible()
+  await category.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Chicken' })).toBeChecked()
+  await button(page, 'Add 3 recipes').click()
+  await category.getByRole('button', { name: 'Protein', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Chicken, Fries and Salad' })).toBeVisible()
+  if (process.env.RECIPE_PLANNING_SCREENSHOT) {
+    await page.screenshot({ path: process.env.RECIPE_PLANNING_SCREENSHOT.replace(/\.png$/, '-planned.png') })
+  }
+  await page.getByRole('link', { name: 'Open dinner', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Chicken', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Change recipes', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Chicken' }).click()
+  await expect(page.getByText('Main', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Make Fries main' })).toHaveCount(0)
+})

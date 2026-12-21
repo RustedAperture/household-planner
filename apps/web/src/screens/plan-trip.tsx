@@ -8,7 +8,6 @@ import { back, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Footer, PAGE, Screen, Top, Waiting } from '@/components/parts'
 import { Button, Card, cn } from '@/components/ui'
-import { Finder } from './dinners'
 import { DayCell } from './home'
 
 /** The days of one trip, with the dinners to put on them. */
@@ -16,22 +15,20 @@ export function PlanTrip() {
   const { get } = useRoute()
   const [first, last] = [get('first') ?? '', get('last') ?? '']
   const planned = useRead('tripDinners', { first, last }, { isOn: first !== '' })
-  const dinners = useRead('dinners')
   const today = useRead('home').data?.today
   const [pickedDay, setPickedDay] = useState<string>()
   const [filledDay, setFilledDay] = useState('')
-  const plan = useChange('planDinner')
   const eatOut = useChange('planEatingOut')
   const clear = useChange('clearDay')
   if (!first) return <Waiting error={new Error('Choose the dates first.')} />
-  if (!planned.data || !dinners.data) return <Screen><Top title="Plan this trip" parent="/trips/new" /><Waiting error={planned.error ?? dinners.error} onRetry={() => void planned.refetch()} /></Screen>
+  if (!planned.data) return <Screen><Top title="Plan this trip" parent="/trips/new" /><Waiting error={planned.error} onRetry={() => void planned.refetch()} /></Screen>
 
   const days = Array.from({ length: planned.data.dayCount }, (_, i) => addDays(first, i))
   const on = new Map(planned.data.dinners.map((d) => [d.day, d]))
   const empty = days.filter((d) => !on.has(d))
   const day = pickedDay ?? empty.find((d) => d > filledDay) ?? empty[0] ?? (filledDay || days[0]!)
   const now = on.get(day)
-  const isBusy = plan.isBusy || eatOut.isBusy || clear.isBusy
+  const isBusy = eatOut.isBusy || clear.isBusy
 
   const then = (done: { id: string } | null, text: string) => {
     if (!done) return
@@ -60,12 +57,9 @@ export function PlanTrip() {
             </Card>
           )}
           <div className="grid grid-cols-2 gap-2.5">
-            <Button look="outline" icon={Plus} href={`/dinners/new?day=${day}`}>New dinner</Button>
+            <Button look="outline" icon={Plus} href={`/pick?day=${day}&first=${first}&last=${last}`}>{now && !now.isEatingOut ? 'Change recipes' : 'Add recipe'}</Button>
             <Button look="outline" icon={Store} disabled={isBusy} onClick={async () => then(await eatOut.run({ day }), 'Eating out planned')}>Eating out</Button>
           </div>
-        </div>
-        <div className="flex flex-col gap-3.5">
-          <Finder isOneColumn action="Add" dinners={dinners.data} onPick={async (d) => { if (!isBusy) then(await plan.run({ day, dinnerId: d.id }), `${d.name} planned for ${shortDate(day)}`) }} />
         </div>
       </main>
       <Footer><Button onClick={() => back('/trips/new')}>Done</Button></Footer>

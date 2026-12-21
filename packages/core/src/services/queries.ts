@@ -167,6 +167,7 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     day: planned.day,
     servings: planned.servings,
     isCooked: planned.cookedAt !== null,
+    mainRecipeId: planned.mainRecipeId,
     rating: dayRating(planned),
     dinner: d ? dinnerCard(db, householdId, d, rated, planned) : null,
   }
@@ -502,7 +503,7 @@ export const queries = {
     input: z.object({ first: day, last: day }),
     run(db, { householdId }, { first, last }) {
       const planned = first <= last ? plannedBetween(db, householdId, first, last) : []
-      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, isCooked: p.cookedAt !== null, isEatingOut: !d })) }
+      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, isCooked: p.cookedAt !== null, isEatingOut: !d, mainRecipeId: p.mainRecipeId ?? d?.recipes.find((r) => r.label.toLowerCase() === 'main')?.recipeId ?? d?.recipes[0]?.recipeId ?? null, recipeIds: (p.recipes ?? d?.recipes ?? []).map((r) => r.recipeId) })) }
     },
   }),
 

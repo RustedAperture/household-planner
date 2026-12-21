@@ -12,6 +12,7 @@ import { FAST } from '@/client/motion'
 import { go, Link, useRoute } from '@/client/router'
 import { shoppingStore } from '@/client/shopping-store'
 import { AddItem } from '@/components/add-item'
+import { MealPhoto } from '@/components/meal-photo'
 import { DINNER_TYPES, DinnerTag, Head, Nav, PAGE, Screen, Stars, Waiting, type DinnerType } from '@/components/parts'
 import { Badge, Bar, Button, Card, cn, Forward, IconButton, Thumb } from '@/components/ui'
 import { cashHref, plural, SETUP_ALERTS, settleHref, setupHref, toneColour } from './budget-plan'
@@ -154,15 +155,14 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
           <p className="text-[22px] font-semibold tracking-[-0.01em]">{planned ? 'Eating out' : day.isShoppingDay ? 'Shopping day' : 'Nothing planned'}</p>
         </div>
         <div className="flex gap-2.5">
-          <Button look={planned ? 'outline' : 'primary'} className="flex-1" icon={planned ? ArrowLeftRight : Utensils} href={`/pick?day=${day.day}`}>{planned ? 'Change' : 'Pick a dinner'}</Button>
-          {!planned && <Button look="outline" className="flex-1" icon={Plus} href={`/dinners/new?day=${day.day}`}>New dinner</Button>}
+          <Button look={planned ? 'outline' : 'primary'} className="flex-1" icon={planned ? ArrowLeftRight : Plus} href={`/pick?day=${day.day}`}>{planned ? 'Change' : 'Add recipe'}</Button>
         </div>
       </Card>
     )
   }
 
   const { dinner } = planned
-  const isEasy = dinner.type === 'Easy'
+  const isEasy = dinner.type === 'Easy' && !planned.mainRecipeId
   const dinnerHref = `/dinner?planned=${planned.id}`
   const main = 'flex-1 border-white'
   const side = 'border-white/60 bg-black/45 text-white'
@@ -171,7 +171,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
   }
   return (
     <section aria-label={label} className="relative flex min-h-[max(14rem,33dvh)] flex-1 flex-col justify-end wide:min-h-40 overflow-hidden rounded-[18px] wide:max-h-[420px] bg-[linear-gradient(135deg,#d8b98f,#a8754a)]">
-      {dinner.displayPhotoId && <img src={`/api/photos/${dinner.displayPhotoId}`} alt="" className="absolute inset-0 size-full object-cover" />}
+      <MealPhoto className="absolute inset-0" photoIds={dinner.photoIds.length ? dinner.photoIds : dinner.displayPhotoId ? [dinner.displayPhotoId] : []} />
       <Link href={dinnerHref} aria-label={`Open ${dinner.name}`} className="absolute inset-0" />
       {/* Dark behind the whole text block and fading out above it, so white text is readable over any photo. */}
       <div className="pointer-events-none relative flex flex-col gap-3.5 bg-[linear-gradient(to_top,rgba(0,0,0,.86),rgba(0,0,0,.7))] p-4 before:absolute before:inset-x-0 before:bottom-full before:h-20 before:bg-[linear-gradient(to_top,rgba(0,0,0,.7),rgba(0,0,0,0))]">

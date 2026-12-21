@@ -7,6 +7,7 @@ import { AnimatePresence } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
+import { MealPhoto } from '@/components/meal-photo'
 import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
@@ -25,7 +26,8 @@ export function Dinner() {
 
 function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerData; today: string; startsWithSteps: boolean; /** The recipe whose tab is open. */ tab?: string; /** This page's address after the `?`. */ search: string }) {
   const { dinner, planned } = data
-  const isEasy = dinner.type === 'Easy'
+  const isRecipeMeal = Boolean(planned?.mainRecipeId)
+  const isEasy = dinner.type === 'Easy' && !isRecipeMeal
   const [isCooking, setIsCooking] = useState(startsWithSteps)
   const stepsAt = useRef<HTMLDivElement>(null)
   const [servings, setServings] = useState(data.servings)
@@ -42,7 +44,9 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
   }
   const recipe = data.recipes.find((r) => r.recipeId === tab) ?? data.recipes[0]
   const { measures, change: changeMeasures, isBusy: isMeasuresBusy } = useMeasures(recipe?.recipeId ?? '', recipe?.measures ?? 'loose')
-  const openTab = (name: string) => pickTab(name, data.recipes, search)
+  const tabRecipes = isRecipeMeal ? data.recipes.map((r) => ({ ...r, label: r.name })) : data.recipes
+  const currentTab = tabRecipes.find((r) => r.recipeId === recipe?.recipeId)
+  const openTab = (name: string) => pickTab(name, tabRecipes, search)
   const isWholeFromBatch = (r: ShownRecipe) => r.fromBatch >= data.servings
   // A recipe a batch covers part of shows the amounts the server worked out, whatever the stepper says.
   const ingredients = recipe ? (recipe.fromBatch > 0 ? recipe.ingredients : scaleIngredients(recipe.ingredients, data.servings, servings) as ShownIngredient[]) : []
@@ -68,11 +72,12 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
       <Top title={planned ? longDate(planned.day) : 'Dinner'} parent={planned ? `/?day=${planned.day}` : '/dinners'} right={
         <span className="-mr-2.5 flex">
           {isDayOpen && <IconButton icon={ArrowLeftRight} label="Change dinner" href={`/pick?day=${planned.day}`} />}
-          <IconButton icon={Pencil} label="Edit dinner" href={`/dinner/edit?id=${dinner.id}`} />
+          {!isRecipeMeal && <IconButton icon={Pencil} label="Edit dinner" href={`/dinner/edit?id=${dinner.id}`} />}
         </span>
       } />
       <div className={cn(PAGE, 'flex items-center gap-3.5 px-5 pt-1 pb-4')}>
-        <Photo id={dinner.displayPhotoId} alt="" className="size-24 rounded-[14px]" />
+        {dinner.photoIds.length ? <MealPhoto photoIds={dinner.photoIds} className="relative size-24 shrink-0 rounded-[14px] bg-photo" />
+          : <Photo id={dinner.displayPhotoId} alt="" className="size-24 rounded-[14px]" />}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{dinner.name}</h2>
           {dinner.atHome && <span className="text-[15px] text-muted-foreground">{`${dinner.atHome.count} in the ${dinner.atHome.place.toLowerCase()}`}</span>}
@@ -81,15 +86,15 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
         </div>
         {servingsPicker('hidden wide:flex')}
       </div>
-      {data.recipes.length > 1 && recipe && (
+      {tabRecipes.length > 1 && currentTab && (
         <div className={cn(PAGE, 'flex px-5 pb-3.5')}>
           <TabLinks
             id="dinner-recipes"
             isScrolling
-            tabs={data.recipes.map((r) => [tabName(r, data.recipes), ''])}
-            at={tabName(recipe, data.recipes)}
+            tabs={tabRecipes.map((r) => [tabName(r, tabRecipes), ''])}
+            at={tabName(currentTab, tabRecipes)}
             onPick={openTab}
-            dot={{ on: data.recipes.filter((r) => timers.started.some((id) => id.startsWith(`${r.recipeId}/`))).map((r) => tabName(r, data.recipes)), label: 'Timer running' }}
+            dot={{ on: tabRecipes.filter((r) => timers.started.some((id) => id.startsWith(`${r.recipeId}/`))).map((r) => tabName(r, tabRecipes)), label: 'Timer running' }}
           />
         </div>
       )}
@@ -104,7 +109,9 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
             {toBuy.length > 0 && <Section title={isSplit ? 'To buy' : 'Ingredients'}><Ingredients list={toBuy} isSplit={isSplit} measures={measures} /></Section>}
             {atHome.length > 0 && <Section title="At home"><Ingredients list={atHome} isSplit={false} measures={measures} /></Section>}
           </>)}
-          {isDayOpen && <Button look="outline" icon={data.recipes.length > 0 ? Pencil : Plus} onClick={() => setOpen('recipes')}>Change recipes</Button>}
+          {isDayOpen && (isRecipeMeal
+            ? <Button look="outline" icon={Pencil} href={`/pick?day=${planned.day}`}>Change recipes</Button>
+            : <Button look="outline" icon={data.recipes.length > 0 ? Pencil : Plus} onClick={() => setOpen('recipes')}>Change recipes</Button>)}
         </div>
         {showsSteps && (
           <div ref={stepsAt} className="flex scroll-mt-4 flex-col gap-[22px]">
@@ -127,8 +134,8 @@ function Details({ data, today, startsWithSteps, tab, search }: { data: DinnerDa
               }}>{canCook ? 'Rate dinner' : `Planned ${shortDate(planned.day)}`}</Button>
             ) : <Button onClick={() => {
               setIsCooking(true)
-              const first = data.recipes.find((r) => !isWholeFromBatch(r) && r.steps.length > 0)
-              if (!showsSteps && first) openTab(tabName(first, data.recipes))
+              const first = tabRecipes.find((r) => !isWholeFromBatch(r) && r.steps.length > 0)
+              if (!showsSteps && first) openTab(tabName(first, tabRecipes))
             }}>Start cooking</Button>}
           {(data.history.length > 0 || recipe?.original) && <Button look="outline" size="icon" icon={History} aria-label="History" onClick={() => setOpen('history')} />}
         </div>
