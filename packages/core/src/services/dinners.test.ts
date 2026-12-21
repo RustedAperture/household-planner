@@ -309,3 +309,30 @@ it('keeps one spelling of a tag, on dinners and recipes alike', () => {
   home.run(home.alex, 'addRecipe', { recipeId, name: 'Dashi', tags: ['asian', 'soup'], recipe: { ingredients: [], steps: [] } })
   expect(read(home.db, home.alex, 'recipe', { recipeId }, home.now).recipe.tags).toEqual(['Asian', 'SOUP'])
 })
+
+describe('planning from recipes', () => {
+  it('saves a main and its category together, keeping the day through edits and moves', () => {
+    const home = testHousehold()
+    const [fries, chicken] = ['Fries', 'Chicken'].map((name) => {
+      const recipeId = randomUUID()
+      home.run(home.alex, 'addRecipe', { recipeId, name, recipe: { ingredients: [], steps: [] } })
+      return recipeId
+    }) as [string, string]
+    const day = '2026-12-13'
+    const choices = { day, recipeIds: [fries, chicken], mainRecipeId: chicken }
+    expect(home.tryRun(home.alex, 'planRecipes', choices)).toMatchObject({ ok: false, code: 'category-required' })
+    expect(home.tryRun(home.alex, 'planRecipes', { ...choices, recipeIds: [fries, fries] })).toMatchObject({ ok: false, code: 'bad-input' })
+    expect(home.tryRun(home.alex, 'planRecipes', { ...choices, recipeIds: [chicken, randomUUID()], category: 'Protein' })).toMatchObject({ ok: false, code: 'not-found' })
+    expect(home.db.select().from(schema.plannedDinner).all()).toHaveLength(0)
+    const { plannedId } = home.run(home.alex, 'planRecipes', { ...choices, category: 'Protein' }).value
+    expect(dinnerOn(home, plannedId)).toMatchObject({
+      dinner: { name: 'Chicken and Fries', type: 'Protein' },
+      recipes: [{ recipeId: chicken }, { recipeId: fries }],
+    })
+    expect(home.run(home.alex, 'planRecipes', { ...choices, recipeIds: [chicken] }).value.plannedId).toBe(plannedId)
+    home.run(home.alex, 'moveDinner', { plannedId, toDay: '2026-12-14' })
+    expect(dinnerOn(home, plannedId).planned?.day).toBe('2026-12-14')
+    home.run(home.alex, 'clearDay', { day: '2026-12-14' })
+    expect(dinnerOn(home, plannedId).planned?.isRemoved).toBe(true)
+  })
+})

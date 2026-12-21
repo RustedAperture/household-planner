@@ -32,7 +32,7 @@
 - An earlier meal outside the current trip must get first use of stock.
 - Repeated ratings must never duplicate leftovers or undo another meal's stock.
 
-## 1. Recipe-backed days
+### Task 1: Recipe-backed days
 
 **Files** — packages/database/src/schema.ts, packages/database/migrations/, packages/core/src/services/{dinners,recipes,queries,mutations/dinners,mutations/recipes}.ts and packages/core/src/index.ts.
 
@@ -44,7 +44,7 @@
 - [ ] Implement planRecipes({day, recipeIds, mainRecipeId, category?}) returning the planned ID. Validate Main membership and category, save both changes atomically and retain day edits for kept recipes. In services/recipes.ts expose orderedRecipes(rows: DinnerRecipe[], mainRecipeId: string): DinnerRecipe[] for display only. Preserve selection order in storage. Count only Main toward category goals.
 - [ ] Rerun both targeted files and commit as `Plan days from ordered recipe choices while retaining dinner history`.
 
-## 2. Picker and day view
+### Task 2: Picker and day view
 
 **Files** — apps/web/src/screens/{home,dinners,dinner,dinner-forms,recipe-parts,recipe}.tsx, apps/web/src/components/{parts,meal-photo}.tsx, apps/web/src/client/{app.tsx,paths.ts} and apps/web/e2e/dinners.spec.ts.
 
@@ -55,7 +55,7 @@
 - [ ] Render MealPhoto({photoIds}: {photoIds: string[]}) on home and detail. Filter missing photos. For equal areas at 45°, partition the card by x+y, solving each cut for its target fraction of the rectangle. Recompute on resize. Use the existing fallback for zero photos. Keep full accessible titles, Main first, and the current recipe tabs, timers, notes, prep and ratings.
 - [ ] Repeat the picker test. Capture mobile and wide views with zero, one, two and four photos, checking crop, contrast and long names. Commit as `Choose and open several recipes from a calendar day`.
 
-## 3. Family meals
+### Task 3: Family meals
 
 **Files** — packages/database/src/schema.ts and migrations/, packages/core/src/{domain/family-meals,services/stock,services/queries,services/mutations/settings,services/mutations/pantry,services/mutations/dinners}.ts and apps/web/src/screens/{settings,pantry,recipe}.tsx.
 
@@ -65,7 +65,7 @@
 - [ ] Implement estimateMeals(portions: number, size: number): number using nearest half for display. Show original portions and allow half-step edits. Never silently discard small balances. Implement confirmBatch({pantryItemId, expectedPortions, meals, size}) with a transactional balance check. Refresh stale estimates. Until confirmation continue using exact original portions. Apply the same estimate when freezing new batches.
 - [ ] Rerun both files and commit as `Preserve portions while displaying adjustable family meals`.
 
-## 4. Stock and leftovers
+### Task 4: Stock and leftovers
 
 **Files** — packages/core/src/{domain/recipes,domain/shopping,services/recipes,services/trips,services/stock,services/prep-alerts,services/queries,services/mutations/dinners,services/mutations/undo}.ts, packages/database/src/schema.ts and migrations/, apps/web/src/screens/{dinners,dinner,plan-trip,shopping-list,pantry}.tsx.
 
@@ -78,7 +78,7 @@
 - [ ] Add “Any leftovers?” to RateDinner, default No on first rating, restore prior choices on edit. Allow Yes per recipe with Fridge or Freezer and half steps. Save with or without stars. Recalculate affected upcoming needs.
 - [ ] Rerun the three targeted files and commit as `Allocate food in date order and reconcile leftovers on rating`.
 
-## 5. Integration and final verification
+### Task 5: Integration and final verification
 
 **Files** — apps/web/src/server/mcp.ts, apps/web/src/client/{saved.ts,paths.ts,app.tsx}, apps/web/e2e/{agent,dinners,shopping}.spec.ts and packages/core/src/services/queries.ts.
 

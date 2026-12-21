@@ -5,6 +5,7 @@ import Sqlite from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema'
+import { moveRecipePlanning } from './recipe-planning'
 
 export { schema }
 export { and, eq } from 'drizzle-orm'
@@ -23,8 +24,9 @@ export function openDatabase(file: string) {
 
 export type Database = ReturnType<typeof openDatabase>
 
-export function migrateDatabase(db: Database, migrationsFolder: string) {
+export function migrateDatabase(db: Database, migrationsFolder: string, now = Date.now()) {
   migrate(db, { migrationsFolder })
   // Only the id, so a test can migrate as far as an older migration whose database_info lacks later columns.
   if (!db.sqlite.prepare('SELECT id FROM database_info').get()) db.sqlite.prepare('INSERT INTO database_info (id) VALUES (?)').run(randomUUID())
+  moveRecipePlanning(db, now)
 }

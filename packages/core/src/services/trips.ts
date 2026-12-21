@@ -21,11 +21,12 @@ import {
 import { tripBudget } from './budget'
 import { isSame, RuleError, type Actor, type Change, type Reader, type Row } from './change'
 import { departmentsOf, isFoodDepartment } from './departments'
+import { mealOf, plannedBetween } from './dinners'
 import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
-import { dinnersToCook, isListed } from './recipes'
+import { dinnersToCook, isListed, recipeRows } from './recipes'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
 const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, recipe, member } = schema
@@ -57,13 +58,17 @@ export function latestBake(db: Reader, householdId: string, recipeId: string) {
 }
 /** Every planned dinner and trip bake a list item can be for, by id. Baking is needed on its trip's shopping day. */
 function whatNeeds(db: Reader, householdId: string) {
+  const recipes = recipeRows(db, householdId)
   const planned = db
-    .select({ id: plannedDinner.id, day: plannedDinner.day, name: dinner.name, removedAt: plannedDinner.removedAt })
+    .select({ planned: plannedDinner, legacy: dinner })
     .from(plannedDinner)
-    .innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
+    .leftJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
     .where(eq(plannedDinner.householdId, householdId))
     .all()
-    .map((p) => ({ ...p, bakingId: undefined }))
+    .flatMap(({ planned: p, legacy }) => {
+      const meal = mealOf(p, legacy, recipes)
+      return meal ? [{ id: p.id, day: p.day, name: meal.name, removedAt: p.removedAt, bakingId: undefined }] : []
+    })
   const bakes = db
     .select({ id: tripBake.id, bakingId: recipe.id, day: trip.shopOn, name: recipe.name, removedAt: tripBake.removedAt, recipeRemovedAt: recipe.removedAt })
     .from(tripBake)
@@ -122,12 +127,8 @@ function foodsBought(db: Reader, householdId: string, tripId: string): Set<strin
 /** Anything that will be below its "keep on hand" number once the planned easy dinners are eaten. */
 function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[] {
   const pantry = pantryItems(db, householdId)
-  const easy = db
-    .select({ preferredItemId: dinner.preferredItemId })
-    .from(plannedDinner)
-    .innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId)))
-    .where(and(eq(plannedDinner.householdId, householdId), eq(dinner.type, 'Easy'), isNull(plannedDinner.removedAt), isNull(plannedDinner.cookedAt), gte(plannedDinner.day, day)))
-    .all()
+  const easy = plannedBetween(db, householdId, day, '9999-12-31')
+    .flatMap(({ planned, dinner }) => !planned.cookedAt && dinner?.type === 'Easy' ? [dinner] : [])
   return db
     .select()
     .from(preferredItem)

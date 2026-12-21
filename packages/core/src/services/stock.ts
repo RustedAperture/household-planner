@@ -3,6 +3,7 @@ import { schema } from '@planner/database'
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
 import { cookedRecipes, countOf, dayIn, foodKey, guessDepartment, isStaple, isStillUseSoon, placeFor, replayStock, statusOf, suggestMatch } from '../domain'
 import type { Change, Reader, Row } from './change'
+import { plannedMeal } from './dinners'
 import { isFoodDepartment } from './departments'
 import { foodsOf, itemsOnList, standIns, type TripItemRow } from './items'
 import { liveMarks } from './marks'
@@ -118,10 +119,11 @@ export function itemsUsed(db: Reader, planned: Row<'plannedDinner'>, foods: read
  * be waiting on someone's phone.
  */
 export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[]) {
-  const dinner = change.need('dinner', planned.dinnerId!)
+  const dinner = plannedMeal(change.db, planned)
+  if (!dinner) return
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
   const recipes = cookedRecipes(planned.cooked!, dinner.id)
-  const own = dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : []
+  const own = easy ? [easy.foodKey] : !planned.mainRecipeId && dinner.type === 'Easy' ? [foodKey(dinner.name)] : []
   const foods = [...own, ...recipes.flatMap((r) => r.recipe.ingredients.map((i) => foodKey(i.food)))]
   for (const item of itemsUsed(change.db, planned, foods, items)) {
     if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })

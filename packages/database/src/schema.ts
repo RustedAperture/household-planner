@@ -411,12 +411,16 @@ export interface Cooked {
   recipes: CookedRecipe[]
 }
 
+export const RECIPE_CATEGORIES = ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy'] as const
+
 export const recipe = sqliteTable(
   'recipe',
   {
     householdId: householdId(),
     id: text('id').notNull(),
     name: text('name').notNull(),
+    category: text('category', { enum: RECIPE_CATEGORIES }),
+    preferredItemId: text('preferred_item_id'),
     /** What the recipe is written for. */
     servings: real('servings').notNull().default(2),
     source: text('source').notNull().default(''),
@@ -444,7 +448,7 @@ export const dinner = sqliteTable(
     householdId: householdId(),
     id: text('id').notNull(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['Protein', 'Vegetarian protein', 'Vegetarian', 'Carb', 'Easy'] }).notNull(),
+    type: text('type', { enum: RECIPE_CATEGORIES }).notNull(),
     /** The usual servings for a planned day. */
     servings: real('servings').notNull().default(2),
     /** In order. An easy dinner has no Main, but can list recipes such as a sauce. */
@@ -467,11 +471,12 @@ export const plannedDinner = sqliteTable(
     householdId: householdId(),
     id: text('id').notNull(),
     day: text('day').notNull(),
-    /** Null means eating out. */
+    /** A legacy meal link. A day without this or a main recipe is eating out. */
     dinnerId: text('dinner_id'),
     servings: real('servings').notNull(),
     /** The recipes for this day only. Null follows the dinner. */
     recipes: json<DinnerRecipe[]>('recipes'),
+    mainRecipeId: text('main_recipe_id'),
     /** This day's edits to each recipe, keyed by recipe id. */
     dayChanges: json<Record<string, unknown>>('day_changes'),
     cookedAt: time('cooked_at'),
@@ -877,6 +882,7 @@ export const databaseInfo = sqliteTable('database_info', {
   id: text('id').primaryKey(),
   /** When recipes moved out of dinners. Null in a database that started after the move. */
   recipesMovedAt: time('recipes_moved_at'),
+  recipePlanningMovedAt: time('recipe_planning_moved_at'),
   /** When breakfast kinds became recipes. Null in a database that started after the move. */
   breakfastsMovedAt: time('breakfasts_moved_at'),
   /** When existing recipes were read for prep ahead. Null until the first start after that feature arrived. */

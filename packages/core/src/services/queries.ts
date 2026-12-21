@@ -29,7 +29,7 @@ import {
 import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
-import { dayRating, plannedBetween, ratings, type DinnerRow, type PlannedRow } from './dinners'
+import { dayRating, plannedBetween, plannedMeal, ratings, type DinnerRow, type PlannedRow } from './dinners'
 import { day, id, month, periodKey } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
@@ -122,7 +122,8 @@ function budget(db: Reader, householdId: string, period: PeriodKey) {
 }
 
 function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: ReturnType<typeof ratings>, planned?: PlannedRow) {
-  const stock = d.type === 'Easy' ? findByFood(pantryItems(db, householdId), easyFood(db, householdId, d)) : undefined
+  const isTrackedEasy = d.type === 'Easy' && (!planned?.mainRecipeId || d.preferredItemId !== null)
+  const stock = isTrackedEasy ? findByFood(pantryItems(db, householdId), easyFood(db, householdId, d)) : undefined
   const recipes = planned?.cooked ? cookedRecipes(planned.cooked, d.id) : recipesOf(planned, d)
   const first = recipes[0] && recipeRow(db, householdId, recipes[0].recipeId)
   return {
@@ -133,11 +134,12 @@ function dinnerCard(db: Reader, householdId: string, d: DinnerRow, rated: Return
     isOwn: first?.isOwn ?? false,
     photoId: d.photoId,
     displayPhotoId: d.photoId ?? first?.photoId ?? null,
+    photoIds: planned?.mainRecipeId ? recipes.flatMap(({ recipeId }) => recipeRow(db, householdId, recipeId)?.photoId ?? []) : [],
     servings: d.servings,
     tags: d.tags,
     rating: rated.get(d.id)?.rating ?? 0,
     isFavourite: rated.get(d.id)?.isFavourite ?? false,
-    atHome: d.type === 'Easy' ? { count: stock?.dinnersLeft ?? 0, place: stock?.place ?? 'Freezer' } : null,
+    atHome: isTrackedEasy ? { count: stock?.dinnersLeft ?? 0, place: stock?.place ?? 'Freezer' } : null,
   }
 }
 
@@ -241,6 +243,7 @@ export const queries = {
         name: r.name,
         photoId: r.photoId,
         tags: r.tags,
+        category: r.category,
         rating: rated.get(r.id) ?? 0,
         source: r.source,
         isOwn: r.isOwn,
@@ -258,7 +261,7 @@ export const queries = {
       const usedIn = db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).orderBy(dinner.name).all().filter((d) => d.recipes.some((on) => on.recipeId === r.id))
       return {
         rev: householdOf(db, householdId).rev,
-        recipe: { id: r.id, name: r.name, servings: r.servings, source: r.source, sourceUrl: r.sourceUrl, note: r.note, tags: r.tags, photoId: r.photoId, prepAhead: r.prepAhead, measures: r.measures, rating: recipeRatings(db, householdId).get(r.id) ?? 0 },
+        recipe: { id: r.id, name: r.name, servings: r.servings, source: r.source, sourceUrl: r.sourceUrl, note: r.note, tags: r.tags, photoId: r.photoId, prepAhead: r.prepAhead, measures: r.measures, category: r.category, preferredItemId: r.preferredItemId, rating: recipeRatings(db, householdId).get(r.id) ?? 0 },
         ingredients: r.recipe.ingredients.map((i) => ({ ...i, text: formatAmount(i) })),
         steps: r.recipe.steps.map((s) => ({ ...s, shown: stepText(s.text, r.recipe.ingredients) })),
         original: originalOfRecipe(r),
@@ -347,8 +350,8 @@ export const queries = {
     input: z.object({ dinnerId: id.optional(), plannedId: id.optional() }).refine((i) => i.dinnerId ?? i.plannedId, 'Choose a dinner.'),
     run(db, { householdId }, input, now) {
       const planned = input.plannedId ? db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, input.plannedId))).get() : undefined
-      const dinnerId = planned?.dinnerId ?? input.dinnerId
-      const d = dinnerId ? db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, dinnerId))).get() : undefined
+      const d = planned ? plannedMeal(db, planned) : input.dinnerId
+        ? db.select().from(dinner).where(and(eq(dinner.householdId, householdId), eq(dinner.id, input.dinnerId))).get() : undefined
       if (!d || (input.plannedId && !planned)) throw new RuleError('not-found', 'That dinner is no longer here.')
 
       const today = dayIn(householdOf(db, householdId).timeZone, now)
@@ -366,7 +369,7 @@ export const queries = {
       const history = db
         .select()
         .from(plannedDinner)
-        .where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.dinnerId, d.id), isNull(plannedDinner.removedAt)))
+        .where(and(eq(plannedDinner.householdId, householdId), planned?.mainRecipeId ? eq(plannedDinner.mainRecipeId, planned.mainRecipeId) : eq(plannedDinner.dinnerId, d.id), isNull(plannedDinner.removedAt)))
         .orderBy(desc(plannedDinner.day))
         .all()
         .filter((p) => p.cookedAt !== null)
@@ -405,7 +408,7 @@ export const queries = {
             isChangedForDay: changes[r.recipeId] !== undefined,
           }
         }),
-        planned: planned ? { id: planned.id, day: planned.day, isCooked: planned.cookedAt !== null, isRemoved: planned.removedAt !== null } : null,
+        planned: planned ? { id: planned.id, day: planned.day, mainRecipeId: planned.mainRecipeId, recipeIds: recipesOf(planned, d).length ? (planned.recipes ?? d.recipes).map((r) => r.recipeId) : [], isCooked: planned.cookedAt !== null, isRemoved: planned.removedAt !== null } : null,
         servings,
         isOnOpenList: trips.length > 0,
         history: history.map((p) => ({ plannedId: p.id, day: p.day, rating: dayRating(p), note: p.note })),
@@ -416,10 +419,10 @@ export const queries = {
   rating: query({
     input: z.object({ plannedId: id }),
     run(db, { householdId }, { plannedId }) {
-      const found = db.select({ planned: plannedDinner, dinner }).from(plannedDinner).innerJoin(dinner, and(eq(dinner.householdId, plannedDinner.householdId), eq(dinner.id, plannedDinner.dinnerId))).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, plannedId), isNull(plannedDinner.removedAt))).get()
-      if (!found) throw new RuleError('not-found', 'That dinner is no longer here.')
-      const { planned, dinner: d } = found
-      const isEasy = d.type === 'Easy'
+      const planned = db.select().from(plannedDinner).where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.id, plannedId), isNull(plannedDinner.removedAt))).get()
+      const d = planned && plannedMeal(db, planned)
+      if (!planned || !d) throw new RuleError('not-found', 'That dinner is no longer here.')
+      const isEasy = !planned.mainRecipeId && d.type === 'Easy'
       const made: CookedRecipe[] = planned.cooked
         ? cookedRecipes(planned.cooked, d.id)
         : dayRecipes(recipeRows(db, householdId), planned, d).map(({ recipeId, label, name, recipe: fresh }) => ({ recipeId, label, name, recipe: fresh, fromBatch: 0 }))

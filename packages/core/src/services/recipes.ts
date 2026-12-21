@@ -2,7 +2,7 @@ import { schema, type DinnerRecipe } from '@planner/database'
 import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import { dayIn, foodKey, planBatches, recipeForDay, type Day, type DayChange, type DayRecipe, type DinnerToCook, type PlannedRecipe } from '../domain'
 import type { Reader, Row } from './change'
-import { plannedBetween, type DinnerRow, type PlannedRow } from './dinners'
+import { orderedRecipes, plannedBetween, type DinnerRow, type PlannedRow } from './dinners'
 import { standIns } from './items'
 import { householdOf } from './periods'
 import { pantryItems } from './stock'
@@ -16,7 +16,8 @@ export function allRecipes(db: Reader, householdId: string): RecipeRow[] {
 }
 
 /** A day's own recipes, or the dinner's. */
-export const recipesOf = (planned: PlannedRow | null | undefined, d: DinnerRow): DinnerRecipe[] => planned?.recipes ?? d.recipes
+export const recipesOf = (planned: PlannedRow | null | undefined, d?: DinnerRow): DinnerRecipe[] =>
+  planned?.mainRecipeId ? orderedRecipes(planned.recipes ?? [], planned.mainRecipeId) : planned?.recipes ?? d?.recipes ?? []
 
 /** Servings left in the pantry, by recipe. A batch tracked as in or low covers nothing. */
 export function batchesAtHome(db: Reader, householdId: string): Map<string, number> {
@@ -29,7 +30,10 @@ export function batchesAtHome(db: Reader, householdId: string): Map<string, numb
 
 /** Whether a dinner lists the recipe, so making it leaves a batch for those dinners. */
 export const isListed = (db: Reader, householdId: string, recipeId: string): boolean =>
-  db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).all().some((d) => d.recipes.some((r) => r.recipeId === recipeId))
+  db.select().from(dinner).where(and(eq(dinner.householdId, householdId), isNull(dinner.removedAt))).all().some((d) => d.recipes.some((r) => r.recipeId === recipeId)) ||
+  db.select({ recipes: plannedDinner.recipes }).from(plannedDinner)
+    .where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.mainRecipeId))).all()
+    .some((p) => p.recipes?.some((r) => r.recipeId === recipeId))
 
 /** Every recipe of the household by id. A removed one still belongs to a past day that lists it. */
 export const recipeRows = (db: Reader, householdId: string): Map<string, RecipeRow> => new Map(db.select().from(recipe).where(eq(recipe.householdId, householdId)).all().map((r) => [r.id, r]))

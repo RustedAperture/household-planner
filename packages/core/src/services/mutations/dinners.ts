@@ -4,6 +4,7 @@ import { and, eq, isNull, like } from 'drizzle-orm'
 import { z } from 'zod'
 import { cookedRecipes, foodKey } from '../../domain'
 import { RuleError, type Change } from '../change'
+import { plannedMeal } from '../dinners'
 import { day, id, name, note, servings, tags } from '../inputs'
 import { standIns } from '../items'
 import { today } from '../periods'
@@ -293,6 +294,31 @@ export const dinnerMutations = {
     },
   }),
 
+  planRecipes: mutation({
+    area: 'dinners',
+    input: z.object({ day, recipeIds: z.array(id).min(1), mainRecipeId: id, category: z.enum(schema.RECIPE_CATEGORIES).optional() }),
+    run(change, { day: on, recipeIds, mainRecipeId, category }) {
+      const recipes = recipeIds.map((recipeId) => ({ recipeId, label: recipeId === mainRecipeId ? 'Main' : 'Side' }))
+      checkRecipes(change, recipes)
+      if (!recipeIds.includes(mainRecipeId)) throw new RuleError('bad-input', 'Choose the main from the recipes for this day.')
+      const main = needRecipe(change, mainRecipeId)
+      const before = plannedOn(change, on)
+      if (before?.cookedAt) throw new RuleError('already-cooked', 'That day’s dinner is already cooked. Undo Cooked first.')
+      if (!main.category) {
+        if (!category) throw new RuleError('category-required', 'Choose a category for the main recipe.')
+        change.update('recipe', main.id, { category })
+      }
+      if (before) {
+        const kept = Object.fromEntries(Object.entries(before.dayChanges ?? {}).filter(([recipeId]) => recipeIds.includes(recipeId)))
+        change.update('plannedDinner', before.id, { recipes, mainRecipeId, dayChanges: kept })
+        return { plannedId: before.id }
+      }
+      const plannedId = randomUUID()
+      change.insert('plannedDinner', { id: plannedId, day: on, recipes, mainRecipeId, servings: 2 })
+      return { plannedId }
+    },
+  }),
+
   planEatingOut: mutation({
     area: 'dinners',
     input: z.object({ day }),
@@ -345,9 +371,9 @@ export const dinnerMutations = {
     run(change, { plannedId }) {
       const planned = needPlanned(change, plannedId)
       if (planned.cookedAt) return
-      if (!planned.dinnerId) throw new RuleError('eating-out', 'Nothing is cooked on this day.')
+      const dinner = plannedMeal(change.db, planned)
+      if (!dinner) throw new RuleError('eating-out', 'Nothing is cooked on this day.')
       if (planned.day > today(change.db, change.householdId, change.now)) throw new RuleError('too-early', 'This dinner is planned for a later day.')
-      const dinner = change.need('dinner', planned.dinnerId)
       // Only this day, so it takes the batch even if an earlier day was never marked cooked.
       const made = recipesToCook(change.db, change.householdId, planned.day, planned.day).get(plannedId) ?? []
       const recipes = made.map(({ recipeId, label, name, fresh, fromBatch }) => ({ recipeId, label, name, recipe: fresh, fromBatch }))
@@ -395,11 +421,11 @@ export const dinnerMutations = {
     run(change, input) {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
-      const dinner = change.need('dinner', planned.dinnerId!)
-      const isEasy = dinner.type === 'Easy'
+      const dinner = plannedMeal(change.db, planned)
+      const isEasy = !planned.mainRecipeId && dinner?.type === 'Easy'
       // An app from before recipes had their own stars still sends one rating for the whole dinner.
       if (!isEasy && input.rating !== undefined) throw new RuleError('bad-input', 'Rate each recipe of this dinner, not the dinner. An app open since before recipes needs reloading.')
-      const cooked = new Set(cookedRecipes(planned.cooked!, dinner.id).map((r) => r.recipeId))
+      const cooked = new Set(cookedRecipes(planned.cooked!, planned.dinnerId ?? planned.id).map((r) => r.recipeId))
       if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
       const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
       const rating = input.rating === undefined ? planned.rating : input.rating

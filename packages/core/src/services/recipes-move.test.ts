@@ -59,7 +59,7 @@ beforeAll(() => {
       ('h', 'cook:curry-day:made:pesto', 'pesto-item', 'bought', 3, 30),
       ('h', 'cook:tacos-day:pesto-item', 'pesto-item', 'cooked', 1, 40);
   `)
-  migrateDatabase(db, MIGRATIONS)
+  migrateDatabase(db, MIGRATIONS, Date.UTC(2026, 11, 20))
 })
 
 const all = (query: string) => db.sqlite.prepare(query).all() as Record<string, unknown>[]
@@ -68,7 +68,7 @@ const parsed = (value: unknown) => JSON.parse(value as string) as unknown
 
 describe('moving recipes into their own table', () => {
   it('makes a recipe of every dinner, sauce and baking', () => {
-    const recipes = all(`SELECT id, servings, tags, note FROM recipe ORDER BY id`).map((r) => ({ ...r, tags: parsed(r.tags) }))
+    const recipes = all(`SELECT id, servings, tags, note FROM recipe WHERE category IS NOT 'Easy' ORDER BY id`).map((r) => ({ ...r, tags: parsed(r.tags) }))
     // Peanut's dinners are 4, 4 and 2 servings; Salsa's tie at 2 and 4; no dinner has Pesto.
     expect(recipes).toEqual([
       { id: 'bowl', servings: 4, tags: [], note: '' },

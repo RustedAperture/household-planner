@@ -150,9 +150,8 @@ function withDayChange(planned: { dayChanges: Record<string, unknown> | null }, 
 
 /** The recipes a day lists: as cooked, or as planned. */
 function listedOn(change: Change, planned: ReturnType<typeof needPlanned>): string[] {
-  if (!planned.dinnerId) return []
-  if (planned.cooked) return cookedRecipes(planned.cooked, planned.dinnerId).map((r) => r.recipeId)
-  return recipesOf(planned, change.need('dinner', planned.dinnerId)).map((r) => r.recipeId)
+  if (planned.cooked) return cookedRecipes(planned.cooked, planned.dinnerId ?? planned.id).map((r) => r.recipeId)
+  return recipesOf(planned, planned.dinnerId ? change.need('dinner', planned.dinnerId) : undefined).map((r) => r.recipeId)
 }
 
 export const recipeMutations = {
@@ -246,8 +245,8 @@ export const recipeMutations = {
 
 /** A cooked day shows a recipe as it was made fresh then. Saving it must not put back what was changed on the recipe since. */
 function openedWhenCooked(planned: ReturnType<typeof needPlanned>, recipeId: string): { recipe: Recipe; servings: number } | null {
-  if (!planned.cooked || !planned.dinnerId) return null
-  const cooked = cookedRecipes(planned.cooked, planned.dinnerId).find((r) => r.recipeId === recipeId)
+  if (!planned.cooked) return null
+  const cooked = cookedRecipes(planned.cooked, planned.dinnerId ?? planned.id).find((r) => r.recipeId === recipeId)
   const fresh = cooked ? planned.cooked.servings - cooked.fromBatch : 0
   return cooked && fresh > 0 ? { recipe: cooked.recipe, servings: fresh } : null
 }
