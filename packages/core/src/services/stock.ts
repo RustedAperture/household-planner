@@ -56,6 +56,7 @@ export function pantryItemFor(change: Change, name: string, department: string, 
     name,
     foodKeys: keys,
     place: placeFor(name, department),
+    mealSize: householdOf(change.db, change.householdId).usualServings,
     trackBy: isStaple(name) || isUsual(change.db, change.householdId, foodKey(name)) ? 'level' : 'dinners',
   })
   return change.need('pantryItem', id)

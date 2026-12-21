@@ -9,6 +9,7 @@ import { undo, useChange, useRead } from '@/client/api'
 import { toast } from '@/client/toast'
 import { Body, Empty, Head, Nav, Screen, Waiting } from '@/components/parts'
 import { Button, Chips, Choose, cn, Field, FoldArrow, Folding, Forward, Input, Row, Rows, SearchField, Segments, Sheet, Stepper, StepperRow, Thumb } from '@/components/ui'
+import { BatchEstimate } from './recipe-parts'
 
 type Item = QueryResult<'pantry'>['items'][number]
 const FILTERS = ['All', 'Low', 'Use soon'] as const
@@ -18,6 +19,10 @@ const LEVELS = [{ value: 'in', label: 'In' }, { value: 'low', label: 'Low' }, { 
 const FRESH = ['Good', 'Use soon'] as const
 const TRACK = ['Dinners', 'In or low'] as const
 const TRACK_BATCH = ['Servings', 'In or low'] as const
+const TRACK_MEALS = ['Meals', 'In or low'] as const
+
+const stockUnit = (item: Item) => item.mealSize ? 'Meals' : item.isBatch ? 'Servings' : 'Dinners'
+const stockScale = (item: Item) => item.isBatch ? item.mealSize ?? 1 : 1
 
 export function Pantry() {
   const { data, error, refetch } = useRead('pantry')
@@ -38,6 +43,7 @@ export function Pantry() {
             <Button look="outline" icon={Plus} aria-label="Add an item" onClick={() => setIsAdding(true)}>New</Button>
           </div>
           <Chips label="Show" options={FILTERS} value={filter} onChange={setFilter} />
+          {data.usualServings === null && items.some((i) => i.isBatch) && <Button look="outline" href="/settings/weekly">Set household size for meal counts</Button>}
           <PantryGroup isWarning title="Use soon" items={shown.filter((i) => i.isUseSoon)} onOpen={setOpenId} />
           {PLACES.map((place) => <PantryGroup key={place} title={place} items={shown.filter((i) => i.place === place && !i.isUseSoon)} onOpen={setOpenId} />)}
           {shown.length === 0 && <Empty>{items.length === 0 ? 'Nothing in the pantry yet. What you buy shows up here.' : 'Nothing matches.'}</Empty>}
@@ -82,9 +88,14 @@ function PantryRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
   const { set } = useStock(item)
   return (
     <div className="flex min-h-15 items-center gap-3 py-1.5">
-      <button type="button" onClick={onOpen} className="flex min-h-11 min-w-0 flex-1 items-center text-left font-medium">{item.name}</button>
+      <button type="button" onClick={onOpen} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left font-medium">
+        {item.name}
+        {item.batchEstimate && <span className="text-sm text-link">Review meal count</span>}
+      </button>
       {item.trackBy === 'dinners' ? (
-        <Stepper isSmall isFractional={item.isBatch} label={`${item.isBatch ? 'Servings' : 'Dinners'} of ${item.name}`} value={item.dinnersLeft} onChange={(dinnersLeft) => set({ dinnersLeft })} />
+        <Stepper isSmall isFractional={item.isBatch && item.mealSize === null} step={item.mealSize ? 0.5 : 1}
+          label={`${stockUnit(item)} of ${item.name}`} value={item.dinnersLeft / stockScale(item)}
+          onChange={(count) => set({ dinnersLeft: count * stockScale(item) })} />
       ) : (
         <span role="radiogroup" aria-label={`Stock of ${item.name}`} className="flex rounded-[10px] bg-track p-[3px]">
           {LEVELS.map(({ value, label }) => (
@@ -104,7 +115,7 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const update = useChange('updatePantryItem')
   const isCounted = item.trackBy === 'dinners'
   // A batch can be down to part of a serving, so its last step lands on that part rather than stopping at one.
-  const lowest = item.isBatch ? item.dinnersLeft % 1 || 1 : 1
+  const lowest = item.mealSize ? 0 : item.isBatch ? item.dinnersLeft % 1 || 1 : 1
   return (
     <Sheet title={item.name} isOpen onClose={onClose}>
       {item.usedBy.length > 0 && (
@@ -118,15 +129,17 @@ function StockSheet({ item, onClose }: { item: Item; onClose: () => void }) {
           ))}
         </Rows>
       )}
+      {item.batchEstimate && <BatchEstimate key={item.batchEstimate.portions + ':' + item.batchEstimate.size} pantryItemId={item.id} estimate={item.batchEstimate} />}
       {isCounted ? (
-        <StepperRow label={item.isBatch ? 'Servings left' : 'Dinners left'} isFractional={item.isBatch} value={item.dinnersLeft} min={lowest} onChange={(dinnersLeft) => set({ dinnersLeft })} />
+        <StepperRow label={`${stockUnit(item)} left`} isFractional={item.isBatch && item.mealSize === null} step={item.mealSize ? 0.5 : 1}
+          value={item.dinnersLeft / stockScale(item)} min={lowest} onChange={(count) => set({ dinnersLeft: count * stockScale(item) })} />
       ) : (
         <Segments label="Stock" options={['In stock', 'Low'] as const} value={item.level === 'low' ? 'Low' : 'In stock'} onChange={(level) => void set({ level: level === 'Low' ? 'low' : 'in' })} />
       )}
       <Segments label="Freshness" options={FRESH} value={item.isUseSoon ? 'Use soon' : 'Good'} onChange={(fresh) => void update.run({ pantryItemId: item.id, isUseSoon: fresh === 'Use soon' })} />
       <div className="flex items-center gap-3">
         <span className="flex-1 font-medium">Track by</span>
-        <Segments isCompact label="Track by" options={item.isBatch ? TRACK_BATCH : TRACK} value={isCounted ? (item.isBatch ? 'Servings' : 'Dinners') : 'In or low'} onChange={async (next) => {
+        <Segments isCompact label="Track by" options={item.mealSize ? TRACK_MEALS : item.isBatch ? TRACK_BATCH : TRACK} value={isCounted ? stockUnit(item) : 'In or low'} onChange={async (next) => {
           const trackBy = next === 'In or low' ? 'level' : 'dinners'
           if (trackBy === item.trackBy) return
           if (await update.run({ pantryItemId: item.id, trackBy })) await set(trackBy === 'dinners' ? { dinnersLeft: 1 } : { level: 'in' })

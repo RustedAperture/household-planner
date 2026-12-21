@@ -11,7 +11,7 @@ export function moveRecipePlanning(db: Database, now: number) {
   db.transaction((tx) => {
     const info = tx.select().from(databaseInfo).get()!
     if (info.recipePlanningMovedAt !== null) return
-    for (const home of tx.select().from(household).all()) {
+    for (const home of tx.select({ id: household.id, timeZone: household.timeZone }).from(household).all()) {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: home.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
       const oldDinners = tx.select().from(dinner).where(eq(dinner.householdId, home.id)).all()
       const byId = new Map(oldDinners.map((d) => [d.id, d]))
@@ -37,7 +37,7 @@ export function moveRecipePlanning(db: Database, now: number) {
           if (main) noteCategory(main.recipeId, old.type)
         }
       }
-      const next = tx.select().from(plannedDinner).where(and(
+      const next = tx.select({ id: plannedDinner.id, dinnerId: plannedDinner.dinnerId, recipes: plannedDinner.recipes }).from(plannedDinner).where(and(
         eq(plannedDinner.householdId, home.id), gte(plannedDinner.day, today),
         isNull(plannedDinner.removedAt), isNull(plannedDinner.cookedAt), isNotNull(plannedDinner.dinnerId),
       )).all()

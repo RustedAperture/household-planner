@@ -3,14 +3,15 @@ import { DEPARTMENTS, foodKey, guessDepartment, PLACES } from '../../domain'
 import { RuleError, type Change } from '../change'
 import { id, name, note } from '../inputs'
 import { mutation } from '../runner'
+import { householdOf } from '../periods'
 import { countMovement, levelMovement, pantryItemFor, refreshPantryItem, setMovement } from '../stock'
 
 const left = z.number().min(0).max(99)
 const level = z.enum(['in', 'low', 'out'])
 
 /** Only a batch counts part of a serving. Anything else is counted in whole dinners. */
-export function refuseParts(item: { recipeId: string | null }, dinnersLeft: number) {
-  if (item.recipeId === null && !Number.isInteger(dinnersLeft)) throw new RuleError('bad-input', 'Count this in whole dinners.')
+export function refuseParts(item: { recipeId: string | null; mealSize: number | null }, dinnersLeft: number) {
+  if (item.recipeId === null && !Number.isInteger(dinnersLeft * (item.mealSize ? 2 : 1))) throw new RuleError('bad-input', item.mealSize ? 'Count this in half-meals.' : 'Count this in whole dinners.')
 }
 
 function setStock(change: Change, itemId: string, input: { dinnersLeft?: number; level?: 'in' | 'low' | 'out' }) {
@@ -30,6 +31,19 @@ function setStock(change: Change, itemId: string, input: { dinnersLeft?: number;
 }
 
 export const pantryMutations = {
+  confirmBatch: mutation({
+    area: 'pantry',
+    input: z.object({ pantryItemId: id, expectedPortions: z.number().nonnegative(), size: z.int().positive().max(50), meals: z.number().min(0).max(99).multipleOf(0.5) }),
+    run(change, { pantryItemId, expectedPortions, size, meals }) {
+      const item = change.need('pantryItem', pantryItemId)
+      const home = householdOf(change.db, change.householdId)
+      if (!item.recipeId || item.removedAt !== null || item.trackBy !== 'dinners' || item.mealSize !== null || item.dinnersLeft !== expectedPortions || home.usualServings !== size) {
+        throw new RuleError('changed-since', 'The batch or household size changed. Review the new estimate.')
+      }
+      change.update('pantryItem', item.id, { mealSize: size })
+      setMovement(change, countMovement(change.mutationId), { pantryItemId, kind: 'counted', amount: meals * size, at: change.now })
+    },
+  }),
   addPantryItem: mutation({
     area: 'pantry',
     input: z.object({ name, place: z.enum(PLACES).optional(), trackBy: z.enum(['dinners', 'level']).optional(), dinnersLeft: left.optional(), level: level.optional(), department: z.enum(DEPARTMENTS).optional() }),

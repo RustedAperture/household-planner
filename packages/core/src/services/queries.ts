@@ -41,7 +41,8 @@ import { hasBudgetGrant, needBudgetAccess } from './grants'
 import { previewChange, previewInput } from './preview'
 import { askOf, costedLines, methodOf, differenceOf, duplicatesOf, isTaxToCheck, linesOf, type ReceiptRow } from './receipts'
 import { allRecipes, batchesAtHome, dayRecipes, recipeRatings, recipeRows, recipesOf, recipesToCook, type RecipeRow } from './recipes'
-import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems } from './stock'
+import { batchMovement, coversOf, findByFood, foodCategories, isInStock, isUseSoon, itemsUsed, pantryItems, type PantryRow } from './stock'
+import { estimateMeals } from '../domain/family-meals'
 import { compareList, latestBake, listItems, nextTrip, peopleOf, planTrip, shoppingSnapshot, tripsOf } from './trips'
 
 const { trip, receipt, dinner, plannedDinner, recipe, recipeBatch, tripBake, usual, pantryMovement, budgetCategory, paymentCard, lender, store, preferredItem, member, session, user, oauthConsent, oauthClient, changeLog } = schema
@@ -175,6 +176,18 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
 
 const people = (db: Reader, householdId: string) => peopleOf(db, householdId).filter((p) => p.removedAt === null).map(({ userId, name, position }) => ({ userId, name, position }))
 
+function stockCount(item: PantryRow, size: number | null) {
+  const isBatch = item.recipeId !== null
+  const dinnersLeft = item.dinnersLeft ?? 0
+  const mealSize = item.mealSize
+  return {
+    dinnersLeft, isBatch, mealSize,
+    mealsLeft: isBatch ? mealSize === null ? null : dinnersLeft / mealSize : dinnersLeft,
+    batchEstimate: isBatch && mealSize === null && size !== null && dinnersLeft > 0
+      ? { portions: dinnersLeft, size, meals: estimateMeals(dinnersLeft, size) } : null,
+  }
+}
+
 export const queries = {
   session: query({
     input: z.object({}),
@@ -208,6 +221,7 @@ export const queries = {
       const next = nextTrip(db, householdId, today)
       return {
         today,
+        usualServings: home.usualServings,
         period,
         month: monthName(`${period.slice(0, 7)}-01`),
         page,
@@ -239,6 +253,9 @@ export const queries = {
     run(db, { householdId }) {
       const rated = recipeRatings(db, householdId)
       const left = batchesAtHome(db, householdId)
+      const stock = pantryItems(db, householdId)
+      const size = householdOf(db, householdId).usualServings
+      const keys = new Map(db.select().from(preferredItem).where(eq(preferredItem.householdId, householdId)).all().map((p) => [p.id, p.foodKey]))
       return allRecipes(db, householdId).map((r) => ({
         id: r.id,
         name: r.name,
@@ -249,6 +266,9 @@ export const queries = {
         source: r.source,
         isOwn: r.isOwn,
         servingsLeft: left.get(r.id) ?? 0,
+        stock: stock.filter((i) => i.trackBy === 'dinners' && (i.recipeId === r.id ||
+          (i.recipeId === null && r.preferredItemId && i.foodKeys.includes(keys.get(r.preferredItemId) ?? ''))))
+          .map((i) => ({ place: i.place, ...stockCount(i, size) })),
         bake: latestBake(db, householdId, r.id),
       }))
     },
@@ -268,6 +288,8 @@ export const queries = {
         original: originalOfRecipe(r),
         usedIn: usedIn.map((d) => ({ dinnerId: d.id, name: d.name })),
         servingsLeft: batchesAtHome(db, householdId).get(r.id) ?? 0,
+        stock: pantryItems(db, householdId).filter((i) => i.trackBy === 'dinners' && i.recipeId === r.id)
+          .map((i) => ({ place: i.place, ...stockCount(i, householdOf(db, householdId).usualServings) })),
         bake: latestBake(db, householdId, r.id),
       }
     },
@@ -343,7 +365,8 @@ export const queries = {
       const moved = new Set(db.select({ itemId: pantryMovement.pantryItemId }).from(pantryMovement).where(and(eq(pantryMovement.householdId, householdId), like(pantryMovement.id, `${batchMovement(batchId, '')}%`))).all().map((m) => m.itemId))
       const isBatch = (i: { recipeId: string | null }) => i.recipeId === r.id
       const left = pantryItems(db, householdId).filter((i) => moved.has(i.id) && i.trackBy === 'dinners').sort((a, b) => Number(isBatch(b)) - Number(isBatch(a)))
-      return { batchId, name: r.name, isFromTrip: made !== undefined, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0, isBatch: i.recipeId !== null })) }
+      const size = householdOf(db, householdId).usualServings
+      return { batchId, name: r.name, isFromTrip: made !== undefined, usualServings: size, left: left.map((i) => ({ pantryItemId: i.id, name: i.name, ...stockCount(i, size) })) }
     },
   }),
 
@@ -440,7 +463,7 @@ export const queries = {
         rating: planned.rating,
         recipes: isEasy ? [] : made.map(({ recipeId, label, name }) => ({ recipeId, label, name, rating: planned.ratings?.[recipeId] ?? null })),
         note: planned.note,
-        left: left.map((i) => ({ pantryItemId: i.id, name: i.name, dinnersLeft: i.dinnersLeft ?? 0, isBatch: i.recipeId !== null })),
+        left: left.map((i) => ({ pantryItemId: i.id, name: i.name, ...stockCount(i, householdOf(db, householdId).usualServings) })),
       }
     },
   }),
@@ -448,7 +471,8 @@ export const queries = {
   pantry: query({
     input: z.object({}),
     run(db, { householdId }, _, now) {
-      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const home = householdOf(db, householdId)
+      const today = dayIn(home.timeZone, now)
       const dinners = plannedBetween(db, householdId, today, addDays(today, 60)).filter((p) => p.dinner && !p.planned.cookedAt)
       const recipes = recipesToCook(db, householdId, today, addDays(today, 60))
       const usedOn = ({ planned, dinner: d }: (typeof dinners)[number]): string[] => [
@@ -458,6 +482,7 @@ export const queries = {
       const swapped = standIns(db, householdId)
       const foods = new Map(dinners.map((p) => [p, usedOn(p).map((food) => foodKey(swapped.find((s) => s.plannedId === p.planned.id && s.food === food)?.name ?? food))]))
       return {
+        usualServings: home.usualServings,
         items: pantryItems(db, householdId)
           .filter((i) => (i.trackBy === 'dinners' ? (i.dinnersLeft ?? 0) > 0 : i.level === 'in' || i.level === 'low'))
           .map((i) => ({
@@ -465,8 +490,7 @@ export const queries = {
             name: i.name,
             place: i.place,
             trackBy: i.trackBy,
-            isBatch: i.recipeId !== null,
-            dinnersLeft: i.dinnersLeft ?? 0,
+            ...stockCount(i, home.usualServings),
             level: i.level ?? 'in',
             isUseSoon: isUseSoon(db, i),
             note: i.note,
@@ -503,7 +527,7 @@ export const queries = {
     input: z.object({ first: day, last: day }),
     run(db, { householdId }, { first, last }) {
       const planned = first <= last ? plannedBetween(db, householdId, first, last) : []
-      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, isCooked: p.cookedAt !== null, isEatingOut: !d, mainRecipeId: p.mainRecipeId ?? d?.recipes.find((r) => r.label.toLowerCase() === 'main')?.recipeId ?? d?.recipes[0]?.recipeId ?? null, recipeIds: (p.recipes ?? d?.recipes ?? []).map((r) => r.recipeId) })) }
+      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, servings: p.servings, isCooked: p.cookedAt !== null, isEatingOut: !d, mainRecipeId: p.mainRecipeId ?? d?.recipes.find((r) => r.label.toLowerCase() === 'main')?.recipeId ?? d?.recipes[0]?.recipeId ?? null, recipeIds: (p.recipes ?? d?.recipes ?? []).map((r) => r.recipeId) })) }
     },
   }),
 
@@ -751,6 +775,7 @@ export const queries = {
         household: home.name,
         timeZone: home.timeZone,
         dinnerTime: home.dinnerTime,
+        usualServings: home.usualServings,
         dinnersPerWeek: home.dinnersPerWeek,
         gymDays: home.gymDays,
         favouriteSources: home.favouriteSources,

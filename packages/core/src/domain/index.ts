@@ -1,5 +1,6 @@
 export * from './amounts'
 export * from './dates'
+export * from './family-meals'
 export * from './food'
 export * from './forecast'
 export * from './ingredients'

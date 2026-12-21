@@ -17,6 +17,21 @@ export const MODES = ['Match phone', 'Light', 'Dark'] as const
 /** Where Home's 14 days start. Shopping day makes each page one trip. */
 export const WEEK_STARTS = ['Shopping day', 'Sunday', 'Monday'] as const
 
+export const householdServings = z.int().min(1).max(50)
+
+export function setHouseholdServings(change: Change, servings: number) {
+  const { db, householdId } = change
+  const before = householdOf(db, householdId).usualServings
+  const { pantryItem, plannedDinner } = schema
+  for (const item of db.select({ id: pantryItem.id }).from(pantryItem).where(and(
+    eq(pantryItem.householdId, householdId), isNull(pantryItem.mealSize), isNull(pantryItem.recipeId), isNull(pantryItem.removedAt),
+  )).all()) change.update('pantryItem', item.id, { mealSize: before ?? servings })
+  for (const meal of db.select({ id: plannedDinner.id }).from(plannedDinner).where(and(
+    eq(plannedDinner.householdId, householdId), isNull(plannedDinner.mealSize), isNull(plannedDinner.cookedAt), isNull(plannedDinner.removedAt),
+  )).all()) change.update('plannedDinner', meal.id, { mealSize: before ?? servings })
+  change.update('household', householdId, { usualServings: servings })
+}
+
 /**
  * Checks new period dates against the receipts already entered. If any would move, the person sees
  * exactly which ones first, and their answer only counts for those.
@@ -204,6 +219,12 @@ export const settingsMutations = {
     run: (change, { storeId }) => change.update('store', storeId, { removedAt: change.now }),
   }),
 
+  setHouseholdServings: mutation({
+    area: 'settings',
+    input: z.object({ servings: householdServings }),
+    run: (change, { servings }) => setHouseholdServings(change, servings),
+  }),
+
   setWeeklyPlan: mutation({
     area: 'settings',
     input: z.object({
@@ -211,10 +232,12 @@ export const settingsMutations = {
       gymDays: z.array(z.enum(WEEK as unknown as [string, ...string[]])).max(7),
       favouriteSources: z.array(name).max(100),
       dinnerTime: z.int().min(0).max(1439).optional(),
+      usualServings: householdServings.optional(),
     }),
-    run(change, input) {
+    run(change, { usualServings, ...input }) {
       if (Object.values(input.dinnersPerWeek).reduce((a, b) => a + b, 0) > 7) throw new RuleError('too-many', 'A week has seven dinners.')
       change.update('household', change.householdId, input)
+      if (usualServings !== undefined) setHouseholdServings(change, usualServings)
     },
   }),
 

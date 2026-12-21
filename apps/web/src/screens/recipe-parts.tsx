@@ -169,9 +169,15 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
     <>
       <Rows>
         {data.left.map((l) => (
-          <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall isFractional={l.isBatch} label={l.name} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
+          <div key={l.pantryItemId} className="py-1.5">
+            {l.batchEstimate ? <BatchEstimate key={l.batchEstimate.portions + ':' + l.batchEstimate.size} pantryItemId={l.pantryItemId} estimate={l.batchEstimate} />
+              : <StepperRow isSmall isFractional={l.isBatch && !l.mealSize} step={l.mealSize ? 0.5 : 1} label={l.name}
+                value={(left.get(l.pantryItemId) ?? l.dinnersLeft) / (l.isBatch ? l.mealSize ?? 1 : 1)}
+                onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count * (l.isBatch ? l.mealSize ?? 1 : 1)))} />}
+          </div>
         ))}
       </Rows>
+      {data.usualServings === null && <Button look="outline" href="/settings/weekly">Set household size for meal counts</Button>}
       <Button disabled={isBusy} onClick={async () => {
         for (const [pantryItemId, dinnersLeft] of left) if (!(await setStock.run({ pantryItemId, dinnersLeft }))) return
         onClose()
@@ -185,8 +191,23 @@ function BatchForm({ data, onClose }: { data: QueryResult<'batch'>; onClose: () 
   )
 }
 
-/** What is left of a recipe's batches at home. */
-export const leftAtHome = (servings: number) => `${formatNumber(servings)} serving${servings === 1 ? '' : 's'} left at home`
+export function BatchEstimate({ pantryItemId, estimate }: { pantryItemId: string; estimate: { portions: number; size: number; meals: number } }) {
+  const [meals, setMeals] = useState(estimate.meals)
+  const confirm = useChange('confirmBatch')
+  return (
+    <div className="flex flex-col gap-2 py-2">
+      <p className="text-sm text-muted-foreground">{formatNumber(estimate.portions)} portions for a household of {estimate.size}</p>
+      <StepperRow label="Family meals" value={meals} step={0.5} onChange={setMeals} />
+      <Button size="small" look="outline" disabled={confirm.isBusy} onClick={() => void confirm.run({ pantryItemId, expectedPortions: estimate.portions, size: estimate.size, meals })}>Confirm meals</Button>
+    </div>
+  )
+}
+
+export function stockAtHome(item: { mealsLeft: number | null; dinnersLeft: number; place: string }): string {
+  const amount = item.mealsLeft ?? item.dinnersLeft
+  const unit = item.mealsLeft === null ? 'portion' : 'meal'
+  return `${formatNumber(amount)} ${unit}${amount > 1 || amount === 0 ? 's' : ''} left · ${item.place}`
+}
 
 const LABELS = ['Main', 'Side', 'Sauce']
 

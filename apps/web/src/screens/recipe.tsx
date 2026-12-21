@@ -10,7 +10,7 @@ import { go, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, PAGE, Photo, Screen, Stars, Top, Waiting } from '@/components/parts'
 import { Badge, Button, Card, cn, Confirm, Forward, IconButton, Row, Rows, Section, Stepper } from '@/components/ui'
-import { BatchSheet, hasSpoonAmounts, Ingredients, leftAtHome, MeasuresSwitch, Steps, useMeasures, useTimers } from './recipe-parts'
+import { BatchSheet, hasSpoonAmounts, Ingredients, MeasuresSwitch, Steps, stockAtHome, useMeasures, useTimers } from './recipe-parts'
 
 const LIST = '/dinners?show=recipes'
 
@@ -65,7 +65,7 @@ function Details({ data, nextTripId }: { data: QueryResult<'recipe'>; /** The sh
           ) : <span className="text-[15px] text-muted-foreground">{recipe.source || 'Our own'}</span>}
           {recipe.tags.length > 0 && <span className="text-[15px] text-muted-foreground">{recipe.tags.join(', ')}</span>}
           {recipe.rating > 0 && <Stars count={recipe.rating} size={18} />}
-          {data.servingsLeft > 0 && <span className="text-[15px] text-muted-foreground">{leftAtHome(data.servingsLeft)}</span>}
+          {data.stock.filter((i) => i.dinnersLeft > 0).map((item) => <span key={item.place} className="text-[15px] text-muted-foreground">{stockAtHome(item)}</span>)}
           {bake && (bake.bakedAt === null ? <span className="text-[15px] text-muted-foreground">{`On the ${shortDate(bake.shopOn)} trip`}</span> : (
             <span className="flex items-center gap-2 text-[15px] text-muted-foreground">
               {`Made ${shortDate(dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, bake.bakedAt))}`}

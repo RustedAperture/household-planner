@@ -396,3 +396,19 @@ describe('measures', () => {
     expect(measures()).toBe('exact')
   })
 })
+
+it('keeps batch portions until confirmation and preserves meal size after settings change', () => {
+  const home = testHousehold()
+  const recipeId = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Roast chicken', servings: 6, recipe: { ingredients: [], steps: [] } })
+  home.run(home.alex, 'setHouseholdServings', { servings: 4 })
+  makeBatch(home, recipeId)
+  const pantry = () => read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Roast chicken')!
+  const pantryItemId = pantry().id
+  expect(pantry()).toMatchObject({ dinnersLeft: 6, batchEstimate: { portions: 6, size: 4, meals: 1.5 } })
+  home.run(home.alex, 'setPantryStock', { pantryItemId, dinnersLeft: 5 })
+  expect(home.tryRun(home.alex, 'confirmBatch', { pantryItemId, expectedPortions: 6, size: 4, meals: 1.5 })).toMatchObject({ ok: false, code: 'changed-since' })
+  home.run(home.alex, 'confirmBatch', { pantryItemId, expectedPortions: 5, size: 4, meals: 1.5 })
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  expect(pantry()).toMatchObject({ dinnersLeft: 6, mealSize: 4, mealsLeft: 1.5, batchEstimate: null })
+})

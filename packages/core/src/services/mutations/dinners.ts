@@ -7,13 +7,14 @@ import { RuleError, type Change } from '../change'
 import { plannedMeal } from '../dinners'
 import { day, id, name, note, servings, tags } from '../inputs'
 import { standIns } from '../items'
-import { today } from '../periods'
+import { householdOf, today } from '../periods'
 import { isListed, recipesToCook } from '../recipes'
 import { mutation } from '../runner'
 import { addBatch, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { bakesOn, latestBake, nextTrip } from '../trips'
 import { refuseParts } from './pantry'
 import { checkRecipes, details, insertRecipe, needPlanned, needRecipe, newRecipe, oneSpelling, recipeEntry, recipeList, refuseRepeats } from './recipes'
+import { householdServings, setHouseholdServings } from './settings'
 
 const { plannedDinner, pantryMovement } = schema
 
@@ -296,8 +297,8 @@ export const dinnerMutations = {
 
   planRecipes: mutation({
     area: 'dinners',
-    input: z.object({ day, recipeIds: z.array(id).min(1), mainRecipeId: id, category: z.enum(schema.RECIPE_CATEGORIES).optional() }),
-    run(change, { day: on, recipeIds, mainRecipeId, category }) {
+    input: z.object({ day, recipeIds: z.array(id).min(1), mainRecipeId: id, category: z.enum(schema.RECIPE_CATEGORIES).optional(), usualServings: householdServings.optional(), servings: servings.optional() }),
+    run(change, { day: on, recipeIds, mainRecipeId, category, usualServings, servings }) {
       const recipes = recipeIds.map((recipeId) => ({ recipeId, label: recipeId === mainRecipeId ? 'Main' : 'Side' }))
       checkRecipes(change, recipes)
       if (!recipeIds.includes(mainRecipeId)) throw new RuleError('bad-input', 'Choose the main from the recipes for this day.')
@@ -308,13 +309,18 @@ export const dinnerMutations = {
         if (!category) throw new RuleError('category-required', 'Choose a category for the main recipe.')
         change.update('recipe', main.id, { category })
       }
+      let mealSize = householdOf(change.db, change.householdId).usualServings
+      if (mealSize === null && usualServings !== undefined) {
+        setHouseholdServings(change, usualServings)
+        mealSize = usualServings
+      }
       if (before) {
         const kept = Object.fromEntries(Object.entries(before.dayChanges ?? {}).filter(([recipeId]) => recipeIds.includes(recipeId)))
-        change.update('plannedDinner', before.id, { recipes, mainRecipeId, dayChanges: kept })
+        change.update('plannedDinner', before.id, { recipes, mainRecipeId, dayChanges: kept, ...(servings !== undefined && { servings }) })
         return { plannedId: before.id }
       }
       const plannedId = randomUUID()
-      change.insert('plannedDinner', { id: plannedId, day: on, recipes, mainRecipeId, servings: 2 })
+      change.insert('plannedDinner', { id: plannedId, day: on, recipes, mainRecipeId, mealSize, servings: servings ?? mealSize ?? 2 })
       return { plannedId }
     },
   }),

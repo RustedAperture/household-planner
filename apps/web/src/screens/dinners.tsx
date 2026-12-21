@@ -9,8 +9,8 @@ import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, DINNER_TYPES, Empty, Head, Nav, PAGE, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
-import { Button, CheckBox, Chips, cn, Row, Rows, SearchField, Sheet, Words } from '@/components/ui'
-import { leftAtHome } from './recipe-parts'
+import { Button, CheckBox, Chips, cn, Field, Input, Row, Rows, SearchField, Sheet, StepperRow, Words } from '@/components/ui'
+import { stockAtHome } from './recipe-parts'
 import { DatePick } from './trips'
 import { UsualList } from './usuals'
 
@@ -67,7 +67,7 @@ function RecipeList() {
 }
 
 function RecipeLine({ recipe: r }: { recipe: RecipeCard }) {
-  const about = r.bake?.bakedAt === null ? `On the ${shortDate(r.bake.shopOn)} trip` : r.servingsLeft > 0 ? leftAtHome(r.servingsLeft) : [r.category, r.source || 'Our own', ...r.tags].filter(Boolean).join(', ')
+  const about = r.bake?.bakedAt === null ? `On the ${shortDate(r.bake.shopOn)} trip` : r.stock.length ? r.stock.map(stockAtHome).join(' · ') : [r.category, r.source || 'Our own', ...r.tags].filter(Boolean).join(', ')
   return (
     <>
       <Photo id={r.photoId} alt="" className="size-15" />
@@ -97,17 +97,19 @@ export function PickDinner() {
   return (
     <Screen>
       <Top title={home.data?.today === day ? 'Tonight' : longDate(day)} parent={parent} />
-      {recipes.data && days.data
-        ? <DayPicker key={day} day={day} now={days.data.dinners[0]} recipes={recipes.data} parent={parent} isTrip={trip !== null} />
+      {recipes.data && days.data && home.data
+        ? <DayPicker key={day} day={day} now={days.data.dinners[0]} recipes={recipes.data} usualServings={home.data.usualServings} parent={parent} isTrip={trip !== null} />
         : <Waiting error={recipes.error ?? days.error} onRetry={() => void Promise.all([days.refetch(), recipes.refetch()])} />}
     </Screen>
   )
 }
 
-function DayPicker({ day, now, recipes, parent, isTrip }: { day: string; now?: DayChoice; recipes: RecipeCard[]; parent: string; isTrip: boolean }) {
+function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: string; now?: DayChoice; recipes: RecipeCard[]; usualServings: number | null; parent: string; isTrip: boolean }) {
   const [recipeIds, setRecipeIds] = useState(now?.recipeIds ?? [])
   const [mainRecipeId, setMain] = useState(now?.mainRecipeId ?? recipeIds[0])
   const [search, setSearch] = useState('')
+  const [size, setSize] = useState(2)
+  const [servings, setServings] = useState<number>()
   const [isChoosingCategory, setIsChoosingCategory] = useState(false)
   const [isMoving, setIsMoving] = useState(false)
   const plan = useChange('planRecipes')
@@ -135,18 +137,20 @@ function DayPicker({ day, now, recipes, parent, isTrip }: { day: string; now?: D
       setIsChoosingCategory(true)
       return
     }
-    finish(await plan.run({ day, recipeIds, mainRecipeId: main.id, category }), 'Meal planned')
+    finish(await plan.run({ day, recipeIds, mainRecipeId: main.id, category, usualServings: usualServings ?? size, servings }), 'Meal planned')
   }
   return (
     <>
       <Body className="gap-3.5">
+        {usualServings === null && <Field label="People you usually cook for"><Input type="number" min={1} max={50} inputMode="numeric" value={size || ''} onChange={(e) => setSize(Number(e.target.value))} /></Field>}
+        {recipeIds.length > 0 && <StepperRow label="Servings" value={servings ?? now?.servings ?? usualServings ?? (size || 2)} onChange={setServings} min={1} max={50} />}
         <SearchField label="Search recipes" value={search} onChange={setSearch} />
         {shown.length > 0 ? <Rows>{shown.map((r) => {
           const isSelected = recipeIds.includes(r.id)
           return <Row key={r.id} className="gap-2">
             <CheckBox label={r.name} isOn={isSelected} onChange={() => toggle(r.id)} />
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggle(r.id)}>
-              <Words title={r.name} sub={[r.category, ...r.tags].filter(Boolean).join(', ')} />
+              <Words title={r.name} sub={[r.category, ...r.tags, ...r.stock.map(stockAtHome)].filter(Boolean).join(' · ')} />
             </button>
             {r.id === mainRecipeId ? <span className="text-sm font-semibold text-link">Main</span>
               : isSelected && <Button look="outline" size="small" aria-label={`Make ${r.name} main`} onClick={() => setMain(r.id)}>Make main</Button>}
@@ -160,7 +164,7 @@ function DayPicker({ day, now, recipes, parent, isTrip }: { day: string; now?: D
           </>}
         </div>
       </Body>
-      <Footer><Button disabled={!main || isBusy || now?.isCooked} onClick={() => void save()}>
+      <Footer><Button disabled={!main || isBusy || now?.isCooked || (usualServings === null && (!Number.isInteger(size) || size < 1 || size > 50))} onClick={() => void save()}>
         {now?.recipeIds.length ? 'Save changes' : recipeIds.length > 1 ? `Add ${recipeIds.length} recipes` : 'Add recipe'}
       </Button></Footer>
       <AnimatePresence>

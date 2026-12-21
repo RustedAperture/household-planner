@@ -41,6 +41,7 @@ export const household = sqliteTable('household', {
   agentNote: text('agent_note').notNull().default(''),
   /** Minutes after midnight, in the household's time zone. */
   dinnerTime: integer('dinner_time').notNull().default(1080),
+  usualServings: integer('usual_servings'),
   createdAt: time('created_at').notNull(),
 })
 
@@ -477,6 +478,7 @@ export const plannedDinner = sqliteTable(
     /** The recipes for this day only. Null follows the dinner. */
     recipes: json<DinnerRecipe[]>('recipes'),
     mainRecipeId: text('main_recipe_id'),
+    mealSize: integer('meal_size'),
     /** This day's edits to each recipe, keyed by recipe id. */
     dayChanges: json<Record<string, unknown>>('day_changes'),
     cookedAt: time('cooked_at'),
@@ -539,6 +541,7 @@ export const pantryItem = sqliteTable(
      * two-column link to an existing table, so the changes check it.
      */
     recipeId: text('recipe_id'),
+    mealSize: integer('meal_size'),
     /** When someone saw it needs eating. Food bought after that makes it fresh again. */
     useSoonSince: time('use_soon_since'),
     note: text('note').notNull().default(''),

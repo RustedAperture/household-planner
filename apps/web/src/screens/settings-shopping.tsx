@@ -193,6 +193,7 @@ function WeeklyForm({ data }: { data: SettingsData }) {
   const [sources, setSources] = useState(data.favouriteSources)
   const [source, setSource] = useState('')
   const [dinnerTime, setDinnerTime] = useState(() => clockValue(data.dinnerTime))
+  const [usualServings, setUsualServings] = useState(String(data.usualServings ?? ''))
   const save = useChange('setWeeklyPlan')
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   const withTyped = () => (source.trim() && !sources.includes(source.trim()) ? [...sources, source.trim()] : sources)
@@ -211,6 +212,7 @@ function WeeklyForm({ data }: { data: SettingsData }) {
           </Column>
           <Column>
             <Field label="Dinner time"><Input type="time" required value={dinnerTime} onChange={(e) => setDinnerTime(e.target.value)} /></Field>
+            <Field label="People you usually cook for"><Input type="number" inputMode="numeric" min={1} max={50} placeholder="2" value={usualServings} onChange={(e) => setUsualServings(e.target.value)} /></Field>
             <Section title="Gym days">
               <div role="group" aria-label="Gym days" className="grid grid-cols-7 gap-[5px]">
                 {WEEK.map((day) => {
@@ -229,8 +231,8 @@ function WeeklyForm({ data }: { data: SettingsData }) {
           </Column>
         </Columns>
       </Body>
-      <Footer><Button disabled={save.isBusy || dinnerTime === ''} onClick={async () => {
-        if (await save.run({ dinnersPerWeek: counts, gymDays: WEEK.filter((d) => gymDays.includes(d)) as MutationInputs['setWeeklyPlan']['gymDays'], favouriteSources: withTyped(), dinnerTime: clockMinutes(dinnerTime) })) back('/settings')
+      <Footer><Button disabled={save.isBusy || dinnerTime === '' || (usualServings !== '' && (!Number.isInteger(Number(usualServings)) || Number(usualServings) < 1 || Number(usualServings) > 50))} onClick={async () => {
+        if (await save.run({ dinnersPerWeek: counts, gymDays: WEEK.filter((d) => gymDays.includes(d)) as MutationInputs['setWeeklyPlan']['gymDays'], favouriteSources: withTyped(), dinnerTime: clockMinutes(dinnerTime), ...(usualServings && { usualServings: Number(usualServings) }) })) back('/settings')
       }}>Save</Button></Footer>
     </>
   )
