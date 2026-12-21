@@ -241,3 +241,41 @@ describe('made it', () => {
     expect(home.pantry().Walnuts).toBe(1)
   })
 })
+
+it('moves a half-meal to the earliest plan and scales shopping without touching a typed quantity', () => {
+  const home = testHousehold()
+  const recipeId = addRecipe(home, 'Chicken', [{ food: 'Lemon', amount: 4 }], 4)
+  home.run(home.alex, 'setHouseholdServings', { servings: 4 })
+  home.run(home.alex, 'makeBatch', { batchId: randomUUID(), recipeId })
+  const stock = read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Chicken')!
+  home.run(home.alex, 'confirmBatch', { pantryItemId: stock.id, expectedPortions: 4, size: 4, meals: 0.5 })
+  const tripId = home.addTrip()
+  const plan = (day: string, stockLimits?: Record<string, number>) => home.run(home.alex, 'planRecipes', { day, recipeIds: [recipeId], mainRecipeId: recipeId, category: 'Protein', stockLimits }).value.plannedId as string
+  const friday = plan('2026-12-18')
+  const lemon = () => home.shopping(tripId).items.find((i) => i.name === 'Lemon')
+  expect(lemon()?.amount).toBe(2)
+  const wednesday = plan('2026-12-09')
+  const fromBatch = (plannedId: string) => read(home.db, home.alex, 'dinner', { plannedId }, home.now).recipes[0]!.fromBatch
+  expect([fromBatch(wednesday), fromBatch(friday), lemon()?.amount]).toEqual([2, 0, 4])
+  home.run(home.alex, 'updateItem', { itemId: lemon()!.id, amount: 10 })
+  plan('2026-12-09', { [recipeId]: 0 })
+  expect([fromBatch(wednesday), fromBatch(friday), lemon()?.amount]).toEqual([0, 2, 10])
+})
+
+it('uses tracked sides and shops for the remainder when guest servings need extra', () => {
+  const home = testHousehold()
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  const chicken = addRecipe(home, 'Chicken', [])
+  const fries = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId: fries, name: 'Frozen fries', category: 'Easy', isStockTracked: true, recipe: { ingredients: [], steps: [] } })
+  home.run(home.alex, 'addPantryItem', { name: 'Frozen fries', dinnersLeft: 1.5 })
+  const tripId = home.addTrip()
+  const { plannedId } = home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [chicken, fries], mainRecipeId: chicken, servings: 4, category: 'Protein' }).value
+  expect(read(home.db, home.alex, 'dinner', { plannedId }, home.now).recipes[1]?.fromBatch).toBe(3)
+  expect(home.shopping(tripId).items).toMatchObject([{ name: 'Frozen fries', amount: 0.5, covers: 0.5 }])
+  home.setNow(NOON + 12 * DAY)
+  home.run(home.alex, 'markCooked', { plannedId })
+  expect(read(home.db, home.alex, 'pantry', {}, home.now).items.some((i) => i.name === 'Frozen fries')).toBe(false)
+  home.run(home.alex, 'undoCooked', { plannedId })
+  expect(read(home.db, home.alex, 'pantry', {}, home.now).items.find((i) => i.name === 'Frozen fries')?.mealsLeft).toBe(1.5)
+})

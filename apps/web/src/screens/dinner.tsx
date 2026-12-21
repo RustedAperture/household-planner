@@ -9,7 +9,7 @@ import { useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { MealPhoto } from '@/components/meal-photo'
 import { Body, Column, Columns, Footer, PAGE, Photo, Screen, Stars, TabLinks, Top, Waiting } from '@/components/parts'
-import { Badge, Button, Card, cn, Confirm, Field, IconButton, Row, Rows, Section, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
+import { Badge, Button, Card, CheckBox, Choose, cn, Confirm, Field, IconButton, Row, Rows, Section, Segments, Sheet, Stepper, StepperRow, Switch, TextArea } from '@/components/ui'
 import { PlanSheet } from './dinners'
 import { hasSpoonAmounts, Ingredients, LabelInput, MeasuresSwitch, nextLabel, pickTab, RecipeChoices, Steps, tabName, timersOf, useMeasures, useTimers, type ShownIngredient } from './recipe-parts'
 
@@ -298,10 +298,20 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
   const [note, setNote] = useState(data.note)
   // Only what this person changed, so saving keeps what the other one counted meanwhile.
   const [left, setLeft] = useState(new Map<string, number>())
+  const [leftovers, setLeftovers] = useState(data.leftovers)
+  const [hasLeftovers, setHasLeftovers] = useState(data.leftovers.length > 0)
+  const [isLeftoversEdited, setIsLeftoversEdited] = useState(false)
   const rate = useChange('rateDinner')
   const stars = () => data.isEasy
     ? (isRated ? { rating } : {})
     : (given.size > 0 ? { ratings: Object.fromEntries(given) } : {})
+  const editLeftover = (recipeId: string, entry: Omit<(typeof leftovers)[number], 'recipeId'> | null) => {
+    setIsLeftoversEdited(true)
+    setLeftovers((current) => {
+      const next = current.filter((r) => r.recipeId !== recipeId)
+      return entry ? [...next, { recipeId, ...entry }] : next
+    })
+  }
   return (
     <Screen>
       <Top title={data.name} parent="/" />
@@ -311,26 +321,44 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
             {data.isEasy ? <StarRow label="Rating" value={rating} onChange={(next) => { setRating(next); setIsRated(true) }} /> : data.recipes.map((r) => (
               <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
             ))}
+            {data.recipes.length > 0 && <Section title="Any leftovers?">
+              <Segments label="Any leftovers?" options={['No', 'Yes'] as const} value={hasLeftovers ? 'Yes' : 'No'}
+                onChange={(answer) => { setHasLeftovers(answer === 'Yes'); setIsLeftoversEdited(true) }} />
+              {hasLeftovers && <Rows>{data.recipes.map((recipe) => {
+                const entry = leftovers.find((r) => r.recipeId === recipe.recipeId)
+                return <div key={recipe.recipeId} className="py-2">
+                  <Row><CheckBox label={`Leftover ${recipe.name}`} isOn={entry !== undefined}
+                    onChange={() => editLeftover(recipe.recipeId, entry ? null : { meals: 0.5, place: 'Fridge' })} />
+                    <span className="font-medium">{recipe.name}</span>
+                  </Row>
+                  {entry && <div className="flex flex-col gap-2 pb-2">
+                    <StepperRow label={`Family meals of ${recipe.name}`} isSmall min={0.5} step={0.5} value={entry.meals} onChange={(meals) => editLeftover(recipe.recipeId, { ...entry, meals })} />
+                    <Choose label={`Store ${recipe.name} in`} value={entry.place} options={[{ label: 'Fridge', value: 'Fridge' }, { label: 'Freezer', value: 'Freezer' }]} onChange={(place) => editLeftover(recipe.recipeId, { ...entry, place })} />
+                  </div>}
+                </div>
+              })}</Rows>}
+            </Section>}
             {data.left.length > 0 && (
               <Section title="Left in the pantry">
                 <Rows>
-                  {data.left.map((l) => (
-                    <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall isFractional={l.isBatch} label={`${l.isBatch ? 'Servings' : 'Dinners'} of ${l.name}`} value={left.get(l.pantryItemId) ?? l.dinnersLeft} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count))} /></div>
-                  ))}
+                  {data.left.map((l) => {
+                    const scale = l.isBatch ? l.mealSize ?? 1 : 1
+                    return <div key={l.pantryItemId} className="py-1.5"><StepperRow isSmall isFractional={l.isBatch && !l.mealSize} step={l.mealSize ? 0.5 : 1} label={`${l.mealSize ? 'Meals' : l.isBatch ? 'Servings' : 'Dinners'} of ${l.name}`} value={(left.get(l.pantryItemId) ?? l.dinnersLeft) / scale} onChange={(count) => setLeft(new Map(left).set(l.pantryItemId, count * scale))} /></div>
+                  })}
                 </Rows>
               </Section>
             )}
           </Column>
           <Column>
             <Field label="Notes"><TextArea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-            <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>
+            {!data.isRecipeMeal && <Button look="outline" icon={Pencil} href={`/dinner/edit?id=${data.dinnerId}`}>Edit dinner</Button>}
           </Column>
         </Columns>
       </Body>
       <Footer>
-        <Button disabled={rate.isBusy} onClick={async () => {
+        <Button disabled={rate.isBusy || (hasLeftovers && !leftovers.length)} onClick={async () => {
           const changed = [...left].map(([pantryItemId, dinnersLeft]) => ({ pantryItemId, dinnersLeft }))
-          if (!(await rate.run({ plannedId: data.plannedId, ...stars(), note, left: changed }))) return
+          if (!(await rate.run({ plannedId: data.plannedId, ...stars(), note, left: changed, ...(isLeftoversEdited && { leftovers: hasLeftovers ? leftovers : [] }) }))) return
           back('/')
         }}>Save</Button>
       </Footer>

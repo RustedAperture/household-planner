@@ -30,7 +30,7 @@ import { allowances, receiptsWhere, spending, tripBudget } from './budget'
 import { RuleError, type Actor, type Reader, type Row } from './change'
 import { departmentsOf, hiddenDepartments } from './departments'
 import { dayRating, plannedBetween, plannedMeal, ratings, type DinnerRow, type PlannedRow } from './dinners'
-import { day, id, month, periodKey } from './inputs'
+import { day, id, month, periodKey, servings } from './inputs'
 import { itemsOnList, standIns, tripItems } from './items'
 import { liveMarks, originalPlan } from './marks'
 import { budgetFor, foodCategory, householdOf, loadPeriods } from './periods'
@@ -274,6 +274,34 @@ export const queries = {
     },
   }),
 
+  recipeStockPreview: query({
+    input: z.object({ draft: z.string().transform((encoded, ctx) => {
+      try { return JSON.parse(encoded) as unknown } catch {
+        ctx.addIssue({ code: 'custom', message: 'Invalid recipe selection.' })
+        return z.NEVER
+      }
+    }).pipe(z.object({ day, recipeIds: z.array(id), servings, size: z.int().min(1).max(50), stockLimits: z.record(id, z.number().min(0).max(50)) })) }),
+    run(db, { householdId }, { draft }, now) {
+      const today = dayIn(householdOf(db, householdId).timeZone, now)
+      const first = draft.day < today ? draft.day : today
+      const last = '9999-12-31'
+      const before = recipesToCook(db, householdId, first, last)
+      const after = recipesToCook(db, householdId, first, last, undefined, draft)
+      const pantry = new Map(pantryItems(db, householdId).map((i) => [i.id, i]))
+      return {
+        recipes: (after.get(draft.day) ?? []).map(({ recipeId, fromBatch, readyMade, stock }) => ({
+          recipeId, fromBatch, isReadyMade: readyMade !== undefined,
+          places: [...new Set((stock ?? []).flatMap(({ pantryItemId }) => pantry.get(pantryItemId)?.place ?? []))],
+        })),
+        affected: plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner }) => {
+          if (!dinner || planned.day === draft.day || planned.cookedAt !== null) return []
+          const changed = before.get(planned.id)?.some((r) => r.fromBatch !== after.get(planned.id)?.find((a) => a.recipeId === r.recipeId)?.fromBatch)
+          return changed ? [{ day: planned.day, name: dinner.name }] : []
+        }),
+      }
+    },
+  }),
+
   recipe: query({
     input: z.object({ recipeId: id }),
     run(db, { householdId }, { recipeId }) {
@@ -459,6 +487,8 @@ export const queries = {
         dinnerId: d.id,
         name: d.name,
         isEasy,
+        isRecipeMeal: planned.mainRecipeId !== null,
+        leftovers: planned.leftovers ?? [],
         isCooked: planned.cookedAt !== null,
         rating: planned.rating,
         recipes: isEasy ? [] : made.map(({ recipeId, label, name }) => ({ recipeId, label, name, rating: planned.ratings?.[recipeId] ?? null })),
@@ -527,7 +557,15 @@ export const queries = {
     input: z.object({ first: day, last: day }),
     run(db, { householdId }, { first, last }) {
       const planned = first <= last ? plannedBetween(db, householdId, first, last) : []
-      return { dayCount: Math.max(0, daysBetween(first, last) + 1), dinners: planned.map(({ planned: p, dinner: d }) => ({ plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, servings: p.servings, isCooked: p.cookedAt !== null, isEatingOut: !d, mainRecipeId: p.mainRecipeId ?? d?.recipes.find((r) => r.label.toLowerCase() === 'main')?.recipeId ?? d?.recipes[0]?.recipeId ?? null, recipeIds: (p.recipes ?? d?.recipes ?? []).map((r) => r.recipeId) })) }
+      return {
+        dayCount: Math.max(0, daysBetween(first, last) + 1),
+        dinners: planned.map(({ planned: p, dinner: d }) => ({
+          plannedId: p.id, day: p.day, name: d?.name ?? 'Eating out', type: d?.type ?? null, servings: p.servings,
+          mealSize: p.mealSize, stockLimits: p.stockLimits ?? {}, isCooked: p.cookedAt !== null, isEatingOut: !d,
+          mainRecipeId: p.mainRecipeId ?? recipesOf(p, d ?? undefined).find((r) => r.label.toLowerCase() === 'main')?.recipeId ?? recipesOf(p, d ?? undefined)[0]?.recipeId ?? null,
+          recipeIds: (p.recipes ?? d?.recipes ?? []).map((r) => r.recipeId),
+        })),
+      }
     },
   }),
 

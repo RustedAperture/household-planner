@@ -169,6 +169,13 @@
       "when": 1797819563718,
       "tag": "0023_family_meals",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797820075999,
+      "tag": "0024_recipe_stock_and_leftovers",
+      "breakpoints": true
     }
   ]
 }

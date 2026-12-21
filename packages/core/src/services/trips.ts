@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { schema } from '@planner/database'
-import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import {
   addAmounts,
   countOf,
@@ -26,7 +26,7 @@ import { foodsOf, itemsOnList, tripItems, type TripItemRow } from './items'
 import { liveMarks } from './marks'
 import { foodCategory, householdOf, loadPeriods, today } from './periods'
 import { cheaperElsewhere, priceSource, pricesFor } from './prices'
-import { dinnersToCook, isListed, recipeRows } from './recipes'
+import { dinnersToCook, isListed, recipeRows, recipesToCook } from './recipes'
 import { findByFood, boughtFor, isMissingFromReceipt, notOnReceiptKey, pantryItems, receiptAnswer, refreshItemStock } from './stock'
 
 const { changeLog, trip, tripItem, tripItemNeed, tripBake, checkAnswer, store, preferredItem, dinner, plannedDinner, recipe, member } = schema
@@ -99,7 +99,7 @@ export function planTrip(db: Reader, householdId: string, range: { firstDinner: 
   const bakes = unmade.map((b) => ({ plannedId: b.id, day: b.day, name: b.name, ingredients: b.recipe.ingredients }))
   // Made it leaves a batch when a dinner lists the recipe, so those dinners buy none of it fresh.
   const toMake = new Map(unmade.filter((b) => isListed(db, householdId, b.recipeId)).map((b) => [b.recipeId, { servings: b.servings, from: b.day }]))
-  const dinners = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now, toMake), ...bakes]
+  const dinners: DinnerToCook[] = [...dinnersToCook(db, householdId, range.firstDinner, range.lastDinner, now, toMake), ...bakes]
   const answers = range.id ? answersOf(db, householdId, range.id) : []
   // "No, we have none" stops counting once it is bought.
   const bought = range.id ? foodsBought(db, householdId, range.id) : new Set<string>()
@@ -128,7 +128,13 @@ function foodsBought(db: Reader, householdId: string, tripId: string): Set<strin
 function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[] {
   const pantry = pantryItems(db, householdId)
   const easy = plannedBetween(db, householdId, day, '9999-12-31')
-    .flatMap(({ planned, dinner }) => !planned.cookedAt && dinner?.type === 'Easy' ? [dinner] : [])
+    .flatMap(({ planned, dinner }) => !planned.cookedAt && !planned.mainRecipeId && dinner?.type === 'Easy' ? [dinner] : [])
+  const allocated = new Map<string, number>()
+  for (const recipes of recipesToCook(db, householdId, day, '9999-12-31').values()) {
+    for (const { pantryItemId, amount } of recipes.flatMap((r) => r.stock ?? [])) {
+      allocated.set(pantryItemId, (allocated.get(pantryItemId) ?? 0) + amount)
+    }
+  }
   return db
     .select()
     .from(preferredItem)
@@ -139,7 +145,7 @@ function itemsToKeep(db: Reader, householdId: string, day: string): NeededItem[]
     .flatMap((p) => {
       const stock = findByFood(pantry, p.foodKey)
       const have = stock?.trackBy === 'level' ? (stock.level === 'in' ? p.keepOnHand : 0) : (stock?.dinnersLeft ?? 0)
-      const planned = easy.filter((e) => e.preferredItemId === p.id).length
+      const planned = easy.filter((e) => e.preferredItemId === p.id).length + (stock ? allocated.get(stock.id) ?? 0 : 0)
       const short = p.keepOnHand - (have - planned)
       return short > 0 ? [{ foodKey: p.foodKey, name: p.name, amount: short, unit: '', isOptional: false, covers: short, needs: [] }] : []
     })
@@ -194,7 +200,12 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
 
   const result: Comparison = { needed: [], add: [], change: [], remove: [] }
   const used = new Set<string>()
-  const shortages = [...plan.buy, ...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey))]
+  const isReadyMade = (key: string) => dinners.some((d) => d.readyMade?.some((r) => r.foodKey === key))
+  const shortages = plan.buy.map((buy) => {
+    const reserve = isReadyMade(buy.foodKey) && keep.find((k) => k.foodKey === buy.foodKey)
+    return reserve ? { ...buy, amount: (buy.amount ?? 0) + (reserve.amount ?? 0), covers: buy.covers + reserve.covers } : buy
+  })
+  shortages.push(...keep.filter((k) => !plan.buy.some((b) => b.foodKey === k.foodKey)))
   for (const short of shortages) {
     const found = items.filter((i) => !isSaidNotBought(i) && foods.get(i.id)!.includes(short.foodKey))
     const [cart, left] = [found.filter(isBought), found.filter((i) => !isBought(i))]
@@ -204,7 +215,7 @@ export function compareList(db: Reader, householdId: string, row: Row<'trip'>, n
       result.needed.push(short)
       continue
     }
-    const want = cart.length > 0 && short.needs.length > 0 ? moreThan(cart, short) : short
+    const want = cart.length > 0 && short.needs.length > 0 && !isReadyMade(short.foodKey) ? moreThan(cart, short) : short
     if (!want) continue
     result.needed.push(want)
     const item = left.find((i) => needs.some((n) => n.tripItemId === i.id && n.foodKey === want.foodKey)) ?? left.find((i) => i.foodKey === want.foodKey) ?? left[0]
@@ -261,7 +272,7 @@ function offersIn({ needed, add, change, remove }: Comparison, reasonFor: (gone:
 }
 
 /** A person chose this, so making the list again keeps it. */
-function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, fields: ('amount' | 'unit' | 'isOptional')[]): boolean {
+function isSetByPerson(db: Reader, householdId: string, item: TripItemRow, fields: string[]): boolean {
   if (!item.isFromPlan) return true
   const { mutationLog } = schema
   return (
@@ -372,6 +383,36 @@ function rescale(item: TripItemRow, to: { amount: number | null; unit: string })
 
 export const openTrips = (db: Reader, householdId: string): Row<'trip'>[] =>
   db.select().from(trip).where(and(eq(trip.householdId, householdId), isNull(trip.removedAt), isNull(trip.doneAt))).all()
+
+const RECIPE_LIST_CHANGES = new Set([
+  'planRecipes', 'planDinner', 'planEatingOut', 'clearDay', 'moveDinner', 'setDayServings',
+  'markCooked', 'undoCooked', 'rateDinner', 'undo', 'setPantryStock', 'confirmBatch', 'addPantryItem',
+  'updatePantryItem', 'removePantryItem', 'makeBatch', 'undoBatch', 'markMade', 'undoMade', 'editRecipe', 'updateRecipe',
+])
+
+/** Reconcile generated needs caused by this change. Existing requests for manual review stay pending. */
+export function afterRecipeChanges(change: Change, name: string): () => void {
+  if (!RECIPE_LIST_CHANGES.has(name)) return () => {}
+  const { db, householdId, now } = change
+  if (name !== 'planRecipes' && !db.select({ id: plannedDinner.id }).from(plannedDinner)
+    .where(and(eq(plannedDinner.householdId, householdId), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.mainRecipeId))).get()) return () => {}
+  const before = new Map(openTrips(db, householdId).map((row) =>
+    [row.id, new Set(compareList(db, householdId, row, now).offers.map((o) => o.key))]))
+  return () => {
+    for (const row of openTrips(db, householdId)) {
+      const previous = before.get(row.id)
+      if (!previous) continue
+      remakeList(change, row, (offer) => {
+        if (previous.has(offer.key)) return false
+        const itemId = offer.itemId ?? offer.change?.itemId
+        if (!itemId) return true
+        const item = change.need('tripItem', itemId)
+        if (item.swappedFrom) return false
+        return offer.how !== 'remove' || !isSetByPerson(db, householdId, item, ['name', 'amount', 'unit', 'isOptional', 'storeId', 'department', 'quotedCents'])
+      })
+    }
+  }
+}
 
 export function peopleOf(db: Reader, householdId: string) {
   return db.select({ userId: member.userId, name: member.name, position: member.position, removedAt: member.removedAt }).from(member).where(eq(member.householdId, householdId)).orderBy(member.position).all()

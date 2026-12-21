@@ -336,3 +336,23 @@ describe('planning from recipes', () => {
     expect(dinnerOn(home, plannedId).planned?.isRemoved).toBe(true)
   })
 })
+
+it('keeps leftover corrections by recipe and location and reverses them with cooking', () => {
+  const home = testHousehold()
+  home.run(home.alex, 'setHouseholdServings', { servings: 4 })
+  const recipeId = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Chicken', servings: 4, recipe: { ingredients: [], steps: [] } })
+  const { plannedId } = home.run(home.alex, 'planRecipes', { day: '2026-12-01', recipeIds: [recipeId], mainRecipeId: recipeId, category: 'Protein' }).value
+  home.run(home.alex, 'markCooked', { plannedId })
+  const save = (place: 'Fridge' | 'Freezer') => home.run(home.alex, 'rateDinner', { plannedId, leftovers: [{ recipeId, place, meals: 0.5 }] })
+  save('Fridge')
+  save('Fridge')
+  const pantry = () => read(home.db, home.alex, 'pantry', {}, home.now).items.filter((i) => i.name === 'Chicken')
+  expect(pantry()).toMatchObject([{ place: 'Fridge', mealsLeft: 0.5 }])
+  save('Freezer')
+  expect(pantry()).toMatchObject([{ place: 'Freezer', mealsLeft: 0.5 }])
+  home.run(home.alex, 'undoCooked', { plannedId })
+  expect(pantry()).toHaveLength(0)
+  home.run(home.alex, 'markCooked', { plannedId })
+  expect(read(home.db, home.alex, 'rating', { plannedId }, home.now).leftovers).toEqual([])
+})

@@ -33,6 +33,15 @@ export interface DayRecipe {
   name: string
   servings: number
   recipe: Recipe
+  readyMade?: { name: string; foodKey: string; mealSize: number }
+}
+
+export interface RecipeStock {
+  pantryItemId: string
+  portions: number
+  /** Portions per unit in the pantry ledger. */
+  unitSize: number
+  isReadyMade: boolean
 }
 
 export interface PlannedRecipe extends DayRecipe {
@@ -40,6 +49,7 @@ export interface PlannedRecipe extends DayRecipe {
   fromBatch: number
   /** What is made fresh, scaled to the servings a batch does not cover. */
   fresh: Recipe
+  stock?: { pantryItemId: string; amount: number }[]
 }
 
 /**
@@ -47,14 +57,16 @@ export interface PlannedRecipe extends DayRecipe {
  * `toMake` holds batches not made yet, whose servings count from their day on.
  */
 export function planBatches(
-  days: readonly { plannedId: string; day: Day; servings: number; recipes: readonly DayRecipe[] }[],
+  days: readonly { plannedId: string; day: Day; servings: number; recipes: readonly DayRecipe[]; stockLimits?: Record<string, number> | null }[],
   atHome: ReadonlyMap<string, number>,
   toMake: ReadonlyMap<string, { servings: number; from: Day }> = new Map(),
+  sources: ReadonlyMap<string, readonly RecipeStock[]> = new Map(),
 ): Map<string, PlannedRecipe[]> {
   const left = new Map(atHome)
   const waiting = new Map(toMake)
+  const available = new Map([...sources.values()].flat().map((source) => [source.pantryItemId, source.portions]))
   return new Map(
-    [...days].sort((a, b) => a.day.localeCompare(b.day)).map(({ plannedId, day, servings, recipes }) => {
+    [...days].sort((a, b) => a.day.localeCompare(b.day)).map(({ plannedId, day, servings, recipes, stockLimits }) => {
       for (const [recipeId, made] of waiting) {
         if (made.from > day) continue
         left.set(recipeId, (left.get(recipeId) ?? 0) + made.servings)
@@ -63,10 +75,22 @@ export function planBatches(
       return [
         plannedId,
         recipes.map((r) => {
-          const fromBatch = Math.max(0, Math.min(left.get(r.recipeId) ?? 0, servings))
-          left.set(r.recipeId, (left.get(r.recipeId) ?? 0) - fromBatch)
+          const limit = Math.min(servings, stockLimits?.[r.recipeId] ?? servings)
+          const stock: NonNullable<PlannedRecipe['stock']> = []
+          let fromBatch = 0
+          for (const source of sources.get(r.recipeId) ?? []) {
+            if (source.isReadyMade && !r.readyMade) continue
+            const portions = Math.min(limit - fromBatch, available.get(source.pantryItemId) ?? 0)
+            if (portions <= 0) continue
+            available.set(source.pantryItemId, available.get(source.pantryItemId)! - portions)
+            fromBatch += portions
+            stock.push({ pantryItemId: source.pantryItemId, amount: portions / source.unitSize })
+          }
+          const future = Math.max(0, Math.min(left.get(r.recipeId) ?? 0, limit - fromBatch))
+          left.set(r.recipeId, (left.get(r.recipeId) ?? 0) - future)
+          fromBatch += future
           const freshServings = servings - fromBatch
-          return { ...r, fromBatch, fresh: { ingredients: freshServings > 0 ? scaleIngredients(r.recipe.ingredients, r.servings, freshServings) : [], steps: r.recipe.steps } }
+          return { ...r, fromBatch, ...(stock.length && { stock }), fresh: { ingredients: freshServings > 0 ? scaleIngredients(r.recipe.ingredients, r.servings, freshServings) : [], steps: r.recipe.steps } }
         }),
       ]
     }),

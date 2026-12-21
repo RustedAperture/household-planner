@@ -3,6 +3,7 @@ import { schema, type AgentAccess, type Database } from '@planner/database'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { Change, RuleError, type Actor, type Reader } from './change'
+import { afterRecipeChanges } from './trips'
 
 /** "people", "permissions" and "budget" are never open to an agent, whatever the household allows. A chat can only preview money changes. */
 export type Area = keyof AgentAccess | 'people' | 'permissions' | 'personal' | 'undo' | 'budget'
@@ -118,7 +119,14 @@ export function runMutation(
 
       let result: MutationResult
       try {
-        const value = tx.transaction((inner) => definition.run(new Change(inner as unknown as Reader, actor, request.id, at, now, rev), parsed.data))
+        const value = tx.transaction((inner) => {
+          const change = new Change(inner as unknown as Reader, actor, request.id, at, now, rev)
+          const reconcile = !actor.agentId || canAgent(inner as unknown as Reader, actor.householdId, 'shopping')
+            ? afterRecipeChanges(change, request.name) : () => {}
+          const value = definition.run(change, parsed.data)
+          reconcile()
+          return value
+        })
         result = { ok: true, value: value ?? null, rev }
         tx.update(household).set({ rev: sql`${household.rev} + 1` }).where(eq(household.id, actor.householdId)).run()
       } catch (error) {

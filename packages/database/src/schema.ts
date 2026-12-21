@@ -396,6 +396,12 @@ export interface DinnerRecipe {
   label: string
 }
 
+export interface Leftover {
+  recipeId: string
+  place: 'Fridge' | 'Freezer'
+  meals: number
+}
+
 export interface CookedRecipe {
   recipeId: string
   label: string
@@ -479,6 +485,9 @@ export const plannedDinner = sqliteTable(
     recipes: json<DinnerRecipe[]>('recipes'),
     mainRecipeId: text('main_recipe_id'),
     mealSize: integer('meal_size'),
+    /** Maximum portions to use from stock. Zero opts out. */
+    stockLimits: json<Record<string, number>>('stock_limits'),
+    leftovers: json<Leftover[]>('leftovers'),
     /** This day's edits to each recipe, keyed by recipe id. */
     dayChanges: json<Record<string, unknown>>('day_changes'),
     cookedAt: time('cooked_at'),

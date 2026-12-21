@@ -1,7 +1,7 @@
 'use client'
 
 import type { QueryResult } from '@planner/core'
-import { foodKey, isDay, longDate, shortDate, tagsOf } from '@planner/core/domain'
+import { foodKey, formatNumber, isDay, longDate, shortDate, tagsOf } from '@planner/core/domain'
 import { ArrowLeftRight, Plus, Star, Store, X } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
@@ -9,7 +9,7 @@ import { undo, useChange, useRead } from '@/client/api'
 import { back, go, Link, useRoute } from '@/client/router'
 import { toast } from '@/client/toast'
 import { Body, Footer, DINNER_TYPES, Empty, Head, Nav, PAGE, Photo, Screen, TabLinks, Top, Waiting } from '@/components/parts'
-import { Button, CheckBox, Chips, cn, Field, Input, Row, Rows, SearchField, Sheet, StepperRow, Words } from '@/components/ui'
+import { Button, CheckBox, Chips, cn, Field, Input, Row, Rows, SearchField, Section, Sheet, StepperRow, Words } from '@/components/ui'
 import { stockAtHome } from './recipe-parts'
 import { DatePick } from './trips'
 import { UsualList } from './usuals'
@@ -110,6 +110,7 @@ function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: 
   const [search, setSearch] = useState('')
   const [size, setSize] = useState(2)
   const [servings, setServings] = useState<number>()
+  const [limits, setLimits] = useState(now?.stockLimits ?? {})
   const [isChoosingCategory, setIsChoosingCategory] = useState(false)
   const [isMoving, setIsMoving] = useState(false)
   const plan = useChange('planRecipes')
@@ -120,6 +121,19 @@ function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: 
   const words = foodKey(search).split(' ').filter(Boolean)
   const shown = recipes.filter((r) => matchesSearch({ ...r, tags: [...r.tags, ...(r.category ? [r.category] : [])] }, words))
   const main = recipes.find((r) => r.id === mainRecipeId)
+  const isSizeValid = usualServings !== null || (Number.isInteger(size) && size >= 1 && size <= 50)
+  const mealSize = now?.mealSize ?? usualServings ?? (isSizeValid ? size : 2)
+  const servingsForDay = servings ?? now?.servings ?? mealSize
+  const stockLimits = Object.fromEntries(Object.entries(limits).filter(([id]) => recipeIds.includes(id)))
+  const draft = JSON.stringify({ day, recipeIds, servings: servingsForDay, size: mealSize, stockLimits })
+  const preview = useRead('recipeStockPreview', { draft }, { isOn: isSizeValid && !now?.isCooked })
+  const suggested = (preview.data?.recipes ?? []).filter((r) => r.fromBatch > 0 || r.recipeId in stockLimits)
+  const setLimit = (id: string, limit?: number) => setLimits((before) => {
+    const next = { ...before }
+    if (limit === undefined) delete next[id]
+    else next[id] = limit
+    return next
+  })
   const finish = (done: { id: string } | null, message: string, canUndo = true) => {
     if (!done) return
     if (isTrip) back(parent)
@@ -137,13 +151,13 @@ function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: 
       setIsChoosingCategory(true)
       return
     }
-    finish(await plan.run({ day, recipeIds, mainRecipeId: main.id, category, usualServings: usualServings ?? size, servings }), 'Meal planned')
+    finish(await plan.run({ day, recipeIds, mainRecipeId: main.id, category, usualServings: usualServings ?? size, servings, stockLimits }), 'Meal planned')
   }
   return (
     <>
       <Body className="gap-3.5">
         {usualServings === null && <Field label="People you usually cook for"><Input type="number" min={1} max={50} inputMode="numeric" value={size || ''} onChange={(e) => setSize(Number(e.target.value))} /></Field>}
-        {recipeIds.length > 0 && <StepperRow label="Servings" value={servings ?? now?.servings ?? usualServings ?? (size || 2)} onChange={setServings} min={1} max={50} />}
+        {recipeIds.length > 0 && <StepperRow label="Servings" value={servingsForDay} onChange={setServings} min={1} max={50} />}
         <SearchField label="Search recipes" value={search} onChange={setSearch} />
         {shown.length > 0 ? <Rows>{shown.map((r) => {
           const isSelected = recipeIds.includes(r.id)
@@ -156,6 +170,25 @@ function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: 
               : isSelected && <Button look="outline" size="small" aria-label={`Make ${r.name} main`} onClick={() => setMain(r.id)}>Make main</Button>}
           </Row>
         })}</Rows> : <Empty>{recipes.length ? 'No recipes match.' : 'No recipes yet.'}</Empty>}
+        {suggested.length > 0 && <Section title="Use what’s at home">
+          {suggested.map(({ recipeId, fromBatch, isReadyMade, places }) => {
+            const recipe = recipes.find((r) => r.id === recipeId)
+            if (!recipe) return null
+            const limit = stockLimits[recipeId]
+            const rest = (servingsForDay - fromBatch) / mealSize
+            return <div className="flex flex-col gap-2 rounded-xl border bg-card p-3" key={recipeId}>
+              <p className="font-medium">{recipe.name}</p>
+              <p className="text-sm text-muted-foreground">{fromBatch > 0
+                ? `Use ${formatNumber(fromBatch / mealSize)} from ${places.join(' and ').toLowerCase()}` + (rest > 0 ? ` and ${isReadyMade ? 'buy' : 'make'} ${formatNumber(rest)}` : '')
+                : 'Keep what’s at home for another day'}</p>
+              <StepperRow label={`Meals of ${recipe.name} to use`} isSmall step={0.5} max={50 / mealSize} value={(limit ?? fromBatch) / mealSize}
+                onChange={(meals) => setLimit(recipeId, meals * mealSize)} />
+              {limit !== undefined && <Button size="small" look="outline" onClick={() => setLimit(recipeId)}>Use what’s available</Button>}
+              {limit !== 0 && <Button size="small" look="outline" onClick={() => setLimit(recipeId, 0)}>Skip for this day</Button>}
+            </div>
+          })}
+        </Section>}
+        {!!preview.data?.affected.length && <p className="text-sm text-muted-foreground">Stock use also changes for {preview.data.affected.map((p) => shortDate(p.day)).join(', ')}.</p>}
         <div className="flex flex-wrap gap-2.5">
           <Button className="flex-1" look="outline" icon={Store} disabled={isBusy || now?.isCooked} onClick={async () => finish(await eatOut.run({ day }), 'Eating out planned')}>Eating out</Button>
           {now && !now.isCooked && <>
@@ -164,7 +197,7 @@ function DayPicker({ day, now, recipes, usualServings, parent, isTrip }: { day: 
           </>}
         </div>
       </Body>
-      <Footer><Button disabled={!main || isBusy || now?.isCooked || (usualServings === null && (!Number.isInteger(size) || size < 1 || size > 50))} onClick={() => void save()}>
+      <Footer><Button disabled={!main || isBusy || now?.isCooked || !isSizeValid || preview.isFetching} onClick={() => void save()}>
         {now?.recipeIds.length ? 'Save changes' : recipeIds.length > 1 ? `Add ${recipeIds.length} recipes` : 'Add recipe'}
       </Button></Footer>
       <AnimatePresence>

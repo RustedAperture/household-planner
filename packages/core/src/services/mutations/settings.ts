@@ -193,6 +193,8 @@ export const settingsMutations = {
     area: 'settings',
     input: z.object({ preferredItemId: id }),
     run(change, { preferredItemId }) {
+      const recipe = change.db.select().from(schema.recipe).where(and(eq(schema.recipe.householdId, change.householdId), eq(schema.recipe.preferredItemId, preferredItemId), isNull(schema.recipe.removedAt))).get()
+      if (recipe) throw new RuleError('needed', `${recipe.name} tracks this item. Turn off stock tracking on the recipe first.`)
       const isUsed = change.db.select().from(schema.dinner).where(and(eq(schema.dinner.householdId, change.householdId), eq(schema.dinner.preferredItemId, preferredItemId), isNull(schema.dinner.removedAt))).get()
       if (isUsed) throw new RuleError('needed', `The easy dinner ${isUsed.name} uses this. Remove the dinner first.`)
       change.update('preferredItem', preferredItemId, { removedAt: change.now })

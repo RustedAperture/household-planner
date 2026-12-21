@@ -9,6 +9,7 @@ export interface DinnerToCook {
   day: Day
   name: string
   ingredients: Ingredient[]
+  readyMade?: { foodKey: string; name: string; missing: number }[]
 }
 
 export interface PantryStock {
@@ -82,6 +83,24 @@ export function planList(dinners: readonly DinnerToCook[], pantry: readonly Pant
     }
     plan.atHome.push(...all.filter((u) => !toBuy.includes(u)).map((u) => ({ plannedId: u.plannedId, foodKey: food })))
     if (toBuy.length > 0) (isSure ? plan.buy : plan.ask).push(toItem(food, toBuy))
+  }
+  for (const dinner of dinners) {
+    for (const item of dinner.readyMade ?? []) {
+      if (item.missing <= 0) {
+        plan.atHome.push({ plannedId: dinner.plannedId, foodKey: item.foodKey })
+        continue
+      }
+      const need = { plannedId: dinner.plannedId, foodKey: item.foodKey, amount: item.missing, unit: '' }
+      const found = plan.buy.find((b) => b.foodKey === item.foodKey)
+      if (found) {
+        Object.assign(found, addAmounts(found, need) ?? { amount: null, unit: '' })
+        found.isOptional = false
+        found.covers += item.missing
+        const oldNeed = found.needs.find((n) => n.plannedId === need.plannedId)
+        if (oldNeed) Object.assign(oldNeed, addAmounts(oldNeed, need) ?? { amount: null, unit: '' })
+        else found.needs.push(need)
+      } else plan.buy.push({ ...need, name: item.name, isOptional: false, covers: item.missing, needs: [need] })
+    }
   }
   return plan
 }

@@ -10,7 +10,7 @@ import { standIns } from '../items'
 import { householdOf, today } from '../periods'
 import { isListed, recipesToCook } from '../recipes'
 import { mutation } from '../runner'
-import { addBatch, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
+import { addBatch, batchItemFor, batchMovement, cookMovement, pantryItemFor, pantryItems, setMovement, takeBatch, takeCooked } from '../stock'
 import { bakesOn, latestBake, nextTrip } from '../trips'
 import { refuseParts } from './pantry'
 import { checkRecipes, details, insertRecipe, needPlanned, needRecipe, newRecipe, oneSpelling, recipeEntry, recipeList, refuseRepeats } from './recipes'
@@ -297,11 +297,12 @@ export const dinnerMutations = {
 
   planRecipes: mutation({
     area: 'dinners',
-    input: z.object({ day, recipeIds: z.array(id).min(1), mainRecipeId: id, category: z.enum(schema.RECIPE_CATEGORIES).optional(), usualServings: householdServings.optional(), servings: servings.optional() }),
-    run(change, { day: on, recipeIds, mainRecipeId, category, usualServings, servings }) {
+    input: z.object({ day, recipeIds: z.array(id).min(1), mainRecipeId: id, category: z.enum(schema.RECIPE_CATEGORIES).optional(), usualServings: householdServings.optional(), servings: servings.optional(), stockLimits: z.record(id, z.number().min(0).max(50)).optional() }),
+    run(change, { day: on, recipeIds, mainRecipeId, category, usualServings, servings, stockLimits }) {
       const recipes = recipeIds.map((recipeId) => ({ recipeId, label: recipeId === mainRecipeId ? 'Main' : 'Side' }))
       checkRecipes(change, recipes)
       if (!recipeIds.includes(mainRecipeId)) throw new RuleError('bad-input', 'Choose the main from the recipes for this day.')
+      if (stockLimits && Object.keys(stockLimits).some((recipeId) => !recipeIds.includes(recipeId))) throw new RuleError('bad-input', 'Adjust stock only for recipes on this day.')
       const main = needRecipe(change, mainRecipeId)
       const before = plannedOn(change, on)
       if (before?.cookedAt) throw new RuleError('already-cooked', 'That day’s dinner is already cooked. Undo Cooked first.')
@@ -311,16 +312,20 @@ export const dinnerMutations = {
       }
       let mealSize = householdOf(change.db, change.householdId).usualServings
       if (mealSize === null && usualServings !== undefined) {
+        if (change.actor.agentId && !householdOf(change.db, change.householdId).agentAccess.settings) {
+          throw new RuleError('not-allowed', 'The household has not allowed agents to change Settings.')
+        }
         setHouseholdServings(change, usualServings)
         mealSize = usualServings
       }
+      const limits = stockLimits ?? Object.fromEntries(Object.entries(before?.stockLimits ?? {}).filter(([id]) => recipeIds.includes(id)))
       if (before) {
         const kept = Object.fromEntries(Object.entries(before.dayChanges ?? {}).filter(([recipeId]) => recipeIds.includes(recipeId)))
-        change.update('plannedDinner', before.id, { recipes, mainRecipeId, dayChanges: kept, ...(servings !== undefined && { servings }) })
+        change.update('plannedDinner', before.id, { recipes, mainRecipeId, dayChanges: kept, stockLimits: limits, ...(servings !== undefined && { servings }) })
         return { plannedId: before.id }
       }
       const plannedId = randomUUID()
-      change.insert('plannedDinner', { id: plannedId, day: on, recipes, mainRecipeId, mealSize, servings: servings ?? mealSize ?? 2 })
+      change.insert('plannedDinner', { id: plannedId, day: on, recipes, mainRecipeId, mealSize, servings: servings ?? mealSize ?? 2, stockLimits: limits })
       return { plannedId }
     },
   }),
@@ -386,7 +391,7 @@ export const dinnerMutations = {
       // Stars from before Undo Cooked stay only for recipes still cooked that day.
       const ratings = planned.ratings && Object.fromEntries(Object.entries(planned.ratings).filter(([recipeId]) => recipes.some((r) => r.recipeId === recipeId)))
       change.update('plannedDinner', plannedId, { cookedAt: change.now, cookedBy: change.actor.userId, cooked: { name: dinner.name, servings: planned.servings, recipes }, ratings })
-      takeCooked(change, change.need('plannedDinner', plannedId), pantryItems(change.db, change.householdId))
+      takeCooked(change, change.need('plannedDinner', plannedId), pantryItems(change.db, change.householdId), made.flatMap((r) => r.stock ?? []))
     },
   }),
 
@@ -396,8 +401,9 @@ export const dinnerMutations = {
     run(change, { plannedId }) {
       const planned = needPlanned(change, plannedId)
       if (!planned.cookedAt) return
-      change.update('plannedDinner', plannedId, { cookedAt: null, cookedBy: null, cooked: null })
+      change.update('plannedDinner', plannedId, { cookedAt: null, cookedBy: null, cooked: null, leftovers: null })
       takeBack(change, cookMovement(plannedId, ''))
+      takeBack(change, `leftover:${plannedId}:`)
     },
   }),
 
@@ -423,10 +429,14 @@ export const dinnerMutations = {
       note: note.optional(),
       /** Corrections to what is left. A batch counts servings, which can be part of one. */
       left: z.array(z.object({ pantryItemId: id, dinnersLeft: z.number().min(0).max(99) })).max(80).default([]),
+      leftovers: z.array(z.object({ recipeId: id, place: z.enum(['Fridge', 'Freezer']), meals: z.number().min(0.5).max(99).multipleOf(0.5) })).optional(),
     }),
     run(change, input) {
       const planned = needPlanned(change, input.plannedId)
       if (!planned.cookedAt) throw new RuleError('not-cooked', 'Mark the dinner as cooked before rating it.')
+      if (change.actor.agentId && (input.leftovers !== undefined || input.left.length > 0) && !householdOf(change.db, change.householdId).agentAccess.pantry) {
+        throw new RuleError('not-allowed', 'The household has not allowed agents to change the pantry.')
+      }
       const dinner = plannedMeal(change.db, planned)
       const isEasy = !planned.mainRecipeId && dinner?.type === 'Easy'
       // An app from before recipes had their own stars still sends one rating for the whole dinner.
@@ -436,6 +446,19 @@ export const dinnerMutations = {
       const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
       const rating = input.rating === undefined ? planned.rating : input.rating
       change.update('plannedDinner', planned.id, { ratings, rating: isEasy ? rating : null, note: input.note ?? planned.note })
+      if (input.leftovers) {
+        refuseRepeats(input.leftovers)
+        const size = planned.mealSize ?? householdOf(change.db, change.householdId).usualServings ?? 2
+        if (input.leftovers.some((r) => !cooked.has(r.recipeId))) throw new RuleError('bad-input', 'Record leftovers only for recipes cooked that day.')
+        for (const old of planned.leftovers ?? []) {
+          if (!input.leftovers.some((r) => r.recipeId === old.recipeId)) setMovement(change, `leftover:${planned.id}:${old.recipeId}`, null)
+        }
+        for (const r of input.leftovers) {
+          const item = batchItemFor(change, change.need('recipe', r.recipeId), r.place, size)
+          setMovement(change, `leftover:${planned.id}:${r.recipeId}`, { pantryItemId: item.id, kind: 'bought', amount: r.meals * size, at: planned.cookedAt })
+        }
+        change.update('plannedDinner', planned.id, { leftovers: input.leftovers, mealSize: size })
+      }
       for (const { pantryItemId, dinnersLeft } of input.left) {
         const item = change.need('pantryItem', pantryItemId)
         refuseParts(item, dinnersLeft)

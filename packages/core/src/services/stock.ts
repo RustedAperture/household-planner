@@ -119,19 +119,26 @@ export function itemsUsed(db: Reader, planned: Row<'plannedDinner'>, foods: read
  * that batch. It is written down even when none is left, because a purchase made before it may still
  * be waiting on someone's phone.
  */
-export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[]) {
+export function takeCooked(change: Change, planned: Row<'plannedDinner'>, items: readonly PantryRow[], allocated?: readonly { pantryItemId: string; amount: number }[]) {
   const dinner = plannedMeal(change.db, planned)
   if (!dinner) return
   const easy = dinner.preferredItemId && change.find('preferredItem', dinner.preferredItemId)
   const recipes = cookedRecipes(planned.cooked!, dinner.id)
-  const own = easy ? [easy.foodKey] : !planned.mainRecipeId && dinner.type === 'Easy' ? [foodKey(dinner.name)] : []
+  const own = !planned.mainRecipeId && dinner.type === 'Easy' ? [easy ? easy.foodKey : foodKey(dinner.name)] : []
   const foods = [...own, ...recipes.flatMap((r) => r.recipe.ingredients.map((i) => foodKey(i.food)))]
-  for (const item of itemsUsed(change.db, planned, foods, items)) {
-    if (item.trackBy === 'dinners') setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: 1, at: planned.cookedAt! })
+  const used = new Map<string, number>()
+  for (const { pantryItemId, amount } of allocated ?? []) used.set(pantryItemId, (used.get(pantryItemId) ?? 0) + amount)
+  if (!allocated && !planned.mainRecipeId) {
+    for (const r of recipes) {
+      const item = items.find((i) => i.recipeId === r.recipeId)
+      if (item && r.fromBatch > 0) used.set(item.id, r.fromBatch)
+    }
   }
-  for (const r of recipes.filter((r) => r.fromBatch > 0)) {
-    const item = items.find((i) => i.recipeId === r.recipeId)
-    if (item) setMovement(change, cookMovement(planned.id, item.id), { pantryItemId: item.id, kind: 'cooked', amount: r.fromBatch, at: planned.cookedAt! })
+  for (const item of itemsUsed(change.db, planned, foods, items)) {
+    if (item.trackBy === 'dinners' && !used.has(item.id)) used.set(item.id, 1)
+  }
+  for (const [pantryItemId, amount] of used) {
+    setMovement(change, cookMovement(planned.id, pantryItemId), { pantryItemId, kind: 'cooked', amount, at: planned.cookedAt! })
   }
 }
 
@@ -150,11 +157,12 @@ function restoreLevel(change: Change, itemId: string) {
 }
 
 /** The pantry item that holds a recipe's batches, made the first time a batch of it is. */
-export function batchItemFor(change: Change, recipe: Row<'recipe'>): PantryRow {
-  const found = pantryItems(change.db, change.householdId).find((i) => i.recipeId === recipe.id)
+export function batchItemFor(change: Change, recipe: Row<'recipe'>, place?: 'Fridge' | 'Freezer', mealSize?: number): PantryRow {
+  const found = pantryItems(change.db, change.householdId).find((i) => i.recipeId === recipe.id &&
+    (place === undefined || (i.place === place && i.mealSize === mealSize && i.trackBy === 'dinners')))
   if (found) return found
   const id = randomUUID()
-  change.insert('pantryItem', { id, name: recipe.name, foodKeys: [foodKey(recipe.name)], place: placeFor(recipe.name, 'Deli'), trackBy: 'dinners', recipeId: recipe.id })
+  change.insert('pantryItem', { id, name: recipe.name, foodKeys: [foodKey(recipe.name)], place: place ?? placeFor(recipe.name, 'Deli'), trackBy: 'dinners', recipeId: recipe.id, mealSize })
   return change.need('pantryItem', id)
 }
 
