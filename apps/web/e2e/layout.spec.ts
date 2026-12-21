@@ -16,7 +16,7 @@ test('Back opens a long page where it was left', async ({ demo, browser }) => {
   const top = await frame(page).evaluate((el) => el.scrollTop)
   expect(top).toBeGreaterThan(200)
   await page.getByRole('link', { name: /Tomato, egg and tofu/ }).click()
-  await expect(page.getByRole('button', { name: 'Plan this dinner' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Made a batch' })).toBeVisible()
   expect(await frame(page).evaluate((el) => el.scrollTop)).toBe(0)
   await page.getByRole('button', { name: 'Back' }).click()
   await expect.poll(() => frame(page).evaluate((el) => el.scrollTop)).toBe(top)
@@ -188,13 +188,13 @@ test('the Food tabs keep room around their names on a phone, and the open one is
   await page.goto('/dinners?show=recipes')
   const recipes = page.getByRole('button', { name: 'Recipes', exact: true })
   await expect(recipes).toBeInViewport({ ratio: 1 })
-  const tabs = page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Recipes)$/ })
+  const tabs = page.getByRole('button', { name: /^(Breakfast|Snacks|Recipes)$/ })
   const room = await tabs.evaluateAll((all) => all.map((tab) => {
     const text = document.createRange()
     text.selectNodeContents(tab.lastElementChild!)
     return Math.round(tab.getBoundingClientRect().width - text.getBoundingClientRect().width)
   }))
-  expect(room).toHaveLength(4)
+  expect(room).toHaveLength(3)
   for (const space of room) expect(space).toBeGreaterThanOrEqual(32)
 })
 
@@ -220,7 +220,7 @@ test('a folding iPhone has the menu in the band beside the page, and a phone on 
 test('a row of chips ends at the same edge as the rest of the page', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   await page.goto('/dinners')
-  const [row, button] = await Promise.all([page.getByRole('group', { name: 'Show' }).boundingBox(), page.getByRole('link', { name: 'New dinner' }).boundingBox()])
+  const [row, button] = await Promise.all([page.getByRole('group', { name: 'Show' }).boundingBox(), page.getByRole('link', { name: 'New recipe' }).boundingBox()])
   expect(Math.round(row!.x + row!.width)).toBe(Math.round(button!.x + button!.width))
 })
 

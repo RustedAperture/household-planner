@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { savePhoto } from '@planner/core/photos'
 import type { Page } from '@playwright/test'
 import { addDays, longDate, monthDay, shortDate } from '@planner/core/domain'
@@ -25,15 +27,17 @@ function addOneRecipeDinner(app: App, name: string, recipe: { ingredients: { foo
 }
 
 test('a dinner is planned, cooked and rated, and the other phone follows along', async ({ app, browser }) => {
-  addPasta(app)
+  const { recipeId } = addPasta(app)
+  app.run('updateRecipe', { recipeId, category: 'Carb' })
   app.run('addPantryItem', { name: 'Spaghetti', dinnersLeft: 2 })
   const alex = await app.phone(browser, 'alex')
   const sam = await app.phone(browser, 'sam')
   const { page } = alex
 
-  await button(page, 'Pick a dinner').or(page.getByRole('link', { name: 'Pick a dinner' })).click()
+  await page.getByRole('link', { name: 'Add recipe', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tonight' })).toBeVisible()
-  await button(page, /Garlic pasta/).click()
+  await page.getByRole('checkbox', { name: 'Garlic pasta' }).click()
+  await button(page, 'Add recipe').click()
   await expect(page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
   await expect(sam.page.getByRole('heading', { name: 'Garlic pasta' })).toBeVisible()
 
@@ -50,7 +54,7 @@ test('a dinner is planned, cooked and rated, and the other phone follows along',
   await page.getByLabel('Notes').fill('More garlic next time.')
   await button(page, 'Save').click()
   await expect(page.getByRole('link', { name: 'Change rating' })).toBeVisible()
-  expect(app.read('dinners')[0]).toMatchObject({ rating: 4, isFavourite: true })
+  expect(app.read('recipe', { recipeId }).recipe.rating).toBe(4)
 })
 
 test('a dinner is built from recipes, shows each in a tab, and one day swaps a recipe', async ({ app, browser }) => {
@@ -125,9 +129,8 @@ test('each recipe is rated on its own, and the dinner shows their average', asyn
   await button(page, 'Save').click()
   await expect(button(page, 'Save')).toHaveCount(0)
 
+  expect(app.read('dinners').find((d) => d.id === dinnerId)?.rating).toBe(4)
   await page.goto('/dinners')
-  await expect(page.getByRole('link', { name: /Burgers/ }).getByRole('img', { name: '4 out of 5' })).toBeVisible()
-  await button(page, 'Recipes').click()
   await expect(page.getByRole('link', { name: /Fries/ }).getByRole('img', { name: '3 out of 5' })).toBeVisible()
 })
 
@@ -358,7 +361,7 @@ test('a recipe is added in its own tab, found by its tag, made as a batch, and k
   app.run('addPantryItem', { name: 'Potatoes', dinnersLeft: 3 })
   const { page } = await app.phone(browser, 'alex')
   await page.goto('/dinners')
-  await expect(page.getByRole('button', { name: /^(Dinners|Breakfast|Snacks|Recipes)$/ })).toHaveText(['Dinners', 'Breakfast', 'Snacks', 'Recipes'])
+  await expect(page.getByRole('button', { name: /^(Breakfast|Snacks|Recipes)$/ })).toHaveText(['Recipes', 'Breakfast', 'Snacks'])
 
   await button(page, 'Recipes').click()
   await page.getByRole('link', { name: 'New recipe' }).click()
@@ -394,7 +397,7 @@ test('a recipe is added in its own tab, found by its tag, made as a batch, and k
   await sheet.getByRole('button', { name: 'One fewer: Potatoes' }).click()
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toHaveCount(0)
-  await expect(page.getByText('4 servings left at home')).toBeVisible()
+  await expect(page.getByText(/4 portions left/)).toBeVisible()
   expect(Object.fromEntries(app.read('pantry').items.map((i) => [i.name, i.dinnersLeft]))).toEqual({ Fries: 4, Potatoes: 1 })
 
   const friesId = app.read('recipes').find((r) => r.name === 'Fries')!.id
@@ -531,15 +534,14 @@ test('saving a batch or a rating keeps what the other person counted meanwhile',
   expect(cashews()).toBe(7)
 })
 
-test('a dinner is tagged, then found by its tag', async ({ app, browser }) => {
-  const { dinnerId } = addPasta(app)
-  app.run('addEasyDinner', { dinnerId: randomUUID(), name: 'Frozen dumplings', tags: ['Asian'] })
+test('a recipe is tagged, then found by its tag and category', async ({ app, browser }) => {
+  const { recipeId } = addPasta(app)
+  app.run('updateRecipe', { recipeId, category: 'Carb', tags: ['Italian'] })
+  app.run('addRecipe', { recipeId: randomUUID(), name: 'Frozen dumplings', category: 'Easy', tags: ['Asian'], recipe: { ingredients: [], steps: [] } })
   const { page } = await app.phone(browser, 'alex')
-  const dinners = page.getByRole('listitem')
-  await page.goto(`/dinner/edit?id=${dinnerId}`)
+  const recipes = page.getByRole('listitem')
+  await page.goto(`/recipe/edit?id=${recipeId}`)
   const typed = page.getByLabel('Tags', { exact: true })
-  await typed.fill('ital')
-  await button(page, 'Italian').click()
   await typed.fill('Date night')
   await typed.press('Enter')
   await typed.fill('Leftovers')
@@ -547,16 +549,16 @@ test('a dinner is tagged, then found by its tag', async ({ app, browser }) => {
   await expect(page.getByText('Italian, Date night, Leftovers')).toBeVisible()
 
   await page.goto('/dinners')
-  await expect(dinners).toHaveCount(2)
+  await expect(recipes).toHaveCount(2)
   await button(page, 'Italian').click()
-  await expect(dinners).toHaveText([/Garlic pasta/])
+  await expect(recipes).toHaveText([/Garlic pasta/])
   await button(page, 'Easy').click()
-  await expect(dinners).toHaveCount(0)
+  await expect(recipes).toHaveText([/Frozen dumplings/])
   await button(page, 'Carb').click()
-  await expect(dinners).toHaveText([/Garlic pasta/])
+  await expect(recipes).toHaveText([/Garlic pasta/])
   await button(page, 'All').click()
-  await page.getByLabel('Search dinners').fill('asian')
-  await expect(dinners).toHaveText([/Frozen dumplings/])
+  await page.getByLabel('Search recipes').fill('asian')
+  await expect(recipes).toHaveText([/Frozen dumplings/])
 })
 
 test('saving a dinner keeps what the other person changed while it was open', async ({ app, browser }) => {
@@ -894,8 +896,13 @@ test('a planned dinner uses its first recipe photo until it has its own', async 
 })
 
 test('recipe picker keeps choices across search and puts the main first', async ({ app, browser }) => {
+  const photoFolder = process.env.RECIPE_PLANNING_PHOTOS
   for (const name of ['Fries', 'Salad', 'Chicken']) {
-    app.run('addRecipe', { recipeId: randomUUID(), name, recipe: { ingredients: [], steps: [] } })
+    const photoId = randomUUID()
+    const data = photoFolder ? await readFile(join(photoFolder, `${name.toLowerCase()}.jpg`))
+      : await sharp({ create: { width: 180, height: 180, channels: 3, background: { Fries: '#ebaa45', Salad: '#70aa56', Chicken: '#ad6033' }[name]! } }).jpeg().toBuffer()
+    await savePhoto(app.db, app.folder, app.alex, photoId, 'dinner', data)
+    app.run('addRecipe', { recipeId: randomUUID(), name, photoId, recipe: { ingredients: [], steps: [] } })
   }
   const { page } = await app.phone(browser, 'alex')
   if (process.env.RECIPE_PLANNING_SCREENSHOT) {
@@ -909,6 +916,10 @@ test('recipe picker keeps choices across search and puts the main first', async 
     await page.getByRole('checkbox', { name }).click()
   }
   await page.getByRole('button', { name: 'Make Chicken main' }).click()
+  if (process.env.RECIPE_PLANNING_SCREENSHOT) {
+    await search.clear()
+    await page.screenshot({ path: process.env.RECIPE_PLANNING_SCREENSHOT.replace(/\.png$/, '-picker.png') })
+  }
   await button(page, 'Add 3 recipes').click()
   const category = page.getByRole('dialog', { name: 'Category for Chicken' })
   await expect(category).toBeVisible()
@@ -917,7 +928,11 @@ test('recipe picker keeps choices across search and puts the main first', async 
   await button(page, 'Add 3 recipes').click()
   await category.getByRole('button', { name: 'Protein', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Chicken, Fries and Salad' })).toBeVisible()
+  const images = page.getByRole('region', { name: /./ }).filter({ has: page.getByRole('heading', { name: 'Chicken, Fries and Salad' }) }).locator('img')
+  await expect(images).toHaveCount(3)
+  await expect.poll(() => images.evaluateAll((nodes) => nodes.every((n) => (n as HTMLImageElement).complete && (n as HTMLImageElement).naturalWidth > 0 && getComputedStyle(n).clipPath.startsWith('polygon')))).toBe(true)
   if (process.env.RECIPE_PLANNING_SCREENSHOT) {
+    await page.getByRole('status').filter({ hasText: 'Meal planned' }).waitFor({ state: 'hidden' })
     await page.screenshot({ path: process.env.RECIPE_PLANNING_SCREENSHOT.replace(/\.png$/, '-planned.png') })
   }
   await page.getByRole('link', { name: 'Open dinner', exact: true }).click()
@@ -926,4 +941,69 @@ test('recipe picker keeps choices across search and puts the main first', async 
   await page.getByRole('checkbox', { name: 'Chicken' }).click()
   await expect(page.getByText('Main', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Make Fries main' })).toHaveCount(0)
+})
+
+test('recipe planning records leftovers without stars and undo restores the prior stock', async ({ app, browser }) => {
+  const name = 'Roast chicken'
+  app.run('addRecipe', { recipeId: randomUUID(), name, category: 'Protein', recipe: { ingredients: [], steps: [] } })
+  const { page } = await app.phone(browser, 'alex')
+  await page.getByRole('link', { name: 'Add recipe', exact: true }).click()
+  await page.getByLabel('People you usually cook for').fill('4')
+  await page.getByRole('checkbox', { name }).click()
+  await button(page, 'Add recipe').click()
+  await page.getByRole('link', { name: 'Start cooking' }).click()
+  await button(page, 'Rate dinner').click()
+  const options = page.getByRole('radiogroup', { name: 'Any leftovers?' })
+  await expect(options.getByRole('radio', { name: 'No' })).toBeChecked()
+  await options.getByRole('radio', { name: 'Yes' }).click()
+  await page.getByRole('checkbox', { name: 'Leftover Roast chicken' }).click()
+  await page.getByLabel('Store Roast chicken in').selectOption('Freezer')
+  if (process.env.RECIPE_PLANNING_SCREENSHOT) {
+    await page.screenshot({ path: process.env.RECIPE_PLANNING_SCREENSHOT.replace(/\.png$/, '-leftovers.png') })
+  }
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('pantry').items).toMatchObject([{ name, place: 'Freezer', mealsLeft: 0.5 }])
+  await page.getByRole('link', { name: 'Change rating' }).click()
+  await expect(page.getByLabel('Store Roast chicken in')).toHaveValue('Freezer')
+  await page.getByLabel('Store Roast chicken in').selectOption('Fridge')
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('pantry').items).toMatchObject([{ name, place: 'Fridge', mealsLeft: 0.5 }])
+  await page.getByRole('region', { name: 'Tonight', exact: true }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => app.read('pantry').items).toHaveLength(0)
+})
+
+test('recipe planning fits missing and multiple photos on phone and desktop', async ({ app, browser }) => {
+  const { today } = app.read('home')
+  const recipeIds: string[] = []
+  for (const [index, color] of ['#3a684d', '#a67534', '#567aab', '#8c6289', ''].entries()) {
+    const recipeId = randomUUID()
+    const photoId = color ? randomUUID() : undefined
+    if (photoId) {
+      const data = await sharp({ create: { width: 160, height: 144, channels: 3, background: color } }).jpeg().toBuffer()
+      await savePhoto(app.db, app.folder, app.alex, photoId, 'dinner', data)
+    }
+    app.run('addRecipe', { recipeId, photoId, name: index === 0 ? 'Slow roasted chicken with lemon and garden herbs' : `Recipe ${index + 1}`, category: 'Protein', recipe: { ingredients: [], steps: [] } })
+    recipeIds.push(recipeId)
+  }
+  const counts = [0, 1, 2, 4]
+  for (const [index, count] of counts.entries()) {
+    const choices = [...recipeIds.slice(0, count), recipeIds[4]!]
+    app.run('planRecipes', { day: addDays(today, index), recipeIds: choices, mainRecipeId: choices[0]! })
+  }
+  const { page } = await app.phone(browser, 'alex')
+  for (const viewport of [{ width: 390, height: 780 }, { width: 1240, height: 800 }]) {
+    await page.setViewportSize(viewport)
+    for (const [index, count] of counts.entries()) {
+      const day = addDays(today, index)
+      await page.goto(`/?day=${day}`)
+      const card = page.getByRole('region', { name: index === 0 ? 'Tonight' : longDate(day), exact: true })
+      const heading = card.getByRole('heading')
+      await expect(heading).toBeVisible()
+      const images = card.locator('img')
+      await expect(images).toHaveCount(count)
+      if (count > 1) await expect.poll(() => images.evaluateAll((nodes) => nodes.every((n) => getComputedStyle(n).clipPath.startsWith('polygon')))).toBe(true)
+      const [cardBox, textBox] = await Promise.all([card.boundingBox(), heading.boundingBox()])
+      expect(textBox!.x + textBox!.width).toBeLessThan(cardBox!.x + cardBox!.width)
+    }
+  }
 })

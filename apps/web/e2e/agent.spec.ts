@@ -48,6 +48,28 @@ const allow = async (page: Page) => {
   await button(page, 'Allow').click()
 }
 
+test('recipe planning from the assistant matches the app and shopping list', async ({ app, browser }) => {
+  const { page } = await app.phone(browser, 'alex')
+  const agent = await connect(app, page, allow)
+  const { today } = app.read('home')
+  const tripId = randomUUID()
+  app.run('createTrip', { tripId, shopOn: today, firstDinner: today, lastDinner: today })
+  const chicken = (await agent.call('add_recipe', { name: 'Roast chicken', recipe: { ingredients: [{ food: 'Chicken thighs', amount: 4 }], steps: [] } })).value.recipeId
+  const fries = (await agent.call('add_recipe', { name: 'Fries', recipe: { ingredients: [{ food: 'Potatoes', amount: 500, unit: 'g' }], steps: [] } })).value.recipeId
+  const choice = { day: today, recipeIds: [fries, chicken], mainRecipeId: chicken }
+  expect(await agent.call('plan_recipes', choice)).toMatchObject({ isError: true })
+  const { value } = await agent.call('plan_recipes', { ...choice, category: 'Protein' })
+  await page.goto(`/dinner?planned=${value.plannedId}`)
+  await expect(page.getByRole('heading', { name: 'Roast chicken and Fries' })).toBeVisible()
+  expect((await agent.call('get_plan', { first: today, last: today })).value.dinners[0]).toMatchObject({ recipeIds: [fries, chicken], mainRecipeId: chicken })
+  const result = (await agent.call('get_shopping_list', { tripId })).value.items
+  expect(result.map(({ name, amount }: { name: string; amount: number }) => [name, amount])).toEqual(app.list(tripId).map((i) => [i.name, i.amount]))
+  expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Chicken thighs', amount: 4 })]))
+  expect(await agent.call('mark_cooked', { plannedId: value.plannedId })).toMatchObject({ isError: false })
+  expect(await agent.call('rate_dinner', { plannedId: value.plannedId, leftovers: [{ recipeId: chicken, place: 'Freezer', meals: 0.5 }] })).toMatchObject({ isError: false })
+  expect(app.read('pantry').items).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Roast chicken', mealsLeft: 0.5 })]))
+})
+
 test('an approved agent works within the household’s rules until it is disconnected', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   const agent = await connect(demo, page, allow)

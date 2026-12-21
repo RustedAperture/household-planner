@@ -16,7 +16,9 @@ const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt 
 
 - Start with get_overview. It has today's date, the plan, the weekly plan, favourites and what the household wants you to know.
 - All money is in whole cents. Dates are YYYY-MM-DD. Ids come from the read tools.
-- A shopping list never changes by itself. After you change dinners, recipes, batches, recipes on a trip or the pantry, look at preview_list_changes for each open trip, tell the person what it says, and use remake_list when they want it.
+- Use list_recipes and plan_recipes to plan a day. Pick one main recipe and keep the rest in selection order. Ask for a category only if the main recipe has none. Use preview_recipe_stock for the suggested portions and any other dates that change.
+- Recipe plans update affected open shopping lists and preserve manual edits and purchases when shopping access is enabled. Use get_shopping_list to see the result. Use preview_list_changes and remake_list with permission for any remaining changes.
+- Record leftovers with rate_dinner only when someone gives the recipe, location and amount. Amounts are in family meals and can include halves.
 - Never make up an amount, a price or a receipt line. Leave it empty (null) and say what is missing. When you give a price, say where it came from in priceSource.
 - Receipts you save are drafts. Only a person can confirm one, and it counts in the budget only then. Copy each line's printed text into rawText, and set isNameUnsure when you are guessing what it means. The lines, tax and discount must add up to the total. If they do not, say so.
 - A receipt from just before a pay period starts can be for either one. When get_receipt shows "periodsToAsk", ask the person which of the two it is for and set it with update_receipt.
@@ -36,12 +38,16 @@ const VIEWS: Record<string, Reply> = {
     const home = read(db(), actor, 'home', {})
     const { household, dinnersPerWeek, favouriteSources, agentNote, agentAccess, stores, items, cards, budgets, timeZone } = read(db(), actor, 'settings', {})
     const trips = read(db(), actor, 'trips', {})
-    return { household, today: home.today, timeZone, notes: agentNote, youMayChange: agentAccess, plan: home.days, dinnersPerWeek, gymDays: home.gymDays, favouriteSources, preferredItems: items, preferredStores: stores, cards: cards.map(({ id, name }) => ({ id, name })), budgets: budgets.map(({ id, name }) => ({ id, name })), budgetLeft: home.left, receiptsToReview: home.toReview, openTrips: trips.open }
+    return { household, today: home.today, timeZone, usualServings: home.usualServings, notes: agentNote, youMayChange: agentAccess, plan: home.days, dinnersPerWeek, gymDays: home.gymDays, favouriteSources, preferredItems: items, preferredStores: stores, cards: cards.map(({ id, name }) => ({ id, name })), budgets: budgets.map(({ id, name }) => ({ id, name })), budgetLeft: home.left, receiptsToReview: home.toReview, openTrips: trips.open }
   }),
   get_plan: view('What is planned between two dates.', z.object({ first: today, last: today }), (actor, input) => read(db(), actor, 'tripDinners', input)),
   list_dinners: view('Every saved dinner with its type, tags, rating and source.', z.object({}), (actor) => read(db(), actor, 'dinners', {})),
   list_breakfasts_and_snacks: view('The breakfasts, lunches and snacks the household picks from by mood. Breakfasts list their recipes; snacks list kinds with what they need. Each says what is at home or on the next list.', z.object({}), (actor) => read(db(), actor, 'usuals', {})),
-  list_recipes: view('Every saved recipe with its tags, rating and source, how many servings of it are at home, and its latest entry on a shopping trip.', z.object({}), (actor) => read(db(), actor, 'recipes', {})),
+  list_recipes: view('Every saved recipe with its category, tags, rating, source, stock and latest entry on a shopping trip.', z.object({}), (actor) => read(db(), actor, 'recipes', {})),
+  preview_recipe_stock: view('What each recipe would use from the pantry and which other planned days would change.', z.object({
+    day: today, recipeIds: z.array(id), servings: z.number().min(0.5).max(50), size: z.int().min(1).max(50),
+    stockLimits: z.record(id, z.number().min(0).max(50)).default({}),
+  }), (actor, input) => read(db(), actor, 'recipeStockPreview', { draft: JSON.stringify(input) })),
   get_recipe: view('One recipe with its ingredients, steps, notes and history. Keep "rev" for edit_recipe.', z.object({ recipeId: id }), (actor, input) => read(db(), actor, 'recipe', input)),
   get_dinner: view('One dinner with its recipes, each with its label, ingredients and steps, and its notes and history. Give plannedId to see it as planned for one day.', z.object({ dinnerId: id.optional(), plannedId: id.optional() }), (actor, input) => read(db(), actor, 'dinner', input)),
   get_pantry: view('What is at home, where it is, how many dinners it still makes, and which planned dinners use it.', z.object({}), (actor) => read(db(), actor, 'pantry', {})),
@@ -92,14 +98,15 @@ const WRITES: Record<string, Write> = {
   remove_breakfast_or_snack: { name: 'removeUsual', about: 'Take one out of the rotation.', isRemoving: true },
   update_dinner: { name: 'updateDinner', about: 'Change a dinner’s name, type, servings, note, tags or photo. Its recipes change with set_recipes.' },
   remove_dinner: { name: 'removeDinner', about: 'Remove a saved dinner. Its recipes and history stay.', isRemoving: true },
-  plan_dinner: { name: 'planDinner', about: 'Put a dinner on a day. It replaces what was planned there.' },
+  plan_recipes: { name: 'planRecipes', about: 'Save a day’s recipes in selection order and name one main recipe. Category is required only for a main without one. Stock limits are maximum portions per recipe. Zero skips stock for that recipe.' },
+  plan_dinner: { name: 'planDinner', about: 'Plan a legacy saved dinner by its existing id. Use plan_recipes for new plans.' },
   plan_eating_out: { name: 'planEatingOut', about: 'Mark a day as eating out.' },
   clear_day: { name: 'clearDay', about: 'Take the dinner off a day.', isRemoving: true },
   move_dinner: { name: 'moveDinner', about: 'Move a planned dinner to another day. If that day has one, they swap.' },
   set_servings: { name: 'setDayServings', about: 'Change how many servings are made on one planned day.' },
-  mark_cooked: { name: 'markCooked', about: 'Mark a planned dinner as cooked. The pantry goes down by one dinner.' },
+  mark_cooked: { name: 'markCooked', about: 'Mark a planned dinner as cooked, only when the person says they cooked it. Consumes the stock that meal used.' },
   undo_cooked: { name: 'undoCooked', about: 'Take back Cooked.' },
-  rate_dinner: { name: 'rateDinner', about: 'Save someone’s own stars, note and what is left. "ratings" has stars for each recipe cooked that day by recipeId, and "rating" is for an easy dinner. Fields left out are kept. Never rate a dinner yourself.' },
+  rate_dinner: { name: 'rateDinner', about: 'Save someone’s stars, note, pantry corrections and leftovers. Leave stars out if none were given. Leftovers contain recipeId, place (Fridge or Freezer) and meals in half-meal steps. Leave leftovers out to keep them or send [] to clear them. Never rate a dinner yourself.' },
   create_trip: { name: 'createTrip', newId: 'tripId', about: 'Start a shopping trip. Its list is made from the dinners between the first and last dinner, less what is at home.' },
   update_trip: { name: 'updateTrip', about: 'Change a trip’s shopping day or dinner dates.' },
   remake_list: { name: 'remakeList', about: 'Make a trip’s list again from the plan. Prices, stores and ticks stay. Use preview_list_changes first, and send its keys.' },

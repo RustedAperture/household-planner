@@ -10,7 +10,7 @@ import { useLive, useRev } from './live'
 import { MotionProvider } from './motion'
 import type { Path } from './paths'
 import { go, useRoute } from './router'
-import { savedMember } from './saved'
+import { savedMember, savedTripIds } from './saved'
 import { sendAllWaiting, shoppingStore } from './shopping-store'
 import { toast, Toasts } from './toast'
 import { ShoppingList } from '@/screens/shopping-list'
@@ -125,9 +125,9 @@ function useKeepListSaved(isOn: boolean) {
       clearTimeout(timer)
       // Photos can take minutes, and the list must not wait for them.
       const sending = sendAllWaiting()
-      const trips = await fetchRead('trips').catch(() => null)
-      const next = trips?.open[0]
-      if (next) await shoppingStore(next.id).sync()
+      const [trips, saved] = await Promise.all([fetchRead('trips').catch(() => null), savedTripIds()])
+      const lists = trips?.open.filter((t, i) => i === 0 || saved.has(t.id)) ?? []
+      await Promise.all(lists.map((t) => shoppingStore(t.id).sync()))
       if (!(await sending) && !isStopped) timer = setTimeout(run, 15_000)
     }
     timer = setTimeout(run, 1_500)

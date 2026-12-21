@@ -184,7 +184,7 @@ function DayCard({ day, today }: { day: PlanDay; today: string }) {
         <div className="pointer-events-auto flex gap-2.5">
           {planned.isCooked ? (
             <>
-              <Button look="outline" className={main} href={`/rate?planned=${planned.id}`}>{planned.rating ? 'Change rating' : 'Rate dinner'}</Button>
+              <Button look="outline" className={main} href={`/rate?planned=${planned.id}`}>{planned.isRatingRecorded ? 'Change rating' : 'Rate dinner'}</Button>
               <Button look="outline" className={side} icon={Undo2} disabled={undoCooked.isBusy} onClick={() => void undoCooked.run({ plannedId: planned.id })}>Undo</Button>
             </>
           ) : (

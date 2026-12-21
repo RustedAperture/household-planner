@@ -299,7 +299,7 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
   // Only what this person changed, so saving keeps what the other one counted meanwhile.
   const [left, setLeft] = useState(new Map<string, number>())
   const [leftovers, setLeftovers] = useState(data.leftovers)
-  const [hasLeftovers, setHasLeftovers] = useState(data.leftovers.length > 0)
+  const [isLeftoversSelected, setIsLeftoversSelected] = useState(data.leftovers.length > 0)
   const [isLeftoversEdited, setIsLeftoversEdited] = useState(false)
   const rate = useChange('rateDinner')
   const stars = () => data.isEasy
@@ -322,9 +322,9 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
               <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
             ))}
             {data.recipes.length > 0 && <Section title="Any leftovers?">
-              <Segments label="Any leftovers?" options={['No', 'Yes'] as const} value={hasLeftovers ? 'Yes' : 'No'}
-                onChange={(answer) => { setHasLeftovers(answer === 'Yes'); setIsLeftoversEdited(true) }} />
-              {hasLeftovers && <Rows>{data.recipes.map((recipe) => {
+              <Segments label="Any leftovers?" options={['No', 'Yes'] as const} value={isLeftoversSelected ? 'Yes' : 'No'}
+                onChange={(answer) => { setIsLeftoversSelected(answer === 'Yes'); setIsLeftoversEdited(true) }} />
+              {isLeftoversSelected && <Rows>{data.recipes.map((recipe) => {
                 const entry = leftovers.find((r) => r.recipeId === recipe.recipeId)
                 return <div key={recipe.recipeId} className="py-2">
                   <Row><CheckBox label={`Leftover ${recipe.name}`} isOn={entry !== undefined}
@@ -356,9 +356,9 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
         </Columns>
       </Body>
       <Footer>
-        <Button disabled={rate.isBusy || (hasLeftovers && !leftovers.length)} onClick={async () => {
+        <Button disabled={rate.isBusy || (isLeftoversSelected && !leftovers.length)} onClick={async () => {
           const changed = [...left].map(([pantryItemId, dinnersLeft]) => ({ pantryItemId, dinnersLeft }))
-          if (!(await rate.run({ plannedId: data.plannedId, ...stars(), note, left: changed, ...(isLeftoversEdited && { leftovers: hasLeftovers ? leftovers : [] }) }))) return
+          if (!(await rate.run({ plannedId: data.plannedId, ...stars(), note, left: changed, ...(isLeftoversEdited && { leftovers: isLeftoversSelected ? leftovers : [] }) }))) return
           back('/')
         }}>Save</Button>
       </Footer>

@@ -91,6 +91,12 @@ export async function tripsWaiting(): Promise<string[]> {
   return [...new Set((await (await savedData()).getAll('changes')).filter((c) => c.memberId === memberId).map((c) => c.tripId))]
 }
 
+export async function savedTripIds(): Promise<Set<string>> {
+  const memberId = savedMember()
+  const keys = await (await savedData()).getAllKeys('lists')
+  return new Set(keys.flatMap(([owner, tripId]) => owner === memberId ? [tripId] : []))
+}
+
 /** The list to offer when the app is opened with no signal. */
 export async function lastSavedList(): Promise<{ tripId: string; shopOn: string } | null> {
   const memberId = savedMember()

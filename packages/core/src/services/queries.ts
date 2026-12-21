@@ -170,6 +170,7 @@ function plannedCard(db: Reader, householdId: string, planned: PlannedRow, d: Di
     isCooked: planned.cookedAt !== null,
     mainRecipeId: planned.mainRecipeId,
     rating: dayRating(planned),
+    isRatingRecorded: dayRating(planned) !== null || Boolean(planned.note || planned.leftovers?.length),
     dinner: d ? dinnerCard(db, householdId, d, rated, planned) : null,
   }
 }
