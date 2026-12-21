@@ -33,15 +33,15 @@ export interface DayRecipe {
   name: string
   servings: number
   recipe: Recipe
-  readyMade?: { name: string; foodKey: string; mealSize: number; isBoughtWhole: boolean }
+  readyMade?: { name: string; foodKey: string; mealSize: number; isBoughtWhole: boolean; pantryItemId?: string }
 }
 
 export interface RecipeStock {
   pantryItemId: string
+  recipeId: string | null
   portions: number
   /** Portions per unit in the pantry ledger. */
   unitSize: number
-  isReadyMade: boolean
 }
 
 export interface PlannedRecipe extends DayRecipe {
@@ -60,11 +60,13 @@ export function planBatches(
   days: readonly { plannedId: string; day: Day; servings: number; recipes: readonly DayRecipe[]; stockLimits?: Record<string, number> | null }[],
   atHome: ReadonlyMap<string, number>,
   toMake: ReadonlyMap<string, { servings: number; from: Day }> = new Map(),
-  sources: ReadonlyMap<string, readonly RecipeStock[]> = new Map(),
+  sources: readonly RecipeStock[] = [],
 ): Map<string, PlannedRecipe[]> {
   const left = new Map(atHome)
   const waiting = new Map(toMake)
-  const available = new Map([...sources.values()].flat().map((source) => [source.pantryItemId, source.portions]))
+  const byItem = new Map(sources.map((source) => [source.pantryItemId, source]))
+  const batches = Map.groupBy(sources, (source) => source.recipeId)
+  const available = new Map(sources.map((source) => [source.pantryItemId, source.portions]))
   return new Map(
     [...days].sort((a, b) => a.day.localeCompare(b.day)).map(({ plannedId, day, servings, recipes, stockLimits }) => {
       for (const [recipeId, made] of waiting) {
@@ -78,8 +80,9 @@ export function planBatches(
           const limit = Math.min(servings, stockLimits?.[r.recipeId] ?? servings)
           const stock: NonNullable<PlannedRecipe['stock']> = []
           let fromBatch = 0
-          for (const source of sources.get(r.recipeId) ?? []) {
-            if (source.isReadyMade && !r.readyMade) continue
+          const prepared = r.readyMade?.pantryItemId ? byItem.get(r.readyMade.pantryItemId) : undefined
+          const eligible = batches.get(r.recipeId) ?? []
+          for (const source of prepared ? [...eligible, prepared] : eligible) {
             const portions = Math.min(limit - fromBatch, available.get(source.pantryItemId) ?? 0)
             if (portions <= 0) continue
             available.set(source.pantryItemId, available.get(source.pantryItemId)! - portions)

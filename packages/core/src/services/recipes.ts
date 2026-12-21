@@ -5,7 +5,7 @@ import type { Reader, Row } from './change'
 import { orderedRecipes, plannedBetween, type DinnerRow, type PlannedRow } from './dinners'
 import { standIns } from './items'
 import { householdOf } from './periods'
-import { pantryItems } from './stock'
+import { findByFood, pantryItems } from './stock'
 
 const { recipe, plannedDinner, dinner } = schema
 
@@ -66,27 +66,24 @@ export function recipesToCook(db: Reader, householdId: string, first: Day, last:
   const byId = new Map(products.map((p) => [p.id, p]))
   const pantry = pantryItems(db, householdId).filter((i) => i.trackBy === 'dinners')
     .sort((a, b) => Number(b.place === 'Fridge') - Number(a.place === 'Fridge'))
-  const sources = new Map<string, RecipeStock[]>()
-  for (const row of rows.values()) {
-    const product = row.preferredItemId && byId.get(row.preferredItemId)
-    const stock = pantry.flatMap((i) => {
-      if (i.recipeId !== row.id && !(i.recipeId === null && product && i.foodKeys.includes(product.foodKey))) return []
-      const unitSize = i.recipeId === null ? i.mealSize ?? home.usualServings ?? draft?.size ?? 2 : 1
-      return [{ pantryItemId: i.id, portions: Math.max(0, i.dinnersLeft ?? 0) * unitSize, unitSize, isReadyMade: i.recipeId === null }]
-    })
-    if (stock.length) sources.set(row.id, stock)
-  }
-  const stocked = (r: DayRecipe, size: number): DayRecipe => {
+  const pantryById = new Map(pantry.map((i) => [i.id, i]))
+  const substitutions = Map.groupBy(standIns(db, householdId), (s) => s.plannedId)
+  const sources: RecipeStock[] = pantry.map((i) => {
+    const unitSize = i.recipeId === null ? i.mealSize ?? home.usualServings ?? draft?.size ?? 2 : 1
+    return { pantryItemId: i.id, recipeId: i.recipeId, portions: Math.max(0, i.dinnersLeft ?? 0) * unitSize, unitSize }
+  })
+  const stocked = (r: DayRecipe, plannedId: string | undefined, size: number): DayRecipe => {
     const preferred = rows.get(r.recipeId)?.preferredItemId
     const product = preferred && byId.get(preferred)
     if (!product) return r
-    const store = pantry.find((i) => i.recipeId === null && i.foodKeys.includes(product.foodKey))
-    return { ...r, readyMade: { name: product.name, foodKey: product.foodKey, mealSize: store?.mealSize ?? size, isBoughtWhole: r.recipe.ingredients.length === 0 } }
+    const substitute = plannedId ? substitutions.get(plannedId)?.find((s) => s.food === product.foodKey) : undefined
+    const store = substitute ? pantryById.get(substitute.pantryItemId) : findByFood(pantry, product.foodKey)
+    return { ...r, readyMade: { name: product.name, foodKey: product.foodKey, mealSize: store?.mealSize ?? size, isBoughtWhole: r.recipe.ingredients.length === 0, pantryItemId: store?.id } }
   }
   const days = plannedBetween(db, householdId, first, last).flatMap(({ planned, dinner: d }) =>
     d && planned.cookedAt === null && planned.day !== draft?.day ? [{
       plannedId: planned.id, day: planned.day, servings: planned.servings, stockLimits: planned.stockLimits,
-      recipes: dayRecipes(rows, planned, d).map((r) => planned.mainRecipeId ? stocked(r, planned.mealSize ?? home.usualServings ?? draft?.size ?? 2) : r),
+      recipes: dayRecipes(rows, planned, d).map((r) => planned.mainRecipeId ? stocked(r, planned.id, planned.mealSize ?? home.usualServings ?? draft?.size ?? 2) : r),
     }] : [],
   )
   if (draft) {
@@ -97,7 +94,7 @@ export function recipesToCook(db: Reader, householdId: string, first: Day, last:
         const row = rows.get(recipeId)
         if (!row || row.removedAt !== null) return []
         const change = (original?.dayChanges ?? {})[recipeId] as DayChange | undefined
-        return [stocked({ recipeId, label: '', name: row.name, servings: row.servings, recipe: recipeForDay(row.recipe, change) }, draft.size)]
+        return [stocked({ recipeId, label: '', name: row.name, servings: row.servings, recipe: recipeForDay(row.recipe, change) }, original?.id, draft.size)]
       }),
     })
   }
@@ -118,7 +115,7 @@ export function dinnersToCook(db: Reader, householdId: string, first: Day, last:
       ? [{ plannedId: planned.id, day: planned.day, name: from.name,
           ingredients: (recipes.get(planned.id) ?? []).flatMap((r) => r.fresh.ingredients).map((i) => reallyUsed(planned.id, i)),
           readyMade: (recipes.get(planned.id) ?? []).flatMap((r) => r.readyMade?.isBoughtWhole ? [{
-            ...r.readyMade, missing: Math.max(0, planned.servings - r.fromBatch) / r.readyMade.mealSize,
+            name: r.readyMade.name, foodKey: r.readyMade.foodKey, missing: Math.max(0, planned.servings - r.fromBatch) / r.readyMade.mealSize,
           }] : []),
         }]
       : [],

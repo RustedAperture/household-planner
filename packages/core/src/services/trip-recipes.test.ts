@@ -327,3 +327,50 @@ it.each([0, 0.5])('accounts for an earlier offline purchase after cooking with %
   home.run(home.alex, 'undoCooked', { plannedId })
   expect(stock()).toBe(1)
 })
+
+it.each([true, false])('uses a ready-made substitute when it syncs before cooking: %s', (isSyncedBeforeCooking) => {
+  const home = testHousehold()
+  const recipeId = randomUUID()
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Frozen pizza', category: 'Easy', isStockTracked: true, recipe: { ingredients: [], steps: [] } })
+  const tripId = home.addTrip()
+  const { plannedId } = home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [recipeId], mainRecipeId: recipeId }).value
+  const itemId = home.shopping(tripId).items[0]!.id
+  home.run(home.alex, 'swapItem', { itemId, name: 'Frozen calzone' })
+  const boughtAt = NOON + 11 * DAY
+  const buy = () => home.run(home.alex, 'tickItem', { itemId, seen: [] }, { at: boughtAt, seenAt: boughtAt })
+  home.setNow(boughtAt)
+  if (isSyncedBeforeCooking) {
+    buy()
+    expect(home.shopping(tripId).items.map((i) => i.name)).toEqual(['Frozen calzone'])
+  }
+  home.setNow(NOON + 12 * DAY)
+  home.run(home.alex, 'markCooked', { plannedId })
+  if (!isSyncedBeforeCooking) buy()
+  expect(home.pantry()).toEqual({})
+  expect(read(home.db, home.alex, 'rating', { plannedId }, home.now).left).toMatchObject([{ name: 'Frozen calzone', mealsLeft: 0 }])
+  home.run(home.alex, 'undoCooked', { plannedId })
+  expect(home.pantry()).toEqual({ 'Frozen calzone': 1 })
+})
+
+it('updates a later trip after correcting a confirmed receipt', () => {
+  const home = testHousehold()
+  const earlier = randomUUID()
+  home.run(home.alex, 'createTrip', { tripId: earlier, shopOn: '2026-12-05', firstDinner: '2026-12-06', lastDinner: '2026-12-12' })
+  const later = home.addTrip()
+  home.run(home.alex, 'setHouseholdServings', { servings: 2 })
+  const recipeId = randomUUID()
+  home.run(home.alex, 'addRecipe', { recipeId, name: 'Frozen pizza', category: 'Easy', isStockTracked: true, recipe: { ingredients: [], steps: [] } })
+  home.addItem(earlier, 'Frozen pizza', { amount: 1, department: 'Frozen' })
+  const receiptId = home.addReceipt({ tripId: earlier, boughtOn: '2026-12-05', lines: [{ name: 'Frozen pizza', count: 1, cents: 500 }] })
+  home.confirm(receiptId)
+  home.run(home.alex, 'planRecipes', { day: '2026-12-13', recipeIds: [recipeId], mainRecipeId: recipeId, servings: 4 })
+  expect(home.shopping(later).items.map((i) => [i.name, i.amount])).toEqual([['Frozen pizza', 1]])
+  const receipt = read(home.db, home.alex, 'receipt', { receiptId }, home.now)
+  home.run(home.alex, 'saveReceipt', {
+    receiptId, version: receipt.version, tripId: earlier, boughtOn: '2026-12-05', store: 'Corner Market', totalCents: 1000,
+    lines: [{ id: receipt.lines[0]!.id, name: 'Frozen pizza', count: 2, cents: 1000 }],
+  })
+  expect(home.pantry()).toEqual({ 'Frozen pizza': 2 })
+  expect(home.shopping(later).items).toEqual([])
+})

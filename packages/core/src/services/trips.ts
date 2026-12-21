@@ -389,7 +389,8 @@ const RECIPE_LIST_CHANGES = new Set([
   'planRecipes', 'planDinner', 'planEatingOut', 'clearDay', 'moveDinner', 'setDayServings',
   'markCooked', 'undoCooked', 'rateDinner', 'undo', 'setPantryStock', 'confirmBatch', 'addPantryItem',
   'updatePantryItem', 'removePantryItem', 'makeBatch', 'undoBatch', 'markMade', 'undoMade', 'editRecipe', 'updateRecipe',
-  'tickItem', 'clearItem', 'skipItem', 'updateItem', 'swapItem', 'removeItem', 'confirmReceipt', 'importConfirmReceipt', 'updateReceiptLine', 'removeReceipt',
+  'tickItem', 'clearItem', 'skipItem', 'updateItem', 'swapItem', 'removeItem', 'mergeItems', 'answerCheck',
+  'saveReceipt', 'updateReceipt', 'confirmReceipt', 'importConfirmReceipt', 'updateReceiptLine', 'setReceiptCategory', 'confirmName', 'removeReceipt',
 ])
 
 /** Reconcile generated needs caused by this change. Existing requests for manual review stay pending. */
