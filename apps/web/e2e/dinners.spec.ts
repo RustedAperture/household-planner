@@ -1001,7 +1001,15 @@ test('recipe planning fits missing and multiple photos on phone and desktop', as
       await expect(heading).toBeVisible()
       const images = card.locator('img')
       await expect(images).toHaveCount(count)
-      if (count > 1) await expect.poll(() => images.evaluateAll((nodes) => nodes.every((n) => getComputedStyle(n).clipPath.startsWith('polygon')))).toBe(true)
+      if (count > 1) {
+        await expect.poll(() => images.first().evaluate((image) => {
+          const points = getComputedStyle(image).clipPath.match(/^polygon\((.*)\)$/)?.[1]?.split(',')
+          if (!points) return 0
+          const topRight = parseFloat(points[1]!)
+          const bottomRight = parseFloat(points[2]!)
+          return Math.atan2(image.clientHeight, Math.abs(topRight - bottomRight)) * 180 / Math.PI
+        })).toBeCloseTo(60, 1)
+      }
       const [cardBox, textBox] = await Promise.all([card.boundingBox(), heading.boundingBox()])
       expect(textBox!.x + textBox!.width).toBeLessThan(cardBox!.x + cardBox!.width)
     }

@@ -25,15 +25,17 @@ export function MealPhoto({ photoIds, className }: { photoIds: string[]; classNa
   }, [])
   const photos = photoIds.filter((id) => !missing.includes(id))
   const { width, height } = size
+  // Scaling the height lets the 60° dividers reuse the equal-area calculation for 45°.
+  const projectedHeight = height / Math.tan(60 * Math.PI / 180)
   return (
     <div ref={frame} aria-hidden className={cn('pointer-events-none overflow-hidden', className)}>
       {photos.map((id, i) => {
-        const start = cut(width, height, i / photos.length)
-        const end = cut(width, height, (i + 1) / photos.length)
+        const start = cut(width, projectedHeight, i / photos.length)
+        const end = cut(width, projectedHeight, (i + 1) / photos.length)
         return <img key={i} src={`/api/photos/${id}`} alt="" className="absolute inset-0 size-full object-cover"
           onError={() => setMissing((ids) => [...ids, id])}
           style={photos.length > 1 && width && height ? {
-            clipPath: `polygon(${start}px 0,${end}px 0,${end - height}px 100%,${start - height}px 100%)`,
+            clipPath: `polygon(${start}px 0,${end}px 0,${end - projectedHeight}px 100%,${start - projectedHeight}px 100%)`,
             objectPosition: `${100 * (i + 0.5) / photos.length}% center`,
           } : undefined}
         />

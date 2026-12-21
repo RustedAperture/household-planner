@@ -19,7 +19,7 @@ The first recipe checked is Main. Show its badge and offer Make main on other ch
 
 ## 2. Display and cooking
 
-Put Main first in the meal name, 45° photo split and recipe tabs. Keep the others in selection order. Give each photo equal area. Open dinner shows the day's recipes together using the current cooking view. Preserve day-only edits, servings, notes, prep alerts, timers, cooking history and recipe ratings.
+Put Main first in the meal name, 60° photo split and recipe tabs. Keep the others in selection order. Give each photo equal area. Open dinner shows the day's recipes together using the current cooking view. Preserve day-only edits, servings, notes, prep alerts, timers, cooking history and recipe ratings.
 
 The main recipe supplies the day icon. Keep Protein, Vegetarian protein, Vegetarian, Carb and Easy. When saving, if the final main lacks a category, ask once and save the category on that recipe with the plan. Never require it for a side.
 

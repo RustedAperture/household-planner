@@ -52,7 +52,7 @@
 - [ ] Build the browser fixture with `pnpm build` before running Playwright, then run `pnpm test:browser dinners.spec.ts -g 'recipe picker'`. Expect the old dinner chooser to fail the scenario. Refresh the fixture after changes.
 - [ ] Adapt Food and PickDinner. Route Food to Recipes, preserving other food sections and legacy links. Reuse SearchField, Rows and CheckBox with recipeIds in tick order and mainRecipeId independent of filtering. Keep Add recipe, Change, Move, Clear and Eating out. Cancel returns to the draft. Submit planRecipes once after any required category choice.
 - [ ] Extend NewRecipe and EditRecipe with optional categories and Easy creation without ingredients or steps. Support optional tracked items. Preserve breakfast and snack recipe forms.
-- [ ] Render MealPhoto({photoIds}: {photoIds: string[]}) on home and detail. Filter missing photos. For equal areas at 45°, partition the card by x+y, solving each cut for its target fraction of the rectangle. Recompute on resize. Use the existing fallback for zero photos. Keep full accessible titles, Main first, and the current recipe tabs, timers, notes, prep and ratings.
+- [ ] Render MealPhoto({photoIds}: {photoIds: string[]}) on home and detail. Filter missing photos. Split at 60° from horizontal. Scale the height for the angle and solve each cut for its target fraction of the rectangle. Recompute on resize. Use the existing fallback for zero photos. Keep full accessible titles, Main first, and the current recipe tabs, timers, notes, prep and ratings.
 - [ ] Repeat the picker test. Capture mobile and wide views with zero, one, two and four photos, checking crop, contrast and long names. Commit as `Choose and open several recipes from a calendar day`.
 
 ### Task 3: Family meals
