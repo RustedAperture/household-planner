@@ -115,7 +115,7 @@ describe('previewing a budget change', () => {
       debtSplit: [{ lenderId: home.lenderId, weight: 10000 }],
     })
     expect(shown.changes[0]?.after).toBe('Maintain 80% of goal, 5% travel')
-    expect(shown.totals).toMatchObject({ savings: { after: 787_50 }, travel: { after: 52_50 } })
+    expect(shown.totals).toMatchObject({ savings: { after: 840_00 }, travel: { after: 52_50 } })
   })
 
   it('shows old and new values and totals, and changes nothing', () => {

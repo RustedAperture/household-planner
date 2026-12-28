@@ -507,6 +507,7 @@ describe('Home', () => {
       label: plan.label,
       plan: {
         netCents: plan.forecast!.savings.netCents,
+        goalSavingsCents: plan.forecast!.savings.goalSavingsCents,
         goalCents: 500_00,
         tone: plan.forecast!.savings.tone,
         extraCents: plan.forecast!.lenders.reduce((sum, l) => sum + l.totalCents, 0),

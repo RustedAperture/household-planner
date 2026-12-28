@@ -1,5 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test'
-import { formatMoney, formatSigned, splitForGoal } from '@planner/core/domain'
+import { allocateAvailable, formatMoney, formatSigned, splitForGoal } from '@planner/core/domain'
 import { expect, test } from './app'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -90,12 +90,16 @@ test('a bank correction is typed without a minus sign and saved as money out', a
 test('automatic mode sets the savings share that reaches the goal, leaving travel as it was', async ({ demo, browser }) => {
   const { page } = await demo.phone(browser, 'alex')
   const { month, plan, forecast } = demo.read('budgetPlan')
-  const expected = splitForGoal(forecast!.availableCents, forecast!.savings.netCents - forecast!.allocation.savings - forecast!.allocation.travel, plan!.split.travel, plan!.goalCents!)!
+  const automaticCents = forecast!.savings.goalSavingsCents - forecast!.allocation.savings
+  const expected = splitForGoal(forecast!.availableCents, automaticCents, plan!.split.travel, plan!.goalCents!)!
+  const allocation = allocateAvailable(forecast!.availableCents, expected.split, plan!.debtSplit)
   await page.goto(`/budget/settle?month=${month}`)
   await page.getByLabel('Maintain savings goal').check()
   await expect(page.getByLabel('More savings, percent')).toHaveValue(String(expected.split.savings / 100))
   await expect(page.getByLabel('Travel, percent')).toHaveValue(String(plan!.split.travel / 100))
   await expect(page.getByLabel('Extra debt payments, percent', { exact: true })).toHaveValue(String(expected.split.debt / 100))
+  await expect(page.getByText(/^Savings toward goal/)).toHaveText(`Savings toward goal${formatMoney(automaticCents + allocation.savings)}`)
+  await expect(page.getByText(/short of the target with travel protected/)).toHaveText(`${formatMoney(expected.shortCents)} short of the target with travel protected.`)
   await button(page, '40%').click()
   await button(page, 'Save').click()
   await expect.poll(() => demo.read('budgetPlan').plan!.split.targetPercent).toBe(40)
@@ -109,8 +113,8 @@ test('Home’s money card shows savings against the goal, extra to cards and wha
   const plan = money!.plan!
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Money' })).toBeVisible()
-  const toGoal = plan.netCents < plan.goalCents! ? `${formatMoney(plan.goalCents! - plan.netCents)} to the ${formatMoney(plan.goalCents!)} goal` : `${formatMoney(plan.netCents - plan.goalCents!)} over the goal`
-  await expect(page.getByRole('link', { name: /^Savings/ })).toContainText(formatMoney(plan.netCents))
+  const toGoal = plan.goalSavingsCents < plan.goalCents! ? `${formatMoney(plan.goalCents! - plan.goalSavingsCents)} to the ${formatMoney(plan.goalCents!)} goal` : `${formatMoney(plan.goalSavingsCents - plan.goalCents!)} over the goal`
+  await expect(page.getByRole('link', { name: /^Savings/ })).toContainText(formatMoney(plan.goalSavingsCents))
   await expect(page.getByRole('link', { name: /^Savings/ })).toContainText(toGoal)
   await expect(page.getByRole('link', { name: /^Extra to cards/ })).toContainText(formatMoney(plan.extraCents))
   await page.getByRole('link', { name: '1 bill to check' }).click()

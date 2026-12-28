@@ -109,13 +109,13 @@ export function allocateAvailable(availableCents: Cents, split: Split, debtSplit
   return { savings: savings!, travel: travel!, debt: debt!, lenders: new Map(debtSplit.map((d, i) => [d.lenderId, shares[i]!])) }
 }
 
-/** The smallest savings share that brings net savings to the goal, keeping travel's share, with extra debt payments taking the rest. Null when there is nothing to share. */
+/** The smallest share that reaches the goal through savings alone, keeping travel's share and giving the rest to debt. Null when there is nothing to share. */
 export function splitForGoal(availableCents: Cents, otherSavingsCents: Cents, travel: number, goalCents: Cents) {
   if (availableCents <= 0) return null
   const most = 10000 - travel
   const netAt = (savings: number) => {
-    const [toSavings, toTravel] = allocate(availableCents, [savings, travel, most - savings])
-    return otherSavingsCents + toSavings! + toTravel!
+    const [toSavings] = allocate(availableCents, [savings, travel, most - savings])
+    return otherSavingsCents + toSavings!
   }
   let [low, high] = [0, most]
   while (low < high) {
@@ -153,7 +153,7 @@ export function settleUp(
     const extraCents = extra.get(lenderId) ?? 0
     return { lenderId, purchasesCents, redeemedCents, overageCents: overage, extraCents, totalCents: purchasesCents + overage + extraCents }
   })
-  return { split, targetCents, overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
+  return { split, targetCents, goalSavingsCents: month.otherSavingsCents + allocation.savings, overageCents, availableCents, allocation, lenders, gapCents: Math.max(0, -availableCents) }
 }
 
 /** Every figure of a month's plan, worked out from its rows and the confirmed receipts. Nothing here is stored. */
@@ -219,7 +219,7 @@ export function forecast(input: ForecastInput) {
 
   const ofKind = (kind: RowKind) => sum(input.rows.filter((r) => r.kind === kind).map((r) => r.cents))
   const [automatic, returned] = [ofKind('saving'), ofKind('return')]
-  const { overageCents, availableCents, allocation, lenders, gapCents } = settleUp({ cashCents, reserves, excessCents: excess, advanceLenderId: input.advanceLenderId, goalCents: input.goalCents, otherSavingsCents: automatic - returned }, input)
+  const { overageCents, availableCents, allocation, lenders, gapCents, goalSavingsCents } = settleUp({ cashCents, reserves, excessCents: excess, advanceLenderId: input.advanceLenderId, goalCents: input.goalCents, otherSavingsCents: automatic - returned }, input)
   const { openings } = input
   const closes = {
     general: openings.general === null ? null : openings.general + automatic - input.investmentCents + allocation.savings - returned,
@@ -228,9 +228,9 @@ export function forecast(input: ForecastInput) {
     // Money set aside for bills to come is already spoken for, so it stays out of net savings and their sum.
     pool: openings.pool === null ? null : openings.pool + ofKind('aside') - ofKind('fromPool'),
   }
-  const netCents = automatic + allocation.savings + allocation.travel - returned
+  const netCents = goalSavingsCents + allocation.travel
   const low = input.lowCents ?? 0
-  const tone = input.goalCents === null ? null : input.goalCents <= low ? Number(netCents >= input.goalCents) : Math.min(1, Math.max(0, (netCents - low) / (input.goalCents - low)))
+  const tone = input.goalCents === null ? null : input.goalCents <= low ? Number(goalSavingsCents >= input.goalCents) : Math.min(1, Math.max(0, (goalSavingsCents - low) / (input.goalCents - low)))
 
   return {
     halves,
@@ -246,7 +246,7 @@ export function forecast(input: ForecastInput) {
     allocation,
     lenders,
     gapCents,
-    savings: { netCents, closes, sumCents: closes.general === null || closes.investment === null || closes.travel === null ? null : closes.general + closes.investment + closes.travel, tone },
+    savings: { netCents, goalSavingsCents, closes, sumCents: closes.general === null || closes.investment === null || closes.travel === null ? null : closes.general + closes.investment + closes.travel, tone },
     incompleteReceiptIds: [...incomplete],
   }
 }

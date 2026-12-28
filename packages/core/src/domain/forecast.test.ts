@@ -30,12 +30,12 @@ const groceries = (cents: number, extra: Partial<SpendLine> = {}) => line(cents,
 
 describe('the month-end split', () => {
   it.each([
-    [0, 0, 400_00, 100_00],
-    [50_00, 0, 400_01, 49_99],
-    [0, 50_00, 400_01, 49_99],
-    [80_00, 60_00, 360_00, 0],
+    [0, 0, 400_00, 90_00],
+    [50_00, 0, 400_01, 42_49],
+    [0, 50_00, 400_01, 42_49],
+    [80_00, 60_00, 357_00, 0],
     [200_00, 0, 300_00, 0],
-  ])('maintains an 80% target with a %i bill and %i receipt', (bill, receipt, net, debt) => {
+  ])('applies an 80% target with a %i bill and %i receipt', (bill, receipt, goalSavings, debt) => {
     const result = forecast(plan({
       rows: [row('income', 500_00), row('saving', 300_00), row('bill', bill)],
       lines: [line(receipt)],
@@ -43,7 +43,8 @@ describe('the month-end split', () => {
       split: { savings: 4500, travel: 500, debt: 5000, targetPercent: 80 },
       debtSplit: [{ lenderId: 'bank-a', weight: 10000 }],
     }))
-    expect(result.savings.netCents).toBe(net)
+    expect(result.savings.goalSavingsCents).toBe(goalSavings)
+    expect(result.savings.netCents).toBe(goalSavings + result.allocation.travel)
     expect(result.allocation.debt).toBe(debt)
     expect(result.allocation.travel).toBe(Math.round(result.availableCents * 0.05))
   })
@@ -179,11 +180,11 @@ describe('chequing and savings', () => {
       split: { savings: 5000, travel: 5000, debt: 0 },
       investmentCents: 100_00,
       openings: { general: 1000_00, investment: 2000_00, travel: 500_00, pool: null },
-      goalCents: 600_00,
+      goalCents: 700_00,
       lowCents: 200_00,
     }))
     expect(result.allocation).toEqual({ savings: 375_00, travel: 375_00, debt: 0 })
-    expect(result.savings).toEqual({ netCents: 300_00 + 375_00 + 375_00 - 50_00, closes: { general: 1000_00 + 200_00 + 375_00 - 50_00, investment: 2100_00, travel: 875_00, pool: null }, sumCents: 1525_00 + 2100_00 + 875_00, tone: 1 })
+    expect(result.savings).toEqual({ netCents: 1000_00, goalSavingsCents: 625_00, closes: { general: 1525_00, investment: 2100_00, travel: 875_00, pool: null }, sumCents: 4500_00, tone: 0.85 })
   })
 
   it('takes money set aside out of chequing into the pool, never into savings', () => {
@@ -212,9 +213,10 @@ describe('missing payment details', () => {
 
 describe('reaching the savings goal', () => {
   it.each([
-    ['reaches it exactly', 300_00, 1000_00, { split: { savings: 1500, travel: 500, debt: 8000 }, shortCents: 0 }],
-    ['gives everything to the cards when already over it', 600_00, 1000_00, { split: { savings: 0, travel: 500, debt: 9500 }, shortCents: 0 }],
-    ['says how short it is when even all of it is not enough', 0, 100_00, { split: { savings: 9500, travel: 500, debt: 0 }, shortCents: 400_00 }],
+    ['reaches it exactly', 300_00, 1000_00, { split: { savings: 2000, travel: 500, debt: 7500 }, shortCents: 0 }],
+    ['rounds up to the smallest share that covers the goal', 300_00, 753_20, { split: { savings: 2656, travel: 500, debt: 6844 }, shortCents: 0 }],
+    ['gives the rest to the cards when already over it', 600_00, 1000_00, { split: { savings: 0, travel: 500, debt: 9500 }, shortCents: 0 }],
+    ['reports the shortfall when the goal would need the travel money', 0, 500_00, { split: { savings: 9500, travel: 500, debt: 0 }, shortCents: 25_00 }],
   ])('%s', (_, otherSavingsCents, availableCents, expected) => {
     expect(splitForGoal(availableCents, otherSavingsCents, 500, 500_00)).toEqual(expected)
   })

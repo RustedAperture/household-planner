@@ -283,15 +283,16 @@ function MoneyRow({ money }: { money: NonNullable<HomeData['money']> }) {
     ...plan.incomplete.map((r) => ({ href: `/receipt?id=${r.receiptId}`, text: `Say how ${r.title} was paid` })),
   ]
   const goal = plan.goalCents
+  const savings = goal !== null && goal > 0 ? plan.goalSavingsCents : plan.netCents
   const tile = '-mx-2 flex min-w-0 flex-1 flex-col gap-1 rounded-[10px] px-2 py-1.5 text-inherit no-underline'
   return (
     <>
       <div className="mt-1 flex gap-4 border-t pt-1.5">
         <Link href={settleHref(month)} className={tile}>
           <span className="flex items-center gap-1 text-sm font-medium">Savings{plan.isFinal ? '' : ', not final'}<Forward /></span>
-          <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: plan.tone === null ? 'transparent' : toneColour(plan.tone) }} /><span className="money text-lg font-semibold">{formatMoney(plan.netCents)}</span></span>
-          {goal !== null && goal > 0 && <Bar isThin parts={[{ share: Math.max(0, plan.netCents) / goal, tone: 'fill' }]} />}
-          {goal !== null && goal > 0 && !isShort && <span className="text-xs text-muted-foreground tabular-nums">{plan.netCents < goal ? `${formatMoney(goal - plan.netCents)} to the ${formatMoney(goal)} goal` : `${formatMoney(plan.netCents - goal)} over the goal`}</span>}
+          <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: plan.tone === null ? 'transparent' : toneColour(plan.tone) }} /><span className="money text-lg font-semibold">{formatMoney(savings)}</span></span>
+          {goal !== null && goal > 0 && <Bar isThin parts={[{ share: Math.max(0, savings) / goal, tone: 'fill' }]} />}
+          {goal !== null && goal > 0 && !isShort && <span className="text-xs text-muted-foreground tabular-nums">{savings < goal ? `${formatMoney(goal - savings)} to the ${formatMoney(goal)} goal` : `${formatMoney(savings - goal)} over the goal`}</span>}
         </Link>
         <Link href={settleHref(month)} className={tile}>
           <span className="flex items-center gap-1 text-sm font-medium">Extra to cards{plan.isFinal ? '' : ', not final'}<Forward /></span>

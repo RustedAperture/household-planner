@@ -74,7 +74,7 @@ export function Totals({ data }: { data: PlanData }) {
   return (
     <div className="grid grid-cols-2 gap-2.5 wide:gap-6">
       <Link href={settleHref(data.month)} className={tile}>
-        <span className="text-sm text-muted-foreground">Savings{notFinal}</span>
+        <span className="text-sm text-muted-foreground">{forecast.allocation.travel > 0 ? 'Savings & travel' : 'Savings'}{notFinal}</span>
         <span className="flex items-center gap-2"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: tone === null ? 'transparent' : toneColour(tone) }} /><span className="money text-[19px] font-semibold">{formatMoney(forecast.savings.netCents)}</span></span>
       </Link>
       <Link href={settleHref(data.month)} className={tile}>
@@ -236,7 +236,7 @@ function SettleForm({ data }: { data: PlanData }) {
   const chosen = isReady && (isAutomatic || isDebtValid) ? { split: parts as Split, debtSplit: !isDebtValid ? plan.debtSplit : debtSplit as { lenderId: string; weight: number }[], overageReductionCents: reductionCents!, redemptions: redemptions.filter((r) => r.cents! > 0) as { lenderId: string; cents: number }[] } : plan
   const advanceLenderId = data.cards.find((c) => c.id === plan.advanceCardId)?.lenderId ?? null
   const shown = settleUp({ cashCents: forecast.cashCents, reserves: new Map(forecast.reserves.map((r) => [r.lenderId, r.cents])), excessCents: forecast.excessCents, advanceLenderId, otherSavingsCents, goalCents: plan.goalCents }, chosen)
-  const netCents = otherSavingsCents + shown.allocation.savings + shown.allocation.travel
+  const netCents = shown.goalSavingsCents + shown.allocation.travel
   const extraCents = shown.lenders.reduce((sum, l) => sum + l.totalCents, 0)
   const lenderName = (id: string) => data.lenders.find((l) => l.id === id)?.name ?? 'A removed lender'
   const isChanged = JSON.stringify(chosen) !== JSON.stringify({ split: plan.split, debtSplit: plan.debtSplit, overageReductionCents: plan.overageReductionCents, redemptions: savedRedemptions })
@@ -250,7 +250,7 @@ function SettleForm({ data }: { data: PlanData }) {
       <Body className="gap-4">
         {!data.isFinal && <p role="status" className="rounded-xl bg-warning px-4 py-3 font-medium text-warning-foreground">Not final yet: {[...data.setupIssues.map((issue) => SETUP_ALERTS[issue].toLowerCase()), ...(data.incomplete.length > 0 ? [`say how ${plural(data.incomplete.length, 'receipt')} ${data.incomplete.length === 1 ? 'was' : 'were'} paid`] : [])].join(', ')}.</p>}
         <div className="sticky top-0 z-10 -mx-1 grid grid-cols-2 gap-2.5 bg-background wide:gap-6 px-1 pb-1">
-          <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Savings</span><span className="money text-[19px] font-semibold">{formatMoney(netCents)}</span></Card>
+          <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">{shown.allocation.travel > 0 ? 'Savings & travel' : 'Savings'}</span><span className="money text-[19px] font-semibold">{formatMoney(netCents)}</span></Card>
           <Card className="gap-0.5 px-4 py-2.5"><span className="text-sm text-muted-foreground">Extra payments</span><span className="money text-[19px] font-semibold">{formatMoney(extraCents)}</span></Card>
         </div>
         <Columns>
@@ -292,9 +292,9 @@ function SettleForm({ data }: { data: PlanData }) {
                         </div>
                       </>}
                       <div className="flex justify-between text-sm text-muted-foreground">Net automatic savings<span>{formatMoney(otherSavingsCents)}</span></div>
-                      <div className="flex justify-between text-sm text-muted-foreground">Extra incl. travel<span>{formatMoney(shown.allocation.savings + shown.allocation.travel)}</span></div>
-                      <div className="flex justify-between border-t pt-2 font-semibold">Projected savings<span>{formatMoney(netCents)}</span></div>
-                      {netCents < shown.targetCents && <p role="status" className="text-sm text-warning-foreground">{formatMoney(shown.targetCents - netCents)} short of the target with travel protected.</p>}
+                      <div className="flex justify-between text-sm text-muted-foreground">More savings<span>{formatMoney(shown.allocation.savings)}</span></div>
+                      <div className="flex justify-between border-t pt-2 font-semibold">Savings toward goal<span>{formatMoney(shown.goalSavingsCents)}</span></div>
+                      {shown.goalSavingsCents < shown.targetCents && <p role="status" className="text-sm text-warning-foreground">{formatMoney(shown.targetCents - shown.goalSavingsCents)} short of the target with travel protected.</p>}
                     </>
                   )}
                 </Card>

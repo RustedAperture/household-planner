@@ -72,6 +72,7 @@ function moneyOf(db: Reader, householdId: string, now: number) {
     label: monthName(`${month}-01`),
     plan: found && {
       netCents: found.forecast.savings.netCents,
+      goalSavingsCents: found.forecast.savings.goalSavingsCents,
       goalCents: found.plan.goalCents,
       tone: found.forecast.savings.tone,
       extraCents: found.forecast.lenders.reduce((sum, l) => sum + l.totalCents, 0),
