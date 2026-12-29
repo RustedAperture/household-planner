@@ -93,3 +93,11 @@ On the server, put `docker compose exec household-planner` in front. In this fol
 | `pnpm types` | Type check |
 | `pnpm test` | Rules, services, backup and import |
 | `pnpm build && pnpm test:browser` | The real app in Chromium, with two phones and no signal |
+
+## License
+
+Household Planner is licensed under the [GNU Affero General Public License, version 3 only](LICENSE).
+
+The published Docker image includes the license and records the source repository and exact commit in its OCI labels.
+
+If you modify the app and let people use it over a network, offer those users the corresponding source for the version they're using. Pull requests with improvements are welcome.

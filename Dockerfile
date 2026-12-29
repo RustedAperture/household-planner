@@ -16,6 +16,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 \
     HOME=/home/node DATA_DIR=/data BACKUP_DIR=/data/backups MIGRATIONS_DIR=/app/migrations
 COPY --from=build /src/apps/web/.next/standalone /app
 COPY --from=build /src/packages/database/migrations /app/migrations
+COPY LICENSE /app/LICENSE
 COPY --chmod=0755 scripts/as-node.sh /usr/local/bin/as-node
 RUN printf '#!/bin/sh\nexec as-node node /app/planner/planner.mjs "$@"\n' > /usr/local/bin/planner \
     && chmod +x /usr/local/bin/planner \
