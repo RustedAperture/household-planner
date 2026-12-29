@@ -11,7 +11,7 @@ import { toast } from '@/client/toast'
 import { Body, Column, Columns, DINNER_TYPES, Footer, PAGE, Photo, Screen, Top, Waiting, type DinnerType } from '@/components/parts'
 import { PhotoField } from '@/components/photo-field'
 import { Grip, moved, useReorder } from '@/components/reorder'
-import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, Switch, TextArea, WordList } from '@/components/ui'
+import { Button, Choose, cn, Confirm, Field, IconButton, Input, Section, Segments, Sheet, Stepper, StepperRow, SwitchRow, TextArea, WordList } from '@/components/ui'
 import { LabelInput, nextLabel, RecipeChoices } from './recipe-parts'
 
 interface IngredientRow {
@@ -617,7 +617,7 @@ function RecipeForm({ opened, day, forDraft }: {
             <Field label="Name"><Input required maxLength={120} value={about.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             {!day && <>
               <Field label="Category"><Choose label="Category" value={about.category ?? ''} options={[{ value: '', label: 'None' }, ...(Object.keys(DINNER_TYPES) as DinnerType[]).map((value) => ({ value, label: value }))]} onChange={(value) => set({ category: value || null })} /></Field>
-              {about.category === 'Easy' && <Switch label="Track stock" isOn={about.isStockTracked} onChange={(isStockTracked) => set({ isStockTracked })} />}
+              {about.category === 'Easy' && <SwitchRow label="Track stock" isOn={about.isStockTracked} onChange={(isStockTracked) => set({ isStockTracked })} />}
             </>}
             {!opened && <Field label="Servings"><Input type="number" inputMode="decimal" required min={0.5} max={50} step="any" value={servings} onChange={(e) => setServings(e.target.value)} /></Field>}
             <WordList label="Tags" values={tags} onChange={setTags} options={tagsOf((library.data ?? []).filter((r) => r.id !== recipeId))} maxLength={40} />
