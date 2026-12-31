@@ -1,5 +1,5 @@
 import { schema, type CookedRecipe } from '@planner/database'
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, lt, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   addDays,
@@ -480,6 +480,23 @@ export const queries = {
       const made: CookedRecipe[] = planned.cooked
         ? cookedRecipes(planned.cooked, d.id)
         : dayRecipes(recipeRows(db, householdId), planned, d).map(({ recipeId, label, name, recipe: fresh }) => ({ recipeId, label, name, recipe: fresh, fromBatch: 0 }))
+      const previousRatings: Record<string, number> = {}
+      let previousRating: number | null = null
+      // A saved form has a ratings map, even when the household cleared every star.
+      if (planned.cookedAt && planned.ratings === null && planned.rating === null) {
+        if (isEasy) {
+          previousRating = db.select({ rating: plannedDinner.rating }).from(plannedDinner)
+            .where(and(eq(plannedDinner.householdId, householdId), eq(plannedDinner.dinnerId, d.id),
+              lt(plannedDinner.day, planned.day), isNotNull(plannedDinner.cookedAt), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.rating)))
+            .orderBy(desc(plannedDinner.day)).limit(1).get()?.rating ?? null
+        } else {
+          const previous = recipeRatings(db, householdId, planned.day)
+          for (const { recipeId } of made) {
+            const stars = previous.get(recipeId)
+            if (stars) previousRatings[recipeId] = stars
+          }
+        }
+      }
       const foods = [
         ...(isEasy ? [easyFood(db, householdId, d)] : []),
         ...made.flatMap((r) => [...r.recipe.ingredients.map((i) => foodKey(i.food)), ...(r.readyMadeShortfall ? [r.readyMadeShortfall.foodKey] : [])]),
@@ -498,6 +515,8 @@ export const queries = {
         isRecipeMeal: planned.mainRecipeId !== null,
         leftovers: planned.leftovers ?? [],
         isCooked: planned.cookedAt !== null,
+        previousRating,
+        previousRatings,
         rating: planned.rating,
         recipes: isEasy ? [] : made.map(({ recipeId, label, name }) => ({ recipeId, label, name, rating: planned.ratings?.[recipeId] ?? null })),
         note: planned.note,

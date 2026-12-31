@@ -1015,3 +1015,30 @@ test('recipe planning fits missing and multiple photos on phone and desktop', as
     }
   }
 })
+
+test('finishing cooking pre-fills the last recipe rating and saves it untouched', async ({ app, browser }) => {
+  const { dinnerId, recipeId } = addPasta(app)
+  const { today } = app.read('home')
+  for (const [offset, stars] of [[-2, 2], [-1, 4]] as const) {
+    const { plannedId } = app.run('planDinner', { day: addDays(today, offset), dinnerId })
+    app.run('markCooked', { plannedId })
+    app.run('rateDinner', { plannedId, ratings: { [recipeId]: stars } })
+  }
+  app.run('updateRecipe', { recipeId, category: 'Carb' })
+  const { page } = await app.phone(browser, 'alex')
+  await page.getByRole('link', { name: 'Add recipe', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Garlic pasta' }).click()
+  await button(page, 'Add recipe').click()
+  await page.getByRole('link', { name: 'Start cooking' }).click()
+  await button(page, 'Rate dinner').click()
+  await expect(page.getByRole('radio', { name: '4 out of 5' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'No', exact: true })).toBeChecked()
+  if (process.env.RATING_SCREENSHOT) await page.screenshot({ path: process.env.RATING_SCREENSHOT, scale: 'css' })
+  await button(page, 'Save').click()
+  await expect(page.getByRole('link', { name: 'Change rating' })).toBeVisible()
+  expect(app.read('home').days.find((d) => d.day === today)?.planned?.rating).toBe(4)
+  await page.getByRole('link', { name: 'Change rating' }).click()
+  await page.getByRole('radio', { name: '1 out of 5', exact: true }).click()
+  await button(page, 'Save').click()
+  await expect.poll(() => app.read('recipe', { recipeId }).recipe.rating).toBe(1)
+})

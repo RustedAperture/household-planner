@@ -1,5 +1,5 @@
 import { schema, type DinnerRecipe } from '@planner/database'
-import { and, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm'
 import { dayIn, foodKey, planBatches, recipeForDay, type Day, type DayChange, type DayRecipe, type DinnerToCook, type PlannedRecipe, type RecipeStock } from '../domain'
 import type { Reader, Row } from './change'
 import { orderedRecipes, plannedBetween, type DinnerRow, type PlannedRow } from './dinners'
@@ -122,16 +122,20 @@ export function dinnersToCook(db: Reader, householdId: string, first: Day, last:
   )
 }
 
-/** Each recipe's stars: the average of every time it was rated, rounded to a whole star. */
-export function recipeRatings(db: Reader, householdId: string): Map<string, number> {
-  const rated = new Map<string, number[]>()
+/** Latest rated meal per recipe, optionally limited to meals before a given day. */
+export function recipeRatings(db: Reader, householdId: string, beforeDay?: string): Map<string, number> {
+  const rated = new Map<string, number>()
   const rows = db
     .select({ ratings: plannedDinner.ratings })
     .from(plannedDinner)
-    .where(and(eq(plannedDinner.householdId, householdId), isNotNull(plannedDinner.cookedAt), isNull(plannedDinner.removedAt), isNotNull(plannedDinner.ratings)))
+    .where(and(eq(plannedDinner.householdId, householdId), isNotNull(plannedDinner.cookedAt), isNull(plannedDinner.removedAt),
+      isNotNull(plannedDinner.ratings), beforeDay ? lt(plannedDinner.day, beforeDay) : undefined))
+    .orderBy(desc(plannedDinner.day))
     .all()
   for (const { ratings } of rows) {
-    for (const [recipeId, stars] of Object.entries(ratings ?? {})) if (typeof stars === 'number') rated.set(recipeId, [...(rated.get(recipeId) ?? []), stars])
+    for (const [recipeId, stars] of Object.entries(ratings ?? {})) {
+      if (typeof stars === 'number' && !rated.has(recipeId)) rated.set(recipeId, stars)
+    }
   }
-  return new Map([...rated].map(([recipeId, all]) => [recipeId, Math.round(all.reduce((a, b) => a + b, 0) / all.length)]))
+  return rated
 }

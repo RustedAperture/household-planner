@@ -426,6 +426,8 @@ export const dinnerMutations = {
     area: 'dinners',
     input: z.object({
       plannedId: id,
+      previousRating: stars.optional(),
+      previousRatings: z.record(id, stars).optional(),
       /** Stars for the recipes named; the others keep theirs. Null clears one. */
       ratings: z.record(id, stars.nullable()).optional(),
       /** Stars for an easy dinner, which counts only for one. */
@@ -447,9 +449,11 @@ export const dinnerMutations = {
       // An app from before recipes had their own stars still sends one rating for the whole dinner.
       if (!isEasy && input.rating !== undefined) throw new RuleError('bad-input', 'Rate each recipe of this dinner, not the dinner. An app open since before recipes needs reloading.')
       const cooked = new Set(cookedRecipes(planned.cooked!, planned.dinnerId ?? planned.id).map((r) => r.recipeId))
-      if (Object.keys(input.ratings ?? {}).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
-      const ratings = Object.fromEntries(Object.entries({ ...planned.ratings, ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
-      const rating = input.rating === undefined ? planned.rating : input.rating
+      if (Object.keys({ ...input.previousRatings, ...input.ratings }).some((recipeId) => !cooked.has(recipeId))) throw new RuleError('bad-input', 'Rate only the recipes cooked that day.')
+      // Another phone may have saved or cleared the stars while this form was open.
+      const isFirstSave = planned.ratings === null && planned.rating === null
+      const ratings = Object.fromEntries(Object.entries({ ...(isFirstSave ? input.previousRatings : planned.ratings), ...input.ratings }).filter((entry): entry is [string, number] => entry[1] !== null))
+      const rating = input.rating === undefined ? (isFirstSave ? input.previousRating ?? null : planned.rating) : input.rating
       change.update('plannedDinner', planned.id, { ratings, rating: isEasy ? rating : null, note: input.note ?? planned.note })
       if (input.leftovers) {
         refuseRepeats(input.leftovers)

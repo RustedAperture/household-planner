@@ -296,6 +296,39 @@ describe('rating', () => {
     return { home, fries, burgers, plannedId: plannedId!, tacosMain: mainOf(tacos), burgersMain: mainOf(burgers) }
   }
 
+  it('suggests only shared recipes and preserves a newer save from another phone', () => {
+    const { home, fries, plannedId, tacosMain, burgers } = cookedTacos()
+    home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: 3 } })
+    const [next] = plan(home, burgers, '2026-12-02')
+    home.setNow(NOON + DAY)
+    cook(home, next!)
+    const form = () => read(home.db, home.alex, 'rating', { plannedId: next! }, home.now)
+    const { previousRatings } = form()
+    expect(previousRatings).toEqual({ [fries]: 3 })
+    home.run(home.alex, 'rateDinner', { plannedId: next!, ratings: { [fries]: 1 } })
+    home.run(home.alex, 'rateDinner', { plannedId: next!, previousRatings })
+    expect(form()).toMatchObject({ previousRatings: {}, recipes: [{ rating: null }, { rating: 1 }] })
+    expect(read(home.db, home.alex, 'recipe', { recipeId: fries }, home.now).recipe.rating).toBe(1)
+    expect(read(home.db, home.alex, 'rating', { plannedId }, home.now).recipes[1]?.rating).toBe(3)
+  })
+
+  it('keeps an easy dinner unrated after clearing the previous stars', () => {
+    const { home } = cookedTacos()
+    const dinnerId = randomUUID()
+    home.run(home.alex, 'addEasyDinner', { dinnerId, name: 'Fish sticks' })
+    const [first, next] = plan(home, dinnerId, '2026-12-02', '2026-12-03')
+    home.setNow(NOON + 2 * DAY)
+    cook(home, first!)
+    home.run(home.alex, 'rateDinner', { plannedId: first!, rating: 4 })
+    cook(home, next!)
+    const form = () => read(home.db, home.alex, 'rating', { plannedId: next! }, home.now)
+    expect(form().previousRating).toBe(4)
+    home.run(home.alex, 'rateDinner', { plannedId: next!, previousRating: 4 })
+    expect(form().rating).toBe(4)
+    home.run(home.alex, 'rateDinner', { plannedId: next!, rating: null })
+    expect(form()).toMatchObject({ previousRating: null, rating: null })
+  })
+
   it('rates each recipe cooked that day', () => {
     const { home, fries, plannedId, tacosMain } = cookedTacos()
     home.run(home.alex, 'rateDinner', { plannedId, ratings: { [tacosMain]: 5, [fries]: null }, note: 'Crispy' })

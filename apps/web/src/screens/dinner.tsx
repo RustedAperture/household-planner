@@ -291,8 +291,7 @@ function StarRow({ label, isShown, value, onChange }: { label: string; isShown?:
 }
 
 function RateForm({ data }: { data: QueryResult<'rating'> }) {
-  const [rating, setRating] = useState(data.rating)
-  const [isRated, setIsRated] = useState(false)
+  const [rating, setRating] = useState<number | null>()
   // Only the recipes this person rated; the server keeps the stars of the rest.
   const [given, setGiven] = useState(new Map<string, number | null>())
   const [note, setNote] = useState(data.note)
@@ -303,8 +302,8 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
   const [isLeftoversEdited, setIsLeftoversEdited] = useState(false)
   const rate = useChange('rateDinner')
   const stars = () => data.isEasy
-    ? (isRated ? { rating } : {})
-    : (given.size > 0 ? { ratings: Object.fromEntries(given) } : {})
+    ? (rating !== undefined ? { rating } : { previousRating: data.previousRating ?? undefined })
+    : { previousRatings: data.previousRatings, ratings: Object.fromEntries(given) }
   const editLeftover = (recipeId: string, entry: Omit<(typeof leftovers)[number], 'recipeId'> | null) => {
     setIsLeftoversEdited(true)
     setLeftovers((current) => {
@@ -318,8 +317,8 @@ function RateForm({ data }: { data: QueryResult<'rating'> }) {
       <Body className="gap-[22px]">
         <Columns>
           <Column>
-            {data.isEasy ? <StarRow label="Rating" value={rating} onChange={(next) => { setRating(next); setIsRated(true) }} /> : data.recipes.map((r) => (
-              <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
+            {data.isEasy ? <StarRow label="Rating" value={rating === undefined ? data.rating ?? data.previousRating : rating} onChange={setRating} /> : data.recipes.map((r) => (
+              <StarRow key={r.recipeId} isShown label={`${r.label}: ${r.name}`} value={given.has(r.recipeId) ? given.get(r.recipeId)! : r.rating ?? data.previousRatings[r.recipeId] ?? null} onChange={(next) => setGiven(new Map(given).set(r.recipeId, next))} />
             ))}
             {data.recipes.length > 0 && <Section title="Any leftovers?">
               <Segments label="Any leftovers?" options={['No', 'Yes'] as const} value={isLeftoversSelected ? 'Yes' : 'No'}
