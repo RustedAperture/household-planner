@@ -7,7 +7,7 @@ import { db } from './db'
 import { env } from './env'
 import { isFileHost } from './file-hosts'
 import { apply } from './http'
-import { fetchFor, photoFrom } from './recipe-source'
+import { fetchFor, photoFrom, savedRecipe } from './recipe-source'
 import { PublicFetchError } from './public-fetch'
 import { isAllowed } from './limits'
 import { MAX_PHOTO_BYTES, isPhotoSaved, openPhoto, savePhoto } from './photos'
@@ -16,6 +16,7 @@ const INSTRUCTIONS = `This is one household's dinner, shopping, pantry, receipt 
 
 - Start with get_overview. It has today's date, the plan, the weekly plan, favourites and what the household wants you to know.
 - All money is in whole cents. Dates are YYYY-MM-DD. Ids come from the read tools.
+- Use import_recipe to save a new recipe from a URL. If it fails, tell the person before trying manual entry.
 - Use list_recipes and plan_recipes to plan a day. Pick one main recipe and keep the rest in selection order. Ask for a category only if the main recipe has none. Use preview_recipe_stock for the suggested portions and any other dates that change.
 - Recipe plans update affected open shopping lists and preserve manual edits and purchases when shopping access is enabled. Use get_shopping_list to see the result. Use preview_list_changes and remake_list with permission for any remaining changes.
 - Record leftovers with rate_dinner only when someone gives the recipe, location and amount. Amounts are in family meals and can include halves.
@@ -221,6 +222,18 @@ async function addPhoto(actor: Actor, { receiptId, dinnerId, recipeId, photo, im
   }
 }
 
+async function recipeAt(url: string) {
+  try {
+    const page = await fetchFor(url)
+    const source = readRecipePage(page.body.toString('utf8'), page.url)
+    if (!source) throw new RuleError('no-recipe', 'No readable recipe found.')
+    return source
+  } catch (error) {
+    if (error instanceof PublicFetchError) throw new RuleError('bad-source', 'Could not read the recipe source.')
+    throw error
+  }
+}
+
 const handler = createMcpHandler(
   ({ authInfo }) => {
     const actor = authInfo!.extra!.actor as Actor
@@ -241,21 +254,32 @@ const handler = createMcpHandler(
       (args) => attempt(() => addPhoto(actor, args)),
     )
     server.registerTool(
+      'import_recipe',
+      { description: 'Save a new recipe from a public URL, including ingredients, steps and any available photo. Returns the existing recipeId for a saved link.', inputSchema: z.object({ url: z.url({ protocol: /^https?$/ }).max(2000), retryKey: retryKey.optional() }), annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+      ({ url, retryKey }) => attempt(async () => {
+        if (!read(db(), actor, 'settings', {}).agentAccess.dinners) return refused('Recipe changes are disabled in Agent settings.')
+        const saved = savedRecipe(actor, url)
+        if (saved) return said({ recipeId: saved.id, isAlreadySaved: true })
+        const recipe = await recipeAt(url)
+        if (!recipe.name || !recipe.ingredients.length || !recipe.steps.length) return refused('The page needs a recipe name, ingredients and instructions.')
+        const photoId = await photoFrom(actor, recipe.imageUrl)
+        const existing = savedRecipe(actor, url)
+        if (existing) return said({ recipeId: existing.id, isAlreadySaved: true })
+        return write(actor, WRITES.add_recipe!, {
+          retryKey: retryKey ?? randomUUID(), name: recipe.name, sourceUrl: url, source: recipe.source,
+          servings: recipe.servings ?? undefined, note: recipe.note, photoId,
+          recipe: { ingredients: recipe.ingredients, steps: recipe.steps.map((text) => ({ text })) },
+        })
+      }),
+    )
+    server.registerTool(
       'reimport_recipe',
       { description: 'First omit confirmation to preview source changes. Show the changes to the person and ask before applying to all dinners. Only after approval send only the approved fields in accept and the returned confirmation with the same seenRev from get_recipe.', inputSchema: z.object({ recipeId: id, seenRev: z.int().nonnegative(), confirmation: z.string().min(1).optional(), accept: z.array(z.enum(['steps', 'photo', 'ingredients'])).min(1).optional(), retryKey }), annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true } },
       ({ recipeId, seenRev, confirmation, accept, retryKey }) => attempt(async () => {
         if (!read(db(), actor, 'settings', {}).agentAccess.dinners) return refused('Recipe changes are disabled in Agent settings.')
         const { recipe, ingredients, steps, usedIn } = read(db(), actor, 'recipe', { recipeId })
         if (!recipe.sourceUrl) return refused('This recipe has no source link.')
-        let page
-        try {
-          page = await fetchFor(recipe.sourceUrl)
-        } catch (error) {
-          if (error instanceof PublicFetchError) return refused('Could not read the recipe source.')
-          throw error
-        }
-        const source = readRecipePage(page.body.toString('utf8'), page.url)
-        if (!source) return refused('No readable recipe found.')
+        const source = await recipeAt(recipe.sourceUrl)
         const current = steps.map((step) => step.shown)
         const isStepChangeAvailable = source.steps.length > 0 && JSON.stringify(current) !== JSON.stringify(source.steps)
         const photoId = confirmation ? confirmation.split('.')[0] || null : await photoFrom(actor, source.imageUrl)

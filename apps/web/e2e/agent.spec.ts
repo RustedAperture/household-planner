@@ -206,6 +206,23 @@ test('the approval page names the site that gets access, not another one the age
   await expect(page.getByText('chatgpt.com')).toHaveCount(0)
 })
 
+test('an agent imports a recipe by URL and reuses the saved link', async ({ importApp: app, pages, browser }) => {
+  pages.add('/soup', { body: '<script type="application/ld+json">{"@type":"Recipe","name":"Soup","recipeYield":"4 servings","recipeIngredient":["2 carrots"],"recipeInstructions":["Simmer."]}</script>' })
+  pages.add('/empty', { body: '<html>No recipe</html>' })
+  const { page } = await app.phone(browser, 'alex')
+  const agent = await connect(app, page, allow)
+  const url = pages.url + '/soup'
+  expect((await agent.call('import_recipe', { url: pages.url + '/empty' })).value).toMatchObject({ refused: 'No readable recipe found.' })
+  const imported = await agent.call('import_recipe', { url, retryKey: undefined })
+  expect(imported.value).toMatchObject({ recipeId: expect.any(String) })
+  const { recipeId } = imported.value
+  expect((await agent.call('get_recipe', { recipeId })).value).toMatchObject({
+    recipe: { name: 'Soup', servings: 4, sourceUrl: url },
+    ingredients: [{ amount: 2, food: 'carrots' }], steps: [{ text: 'Simmer.' }],
+  })
+  expect((await agent.call('import_recipe', { url })).value).toMatchObject({ recipeId, isAlreadySaved: true })
+})
+
 test('an agent refreshes the source steps without replacing ingredients or a missing source photo', async ({ importApp: app, pages, browser }) => {
   pages.add('/soup', { body: '<script type="application/ld+json">{"@type":"Recipe","name":"Soup","recipeIngredient":["2 carrots"],"recipeInstructions":["Simmer until tender."]}</script>' })
   const { page } = await app.phone(browser, 'alex')

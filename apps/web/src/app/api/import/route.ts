@@ -1,9 +1,7 @@
 import { readRecipePage } from '@planner/core/domain'
-import { and, eq, schema } from '@planner/database'
-import { db } from '@/server/db'
 import { answer, isFromApp, notFromApp, problem, readJson, respond, whoIs } from '@/server/http'
 import { PublicFetchError, type FetchProblem } from '@/server/public-fetch'
-import { fetchFor, photoFrom } from '@/server/recipe-source'
+import { fetchFor, photoFrom, savedRecipe } from '@/server/recipe-source'
 
 const MESSAGES: Record<FetchProblem | 'no-recipe', string> = {
   refused: 'That site turned the app away.',
@@ -35,11 +33,6 @@ export const POST = (request: Request) =>
     if (!recipe) return cannot('no-recipe')
 
     const { imageUrl, ...filled } = recipe
-    const saved = db()
-      .select({ id: schema.recipe.id, name: schema.recipe.name, removedAt: schema.recipe.removedAt })
-      .from(schema.recipe)
-      .where(and(eq(schema.recipe.householdId, actor.householdId), eq(schema.recipe.sourceUrl, url)))
-      .all()
-      .find((d) => d.removedAt === null)
+    const saved = savedRecipe(actor, url)
     return answer({ recipe: filled, photoId: await photoFrom(actor, imageUrl), saved: saved ? { id: saved.id, name: saved.name } : null })
   })
